@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 592">
+<meta name="app-build" content="Version 593">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -405,6 +405,10 @@ input[type=checkbox]:not(.switch input):disabled{opacity:.45;cursor:default;}
 .wz-sum-row{display:flex;gap:10px;align-items:flex-start;padding:6px 0;font-size:15px;line-height:1.35;}
 .wz-sum-row i{font-style:normal;width:24px;text-align:center;flex:0 0 auto;}
 .wz-member{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line-soft);font-size:15px;}
+.wz-ico.num{font:700 17px var(--font-display);letter-spacing:.02em;}
+.wz-swap{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px;}
+.wz-swap > div{display:flex;flex-direction:column;align-items:flex-start;gap:8px;}
+.wz-swap b{font-size:14px;color:var(--muted);font-weight:600;}
 .wz-member:last-child{border-bottom:0;}
 .wz-member input{width:20px;height:20px;flex:0 0 auto;}
 
@@ -5526,6 +5530,7 @@ async function createLeague(name, scheduleLabel, format, mlpRosterSize, opts){
       if(opts.groupMax) fresh.groupMaxPlayers = opts.groupMax;
     }
     if(format==='ladder' && opts.swap) fresh.swapCount = opts.swap;
+    if(format==='ladder' && typeof opts.swapMin === 'number') fresh.swapMin = Math.min(opts.swapMin, fresh.swapCount || 1);
     if(format==='mlp') fresh.mlpPlayerScoreEntry = !!opts.scores; else fresh.allowPlayerScoreEntry = !!opts.scores;
     if(!opts.standings && format!=='mlp') fresh.hiddenPlayerTabs = ['stats','gamification'];
     if(format==='social'){ fresh.allowPlayerScoreEntry = false; fresh.hiddenPlayerTabs = ['stats','gamification']; }
@@ -5545,7 +5550,7 @@ async function onCreateLeague(){
   NEW_LEAGUE_MEMBER_CANDIDATES = organizationRosterEntries();
   WIZ = { si:0, steps:['type'], type:null, format:'ladder', mlpSize:4, players:16,
     day:'', time:'', duration:120, seasonStart:'', seasonEnd:'', autoStart:false, autoPublish:false,
-    gsize:'both', swap:1,
+    gsize:'both', swap:2, swapMin:1,
     rating:true, ratingSubs:false, showGroup:false, scores:true, standings:true,
     name:'', nameTouched:false, invite:true, members:{}, city:'', venue:'' };
   setModal({ kind:'content', sheet:'wizard', title:'Créer une nouvelle ligue', htmlContent:'' });
@@ -5573,7 +5578,7 @@ function wizApplyDefaults(){
   WIZ.scores = comp;                                // récréatif : aucun score, on joue pour le plaisir
   WIZ.autoStart = !comp && WIZ.format !== 'mlp';
   WIZ.autoPublish = WIZ.autoStart;
-  WIZ.swap = 1;
+  WIZ.swap = 2; WIZ.swapMin = 1;
 }
 function wizPickType(t){
   WIZ.type = t;
@@ -5634,6 +5639,12 @@ function wizFormatNote(f){
   if(f === 'single') return n < 4 ? 'Il faut au moins 4 joueurs.' : '✓ Convient à toute taille de ligue.';
   if(f === 'mlp') return n < 8 ? 'Il faut au moins 8 joueurs pour former 2 équipes.' : `✓ Environ ${Math.floor(n/4)} équipes de 4.`;
   return '';
+}
+function wizSwapStep(k, d){
+  const maxSwap = Math.max(1, Math.floor(WIZ_GSIZE[WIZ.gsize][0] / 2));
+  if(k === 'swap') WIZ.swap = Math.max(Math.max(1, WIZ.swapMin), Math.min(maxSwap, WIZ.swap + d));
+  else WIZ.swapMin = Math.max(0, Math.min(WIZ.swap, WIZ.swapMin + d));
+  renderSheet();
 }
 function wizChoice(icon, tone, title, desc, sel, onclick, note, tag){
   return `<button type="button" class="wz-choice${sel?' sel':''}" onclick="${onclick}">
@@ -5700,10 +5711,16 @@ function wizBodyHTML(key){
     const l = WIZ_GSIZE[WIZ.gsize];
     const maxSwap = Math.max(1, Math.floor(l[0]/2));
     if(WIZ.swap > maxSwap) WIZ.swap = maxSwap;
-    const gi = { '4':['4️⃣','Groupes de 4','6 matchs à 11 points'], '5':['5️⃣','Groupes de 5','10 matchs à 9 points'], both:['','Groupes de 4 ou 5','Le plus courant'], six:['','Groupes de 4 à 6','Le groupe de 6 reste une exception'] };
-    h += `<div class="wz-choices">${Object.keys(gi).map(k=>wizChoice(gi[k][0], WIZ.gsize===k?'lime':'', gi[k][1], gi[k][2], WIZ.gsize===k, "wizSet('gsize','"+k+"');render();", '', k==='both'?'Courant':'')).join('')}</div>`;
+    if(WIZ.swapMin > WIZ.swap) WIZ.swapMin = WIZ.swap;
+    const gi = { '4':['4','Groupes de 4','6 matchs à 11 points'], '5':['5','Groupes de 5','10 matchs à 9 points'], both:['4-5','Groupes de 4 ou 5','Le plus courant'], six:['4-6','Groupes de 4 à 6','Le groupe de 6 reste une exception'] };
+    h += `<div class="wz-choices">${Object.keys(gi).map(k=>wizChoice(gi[k][0], 'num' + (WIZ.gsize===k?' lime':''), gi[k][1], gi[k][2], WIZ.gsize===k, "wizSet('gsize','"+k+"');render();", '', k==='both'?'Courant':'')).join('')}</div>`;
     h += wizNote('ok', 'Avec environ ' + WIZ.players + ' joueurs : ' + wizPlanText(wizGroupPlan()) + '.');
-    if(WIZ.format === 'ladder') h += `<span class="wz-lab">Montées et descentes par session</span><div class="wz-chips">${Array.from({length:maxSwap},(_,i)=>i+1).map(n=>`<button type="button" class="wz-chip${WIZ.swap===n?' sel':''}" onclick="wizSet('swap',${n});render();">${n} joueur${n>1?'s':''}${n===1?' (courant)':''}</button>`).join('')}</div>`;
+    if(WIZ.format === 'ladder'){
+      const stp = function(k, v){ return `<span class="st-stp"><button type="button" aria-label="Moins" onclick="wizSwapStep('${k}',-1)">−</button><em>${v}</em><button type="button" aria-label="Plus" onclick="wizSwapStep('${k}',1)">+</button></span>`; };
+      h += `<span class="wz-lab">Montées et descentes entre deux groupes voisins</span>
+        <div class="wz-card wz-swap"><div><b>Au moins</b>${stp('swapMin', WIZ.swapMin)}</div><div><b>Au plus</b>${stp('swap', WIZ.swap)}</div></div>
+        <p class="small" style="color:var(--muted);margin:6px 2px 0;">On vise le maximum : seuls les vrais premiers montent et les vrais derniers descendent. Si des remplaçants occupent ces places, il en bouge moins, jamais moins que le minimum.</p>`;
+    }
   } else if(key === 'joueurs'){
     h += '<div class="wz-card">';
     if(wizHasRatings()){
@@ -5731,7 +5748,7 @@ function wizBodyHTML(key){
     if(WIZ.city || WIZ.venue) rows.push(['', escapeHTML([WIZ.city, WIZ.venue].filter(Boolean).join(' · ')) + ' · visible dans la recherche de ligues']);
     if(WIZ.seasonStart || WIZ.seasonEnd) rows.push(['', 'Saison ' + escapeHTML(WIZ.seasonStart || '…') + ' → ' + escapeHTML(WIZ.seasonEnd || 'sans fin')]);
     if(WIZ.autoStart) rows.push(['', 'Sessions démarrées automatiquement' + (WIZ.autoPublish ? ' et publiées' : '')]);
-    if(wizHasGroups()) rows.push(['', WIZ_GSIZE[WIZ.gsize][2] + (WIZ.format==='ladder' ? ' · ' + WIZ.swap + ' joueur(s) échangé(s)' : '')]);
+    if(wizHasGroups()) rows.push(['', WIZ_GSIZE[WIZ.gsize][2] + (WIZ.format==='ladder' ? ' · montées et descentes : au moins ' + WIZ.swapMin + ', au plus ' + WIZ.swap : '')]);
     if(WIZ.format === 'social') rows.push(['', 'Terrains tirés au hasard à chaque session, sans rejouer avec les mêmes']);
     rows.push(['', wizHasRatings() ? ('Cotes ' + (WIZ.rating ? 'visibles' : 'cachées')) : 'Aucune cote affichée']);
     rows.push(['', WIZ.type === 'recreational' ? 'Aucun score : on joue pour le plaisir' : 'Scores saisis par ' + (WIZ.scores ? 'les joueurs' : "l'admin")]);
@@ -5779,7 +5796,7 @@ function wizCreate(){
     const id = await createLeague(name, label, w.format, w.format==='mlp' ? w.mlpSize : undefined, {
       type:w.type, rating:w.rating, ratingSubs:w.rating && w.ratingSubs, showGroup:w.showGroup, scores:w.scores, standings:w.standings,
       playDay:day, playTime:w.time || undefined, duration:w.duration, seasonStart:w.seasonStart, seasonEnd:w.seasonEnd,
-      autoStart:w.autoStart && w.format!=='mlp' && day!==undefined, autoPublish:w.autoPublish, groupMin:lim[0], groupMax:lim[1], swap:w.swap });
+      autoStart:w.autoStart && w.format!=='mlp' && day!==undefined, autoPublish:w.autoPublish, groupMin:lim[0], groupMax:lim[1], swap:w.swap, swapMin:w.swapMin });
     if(!id) return;
     const cv = { city: (w.city||'').trim() || null, venue: (w.venue||'').trim() || null };
     if(cv.city || cv.venue){ try{ await sb.from('leagues').update(cv).eq('id', id); }catch(e){} }
@@ -21100,8 +21117,8 @@ function matchupSettingsFormHTML(){
     <p class="small" style="color:var(--muted);margin:0 0 10px;">${mode==='manual' ? 'Tu définis toi-même un modèle de rotation selon la position des joueurs dans le groupe.' : "L'app génère les matchs et les rotations à chaque session."}</p>
     ${mode==='manual' ? `
     <div class="pf-list">
-      ${settingsRow('4️⃣', 'Modèle — groupes de 4', (DATA.manualMatchupTemplate4||[]).length + ' match' + ((DATA.manualMatchupTemplate4||[]).length>1?'s':''), 'closeModal();openTemplateModal(4)')}
-      ${settingsRow('5️⃣', 'Modèle — groupes de 5', (DATA.manualMatchupTemplate5||[]).length + ' match' + ((DATA.manualMatchupTemplate5||[]).length>1?'s':''), 'closeModal();openTemplateModal(5)')}
+      ${settingsRow('', 'Modèle — groupes de 4', (DATA.manualMatchupTemplate4||[]).length + ' match' + ((DATA.manualMatchupTemplate4||[]).length>1?'s':''), 'closeModal();openTemplateModal(4)')}
+      ${settingsRow('', 'Modèle — groupes de 5', (DATA.manualMatchupTemplate5||[]).length + ' match' + ((DATA.manualMatchupTemplate5||[]).length>1?'s':''), 'closeModal();openTemplateModal(5)')}
       ${myOrgLeagues().filter(l=>l.id!==CURRENT_LEAGUE_ID).length>0 ? settingsRow('', "Importer le modèle d'une autre ligue", '', 'closeModal();openImportMatchupTemplateModal()') : ''}
     </div>` : ''}`;
 }
