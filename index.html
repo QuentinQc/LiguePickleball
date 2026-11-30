@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 596">
+<meta name="app-build" content="Version 597">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -6687,7 +6687,17 @@ function rotationSettings(){
   const ch = isNaN(change) ? 2 : change;
   const total = parseInt(DATA.sessionDurationMin, 10) || 120;
   const maxC = parseInt(DATA.socialMaxCourts, 10) || 5;
-  return { round: round, change: ch, total: total, rounds: Math.max(1, Math.floor((total + ch) / (round + ch))), maxCourts: maxC };
+  const auto = Math.max(1, Math.floor((total + ch) / (round + ch))), fixed = parseInt(DATA.rotationRounds, 10);
+  // Nombre de rondes : choisi dans les réglages, sinon calculé selon la durée de la soirée.
+  return { round: round, change: ch, total: total, auto: auto, rounds: fixed >= 1 ? Math.min(30, fixed) : auto, maxCourts: maxC };
+}
+// Aide du réglage : durée totale des rondes choisies, comparée à la soirée.
+function rotRoundsHint(){
+  const el = document.getElementById('smRoundsHint'); if(!el) return;
+  const num = function(id, d){ const v = parseInt((document.getElementById(id) || {}).value, 10); return isNaN(v) ? d : v; };
+  const r = Math.max(5, num('smRound', 12)), c = Math.max(0, num('smChange', 2)), n = Math.max(1, num('smRounds', 1));
+  const total = parseInt(DATA.sessionDurationMin, 10) || 120, auto = Math.max(1, Math.floor((total + c) / (r + c))), used = n * r + (n - 1) * c;
+  el.innerHTML = 'Durée des rondes : <b>' + used + ' min</b> pour une ' + recW('soirée') + ' de ' + total + ' min' + (used > total ? ' · <span style="color:var(--warn,#f0a64a);">dépasse de ' + (used - total) + ' min</span>' : '') + '. Selon la durée : ' + auto + ' ronde' + (auto > 1 ? 's' : '') + (n === auto ? ' (automatique).' : '. <button type="button" class="tn-linkbtn" onclick="const i=document.getElementById(\'smRounds\');i.value=' + auto + ';i.dispatchEvent(new Event(\'input\',{bubbles:true}));">Revenir à ' + auto + '</button>');
 }
 function rotationPresentIds(session){
   return DATA.players.filter(function(p){ return !p.injured && !isAbsent(session, p.id); }).map(function(p){ return p.id; }).sort();
@@ -21029,10 +21039,12 @@ function openSocialModeModal(){
       <div id="smRotOpts" style="${rot?'':'display:none;'}">
         <p class="small" style="color:var(--muted);margin:0 0 12px;">Chaque ${recW('soirée')}, chaque joueur reçoit un numéro au hasard. On joue en 2 contre 2 pendant la durée d'une ronde, puis on change de partenaire, d'adversaires et de terrain. Pas de score. Les repos tournent quand il y a plus de joueurs que de places.</p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-          <div class="field" style="margin:0;"><label>Durée d'une ronde (min)</label><input id="smRound" type="number" min="5" max="45" value="${st.round}"></div>
-          <div class="field" style="margin:0;"><label>Changement (min)</label><input id="smChange" type="number" min="0" max="10" value="${st.change}"></div>
+          <div class="field" style="margin:0;"><label>Durée d'une ronde (min)</label><input id="smRound" type="number" min="5" max="45" value="${st.round}" oninput="rotRoundsHint()"></div>
+          <div class="field" style="margin:0;"><label>Changement (min)</label><input id="smChange" type="number" min="0" max="10" value="${st.change}" oninput="rotRoundsHint()"></div>
         </div>
-        <p class="small" style="color:var(--muted);margin:10px 2px 0;">${recW('Soirée')} de ${st.total} min (Calendrier) · au plus ${st.maxCourts} terrains (Terrains disponibles).</p>
+        <div class="field" style="margin:10px 0 0;"><label>Nombre de rondes</label><input id="smRounds" type="number" min="1" max="30" value="${st.rounds}" oninput="rotRoundsHint()"></div>
+        <p class="small" id="smRoundsHint" style="color:var(--muted);margin:6px 2px 0;"></p>
+        <p class="small" style="color:var(--muted);margin:10px 2px 0;">Au plus ${st.maxCourts} terrains (Terrains disponibles).</p>
       </div>`;
   }, function(){
     const isRot = document.getElementById('smRot').classList.contains('on');
@@ -21041,12 +21053,16 @@ function openSocialModeModal(){
       const r = parseInt(document.getElementById('smRound').value, 10), c = parseInt(document.getElementById('smChange').value, 10);
       DATA.rotationRoundMin = Math.min(45, Math.max(5, isNaN(r) ? 12 : r));
       DATA.rotationChangeMin = Math.min(10, Math.max(0, isNaN(c) ? 2 : c));
+      // Égal au calcul automatique : on ne fige rien (suit la durée de la soirée si elle change).
+      const nr = parseInt(document.getElementById('smRounds').value, 10), st2 = rotationSettings();
+      DATA.rotationRounds = (isNaN(nr) || Math.min(30, Math.max(1, nr)) === Math.max(1, Math.floor((st2.total + DATA.rotationChangeMin) / (DATA.rotationRoundMin + DATA.rotationChangeMin)))) ? null : Math.min(30, Math.max(1, nr));
       if(!parseInt(DATA.socialMaxCourts, 10)) DATA.socialMaxCourts = 5;
     }
     const open = currentOpenSession();
     if(open && !open.published) open.rotation = null;
     setTimeout(function(){ showToast(isRot ? 'Rotation chronométrée activée' : 'Terrains tirés au sort'); }, 50);
   });
+  setTimeout(rotRoundsHint, 0);
 }
 function openCourtSizeModal(){
   const cur = DATA.socialCourtSize || '46';
