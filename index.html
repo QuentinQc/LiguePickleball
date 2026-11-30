@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 589">
+<meta name="app-build" content="Version 590">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -17600,7 +17600,9 @@ function adminGroupsHTML(){
     const absentInGroup = open ? playersInGroup(g.id).filter(p=>isAbsent(open, p.id)).sort((a,b)=>(gdSubs[a.id] ? 0 : 1) - (gdSubs[b.id] ? 0 : 1)) : [];
     const displayCount = ps.length + absentInGroup.length;
     if(rec && displayCount === 0) return; // terrain en trop ce soir
-    const outOfRange = !rec && displayCount > 0 && (displayCount < GROUP_MIN_PLAYERS() || displayCount > GROUP_MAX_PLAYERS()) && displayCount !== 6;
+    // Session lancée : on compte ceux qui jouent vraiment (présents, remplaçants, renforts), pas les inscrits.
+    const playing = (open && !rec) ? activeRosterForGroup(open, g.id).length : displayCount;
+    const outOfRange = !rec && playing > 0 && (playing < GROUP_MIN_PLAYERS() || playing > GROUP_MAX_PLAYERS()) && playing !== 6;
     // Groupe de 6 : selon les joueurs qui jouent vraiment (un 6 avec un absent redevient un groupe de 5).
     const isSix = !rec && (open ? activeRosterForGroup(open, g.id).length : displayCount) === 6;
     html += `
@@ -17610,7 +17612,7 @@ function adminGroupsHTML(){
         <button class="grp-more" onclick="openGroupMenu('${g.id}')" aria-label="Options du ${grpWord()}">⋯</button>
       </div>
 
-      ${outOfRange ? `<p class="small" style="color:var(--paddle);">Ce groupe devrait avoir entre ${GROUP_MIN_PLAYERS()} et ${GROUP_MAX_PLAYERS()} joueurs (actuellement ${displayCount}) — déplace des joueurs pour le rééquilibrer.</p>` : ''}
+      ${outOfRange ? `<p class="small" style="color:var(--paddle);">Ce groupe devrait avoir entre ${GROUP_MIN_PLAYERS()} et ${GROUP_MAX_PLAYERS()} joueurs (actuellement ${playing}${open ? ' ce soir' : ''}) — déplace des joueurs pour le rééquilibrer.</p>` : ''}
       ${isSix ? `<p class="small" style="color:var(--ball);">Groupe de 6 (exception) : rotation fixe de ${DATA.rules6Matches||6} matchs à ${DATA.rules6Points||11} points, 4 matchs joués par joueur.</p>` : ''}
       <div class="pf-list" style="margin-top:10px;">
         ${ps.map((p,i)=>{
@@ -18100,7 +18102,8 @@ function launchChecks(){
   const social = DATA.leagueFormat === 'social';
   const openS = social ? currentOpenSession() : null;
   const unassigned = (social && !openS) ? 0 : (DATA.players||[]).filter(p=>!p.groupId && !p.injured && !(openS && isAbsent(openS, p.id))).length;
-  const sizes = (DATA.groups||[]).map(g=>playersInGroup(g.id).length).filter(n=>n>0);
+  const openC = social ? null : currentOpenSession();
+  const sizes = (DATA.groups||[]).map(g=> openC ? activeRosterForGroup(openC, g.id).length : playersInGroup(g.id).length).filter(n=>n>0);
   const bad = (social && !openS) ? 0 : sizes.filter(n=>(n<GROUP_MIN_PLAYERS() || n>GROUP_MAX_PLAYERS()) && n!==6).length;
   const total = sizes.reduce((a,b)=>a+b,0);
   return { unassigned, bad, groups:sizes.length, total, min:sizes.length?Math.min.apply(null,sizes):0, max:sizes.length?Math.max.apply(null,sizes):0 };
@@ -18326,9 +18329,9 @@ function printMatchSheets(sessionId){
 function sessionCompletionIssues(session){
   const issues = [];
   groupsSorted().forEach(g=>{
-    const memberCount = playersInGroup(g.id).length;
+    const memberCount = DATA.leagueFormat === 'social' ? playersInGroup(g.id).length : activeRosterForGroup(session, g.id).length;
     if(memberCount > Math.max(GROUP_MAX_PLAYERS(), GROUP_HARD_MAX)){
-      issues.push(`${g.name} : ${memberCount} joueurs, au-dessus de la limite de ${GROUP_HARD_MAX} — déplace des joueurs avant de publier`);
+      issues.push(`${g.name} : ${memberCount} joueurs ce soir, au-dessus de la limite de ${GROUP_HARD_MAX} — déplace des joueurs avant de publier`);
     }
     const gd = session.groupsData.find(x=>x.groupId===g.id);
     if(!gd) return;
