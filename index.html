@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 595">
+<meta name="app-build" content="Version 596">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -6177,6 +6177,18 @@ function previousSessionInfoForPlayer(pid){
         return { groupName: g ? g.name : '(groupe supprimé)', position: idx+1, total: rows.length, date: s.date };
       }
     }
+  }
+  return null;
+}
+// Dernière session fermée où le joueur a vraiment joué (classement du soir ou horaire de rotation) : sa date.
+function lastPlayedSessionDate(pid){
+  const closed = (DATA.sessions || []).filter(function(x){ return x.status === 'closed'; });
+  for(let i = closed.length - 1; i >= 0; i--){
+    const s = closed[i];
+    if((s.absences || []).indexOf(pid) !== -1) continue;
+    const st = s.standingsByGroup || {};
+    if(Object.keys(st).some(function(g){ return (st[g] || []).some(function(r){ return r.playerId === pid; }); })) return s.date;
+    if(s.rotation && Array.isArray(s.rotation.players) && s.rotation.players.indexOf(pid) !== -1) return s.date;
   }
   return null;
 }
@@ -16261,7 +16273,7 @@ function adminAbsenceHubHTML(pid){
       <button type="button" class="${!p.injured?'on':''}" onclick="${p.injured ? `setPlayerInjured('${pid}',false)` : ''}">En forme</button>
       <button type="button" class="${p.injured?'on bad':''}" onclick="${p.injured ? '' : `setPlayerInjured('${pid}',true)`}">${gw(p,'Blessé','Blessée','Blessé(e)')}</button>
     </div>
-    ${p.injured ? `<p class="small" style="color:var(--muted);margin:6px 2px 0;">Hors de son groupe jusqu'à son retour ; il faudra le replacer ensuite (Session › Groupes).</p>` : ''}
+    ${p.injured ? `<p class="small" style="color:var(--muted);margin:6px 2px 0;">Hors de son groupe jusqu'à son retour ; il faudra le replacer ensuite (Session › Groupes).${(function(){ const lg = p.lastGroupId ? groupById(p.lastGroupId) : null, lp = lastPlayedSessionDate(pid); return (lg ? ' Dernier ' + grpWord() + ' : ' + escapeHTML(lg.name) + '.' : '') + (lp ? ' Dernière session jouée : ' + escapeHTML(fdl(lp)) + '.' : ''); })()}</p>` : ''}
     ${adminPlannedAbsenceHTML(p)}`;
   return h;
 }
@@ -17684,7 +17696,7 @@ function adminGroupsHTML(){
           : (rec && open && isAbsent(open, p.id) ? `<span class="pf-chip warn">${gw(p,'Absent','Absente','Absent(e)')}</span>` : '<span class="pf-chip acc">En attente</span>');
         return `<div class="pf-row" onclick="openPlayerDetailModal('${p.id}')">
           <span class="sd-handle" data-pid="${p.id}" onpointerdown="subDragStart(event)" onclick="event.stopPropagation()" aria-label="Déplacer">⋮⋮</span>
-          <span class="t">${escapeHTML(p.name)}${lastGroup ? `<small>${rec ? 'Dernier terrain' : 'Dernier groupe'} : ${escapeHTML(lastGroup.name)}</small>` : ''}</span>${chip}
+          <span class="t">${escapeHTML(p.name)}${(function(){ const lp = lastPlayedSessionDate(p.id), bits = []; if(lastGroup) bits.push((rec ? 'Dernier terrain' : 'Dernier groupe') + ' : ' + escapeHTML(lastGroup.name)); if(lp) bits.push('Dernière session jouée : ' + escapeHTML(fdl(lp))); return bits.length ? '<small>' + bits.join('<br>') + '</small>' : ''; })()}</span>${chip}
         </div>`;
       }).join('')}
       ${absentNow.map(p=>{
