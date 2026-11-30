@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 593">
+<meta name="app-build" content="Version 594">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2643,6 +2643,11 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-pool-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px;}
 .tn-pool-h b{font-family:var(--font-display);font-size:17px;text-transform:uppercase;font-weight:600;}
 .tn-pool-h span{font-size:12px;color:var(--muted);}
+.tn-pool-ct{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:0 0 10px;border-bottom:1px solid var(--line-soft);min-width:0;}
+.tn-pool-ct > span{font:600 11px var(--font-body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);flex:none;}
+.tn-pool-cts{display:flex;flex-wrap:wrap;gap:5px;min-width:0;}
+.tn-pool-cts button{font:600 12px var(--font-body);border-radius:999px;padding:5px 10px;cursor:pointer;color:var(--text);background:rgba(255,255,255,.05);border:1px solid var(--line-soft-strong);}
+.tn-pool-cts button.on{background:var(--ball);border-color:var(--ball);color:var(--court);}
 .tn-pool-t{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:rgba(0,0,0,.14);border:1px solid transparent;border-radius:10px;padding:8px 10px;color:var(--text);font:inherit;font-size:14px;cursor:pointer;}
 .tn-pool-t:hover{border-color:rgba(207,234,92,.45);}
 .tn-pool-t.static{cursor:default;}
@@ -10857,6 +10862,7 @@ function tournPoolsDraftHTML(t, d, r){
     <p class="small" style="color:var(--muted);margin:6px 0 10px;">${pools.length > 1 ? (TPREPRND[d.id] ? 'Répartition au hasard (tirage au sort), sans tenir compte des têtes de série.' : 'Répartition en serpentin selon les têtes de série. « Au hasard » fait plutôt un tirage au sort.') + ' Touche une équipe pour la changer de poule ou lui donner un numéro de tête de série. « + Poule » et « − Poule » changent le nombre de poules.' : (r.format === 'round_robin' ? 'Toutes les équipes se rencontrent.' : 'Une seule poule : toutes les équipes se rencontrent. « + Poule » les sépare en poules.')} ${tournPoolsThenBracket(r) ? (r.format === 'round_robin' ? (r.rr_final === 2 ? 'Les 2 premiers jouent ensuite la finale.' : 'Les 4 premiers jouent ensuite les demi-finales et la finale.') : r.qualifiers >= 99 ? 'Toutes les équipes passent au tableau, placées selon leur classement de poule.' : tournQualTxt(r.qualifiers, true) + ' de chaque poule au tableau.') : r.format === 'pools_only' ? 'Pas de tableau : le classement de chaque poule est le résultat final.' : ''}</p>
     <div class="tn-pools">${pools.map(function(p, i){
       return `<section class="tn-pool"><div class="tn-pool-h"><b>${pools.length > 1 ? 'Poule ' + tournPoolLabel(i) : 'Poule unique'}</b><span>${p.length} équipes · ${p.length * (p.length - 1) / 2} matchs</span></div>
+        ${pools.length > 1 ? tournPoolCourtsHTML(d, tournPoolLabel(i)) : ''}
         ${p.map(function(id){ return `<button type="button" class="tn-pool-t" onclick="tournPrepMove('${d.id}','${id}')"><span class="tn-seedb">${seedOf(id) || ''}</span><span>${escapeHTML(tournTeamFull(id))}</span><em>${pools.length > 1 ? 'Déplacer · tête' : 'Tête de série'}</em></button>`; }).join('')}
       </section>`;
     }).join('')}</div>`;
@@ -10944,6 +10950,7 @@ function tournPoolsLockedHTML(t, d){
       const teams = (TTEAMS || []).filter(function(x){ return x.division_id === d.id && x.pool === lb && x.status === 'registered'; }).sort(function(a, b){ return (a.pool_order || 0) - (b.pool_order || 0); });
       const pm = ms.filter(function(m){ return m.pool === lb; }).sort(function(a, b){ return a.seq - b.seq; });
       return `<section class="tn-pool"><div class="tn-pool-h"><b>${tournPoolTitle(lb)}</b><span>${teams.length} équipes</span></div>
+        ${labels.length > 1 && !tournDivIsRot(d.id) ? tournPoolCourtsHTML(d, lb) : ''}
         ${tournStandingsHTML(t, d, lb)}
         <div class="tn-k" style="margin:10px 0 4px;">Matchs</div>
         <ol class="tn-mlist">${pm.map(function(m){ return `<li class="${m.status === 'done' ? 'done' : ''}"><button type="button" onclick="openTournScore('${m.id}')"><span class="${m.status === 'done' && m.winner === m.team_a ? 'w' : ''}">${escapeHTML(tournTeamName(m.team_a))}</span><i>${m.status === 'done' ? m.score_a + '-' + m.score_b : (m.status === 'playing' ? 'en cours' : 'c.')}</i><span class="${m.status === 'done' && m.winner === m.team_b ? 'w' : ''}">${escapeHTML(tournTeamName(m.team_b))}</span></button></li>`; }).join('')}</ol>
@@ -11075,9 +11082,17 @@ function tournCourtOk(m, court){
   const fin = tournSettings(tournById(m.tournament_id)).finals;
   if(fin.length && tournIsMedal(m)) return fin.indexOf(court) !== -1;
   const d = (TDIVS || []).find(function(x){ return x.id === m.division_id; });
+  const t = tournById(m.tournament_id), cfg = tournSettings(t);
+  // Poule avec ses propres terrains : ses terrains d'abord ; le terrain d'une autre poule seulement si cette
+  // poule a fini (prêt activé). Un terrain de la catégorie qu'aucune poule ne s'est réservé reste commun.
+  const pl = tournPoolCourtsOf(d, m);
+  if(pl.length){
+    if(pl.indexOf(court) !== -1) return true;
+    const sib = tournPoolOwners(d, court, m.pool);
+    if(sib.length) return cfg.lend && !sib.some(function(lb){ return tournPoolBusy(d.id, lb); });
+  }
   const list = d && Array.isArray(d.courts) ? d.courts : null;
   if(!list || !list.length || list.indexOf(court) !== -1) return true;
-  const t = tournById(m.tournament_id), cfg = tournSettings(t);
   if(cfg.open.indexOf(court) !== -1) return true;
   // Prêté : le terrain est réservé à au moins une autre catégorie, et aucune n'a encore de match à jouer.
   // Un terrain que personne ne s'est réservé ne compte pas comme prêté (« Terrain P3B seulement » reste vrai).
@@ -11095,7 +11110,65 @@ function tournCourtClaimed(tid, court, exceptDiv){
 // Match pour une médaille : finale, grande finale, bronze (ou match pour la 3e place).
 function tournIsMedal(m){ return !!m && (tournIsFinal(m) || m.phase === 'bronze' || (m.phase === 'place' && !!m.src && m.src.lo === 3 && m.src.n === 2)); }
 function tournIsFinalCourt(m, court){ const fin = tournSettings(tournById(m.tournament_id)).finals; return fin.indexOf(court) !== -1; }
-function tournCourtOwn(m, court){ const d = (TDIVS || []).find(function(x){ return x.id === m.division_id; }); return !!(d && Array.isArray(d.courts) && d.courts.indexOf(court) !== -1); }
+function tournCourtOwn(m, court){
+  const d = (TDIVS || []).find(function(x){ return x.id === m.division_id; });
+  const pl = tournPoolCourtsOf(d, m);
+  if(pl.length) return pl.indexOf(court) !== -1;
+  return !!(d && Array.isArray(d.courts) && d.courts.indexOf(court) !== -1);
+}
+// ---- Terrains par poule (tournoi › catégorie › poule) ----
+// Terrains offerts aux poules d'une catégorie : ceux de la catégorie, sinon ceux du tournoi.
+function tournPoolCourtOpts(d){
+  if(!d) return [];
+  const t = tournById(d.tournament_id), all = tournCourts(t || {});
+  const own = Array.isArray(d.courts) ? d.courts.filter(function(c){ return all.indexOf(c) !== -1; }) : [];
+  return own.length ? own : all;
+}
+// Terrains réservés à une poule (étiquette), limités aux terrains encore offerts à la catégorie.
+function tournPoolCourtList(d, lb){
+  if(!d || !lb || !d.pool_courts || typeof d.pool_courts !== 'object') return [];
+  const raw = d.pool_courts[lb];
+  if(!Array.isArray(raw)) return [];
+  const opts = tournPoolCourtOpts(d);
+  return raw.filter(function(c){ return opts.indexOf(c) !== -1; });
+}
+function tournPoolCourtsOf(d, m){ return m && m.phase === 'pool' && m.pool ? tournPoolCourtList(d, m.pool) : []; }
+// Autres poules de la catégorie qui se sont réservé ce terrain.
+function tournPoolOwners(d, court, exceptLb){
+  if(!d || !d.pool_courts || typeof d.pool_courts !== 'object') return [];
+  return Object.keys(d.pool_courts).filter(function(lb){ return lb !== exceptLb && tournPoolCourtList(d, lb).indexOf(court) !== -1; });
+}
+// La poule a-t-elle encore des matchs à jouer (en attente ou en cours) ?
+function tournPoolBusy(divId, lb){
+  return (TMATCHES || []).some(function(m){ return m.division_id === divId && m.phase === 'pool' && m.pool === lb && (m.status === 'pending' || m.status === 'playing'); });
+}
+// Rangée « Terrains » d'une carte de poule (Préparer) : « Tous » = les terrains communs de la catégorie.
+function tournPoolCourtsHTML(d, lb){
+  const opts = tournPoolCourtOpts(d);
+  if(opts.length < 2) return '';
+  const cur = tournPoolCourtList(d, lb), none = !cur.length;
+  return `<div class="tn-pool-ct"><span>Terrains</span><div class="tn-pool-cts"><button type="button" class="${none ? 'on' : ''}" aria-pressed="${none}" onclick="tournPoolCourtPick('${d.id}','${lb}',-1)">Tous</button>${opts.map(function(c, i){
+    const on = cur.indexOf(c) !== -1;
+    return `<button type="button" class="${on ? 'on' : ''}" aria-pressed="${on}" onclick="tournPoolCourtPick('${d.id}','${lb}',${i})">${escapeHTML(c)}</button>`;
+  }).join('')}</div></div>`;
+}
+async function tournPoolCourtPick(divId, lb, i){
+  const d = (TDIVS || []).find(function(x){ return x.id === divId; }); if(!d) return;
+  const opts = tournPoolCourtOpts(d), before = d.pool_courts || null;
+  const map = Object.assign({}, (before && typeof before === 'object') ? before : {});
+  let cur = tournPoolCourtList(d, lb);
+  if(i === -1) cur = [];
+  else { const c = opts[i]; if(!c) return; cur = cur.indexOf(c) !== -1 ? cur.filter(function(x){ return x !== c; }) : cur.concat([c]); }
+  cur.sort(function(a, b){ return opts.indexOf(a) - opts.indexOf(b); });
+  if(cur.length) map[lb] = cur; else delete map[lb];
+  const next = Object.keys(map).length ? map : null;
+  d.pool_courts = next; render();
+  const r = await sb.from('tournament_divisions').update({ pool_courts: next }).eq('id', divId);
+  if(r && r.error){ d.pool_courts = before; render(); showAlert('Les terrains de la poule n\'ont pas pu être enregistrés.'); return; }
+  tournLiveNotify();
+  showToast(cur.length ? tournPoolTitle(lb) + ' : ' + (cur.length === 1 ? 'terrain ' : 'terrains ') + cur.join(', ') : tournPoolTitle(lb) + ' : tous les terrains de la catégorie');
+  tournAutoKick(d.tournament_id);
+}
 // Prochain match proposé pour un terrain : d'abord les catégories à qui il est réservé, puis les autres.
 function tournPickFor(list, court, used){
   const free = function(x){ return tournMP(x).every(function(id){ return !used[id]; }); };
@@ -11127,9 +11200,12 @@ function tournCourtTag(t, court){
   if(cfg.finals.indexOf(court) !== -1){ const base = tournCourtTag(Object.assign({}, t, { settings: Object.assign({}, t.settings || {}, { final_courts: [] }) }), court); return 'Championnat (finales)' + (base ? ' · ' + base : ''); }
   if(cfg.open.indexOf(court) !== -1) return 'Ouvert à toutes';
   const own = tournDivs(t.id).filter(function(d){ return Array.isArray(d.courts) && d.courts.indexOf(court) !== -1; });
-  if(!own.length) return '';
+  // Poules qui se sont réservé ce terrain : « Catégorie · Poule A ».
+  const pools = tournDivs(t.id).map(function(d){ const p = tournPoolOwners(d, court, null).filter(function(lb){ return tournPoolBusy(d.id, lb); }); return p.length ? d.name + ' · ' + p.map(function(lb){ return tournPoolTitle(lb); }).join(', ') : ''; }).filter(Boolean);
+  if(!own.length) return pools.join(' / ');
   const busy = tournCourtClaimed(t.id, court, null);
-  return busy || !cfg.lend ? own.map(function(d){ return d.name; }).join(', ') : 'Prêté (' + own.map(function(d){ return d.name; }).join(', ') + ' a fini)';
+  const base = busy || !cfg.lend ? own.map(function(d){ return d.name; }).join(', ') : 'Prêté (' + own.map(function(d){ return d.name; }).join(', ') + ' a fini)';
+  return pools.length ? pools.join(' / ') : base;
 }
 // Affecter un terrain libre : le réserver à une catégorie, ou l'ouvrir à toutes.
 function openTournCourtAssign(tid, ci){
@@ -11189,6 +11265,7 @@ function tournEstimates(t, queue){
       if(!lendAt) return tournCourtOk(m, c) ? free[c] : null;
       if(cfg.finals.length && tournIsMedal(m)) return cfg.finals.indexOf(c) !== -1 ? free[c] : null;
       const d = (TDIVS || []).find(function(x){ return x.id === m.division_id; });
+      if(tournPoolCourtsOf(d, m).length) return tournCourtOk(m, c) ? free[c] : null;
       const list = d && Array.isArray(d.courts) ? d.courts : null;
       if(!list || !list.length || list.indexOf(c) !== -1 || cfg.open.indexOf(c) !== -1) return free[c];
       if(!cfg.lend) return null;
@@ -13280,7 +13357,7 @@ function openTournDivForm(tid, divId){
         ${tournField(`<span id="tdMaxLbl">${r.format === 'rotation' ? 'Joueurs max.' : 'Équipes max.'}</span>`, tournStepper('tdMax', v.max_teams || 12, 2, 64))}
       </div>
       ${tournPeriods(t).length ? tournField('Période de jeu', tournSel('tdPeriod', [['', 'Pas de période (démarrée à la main)']].concat(tournPeriods(t).map(function(x){ return [x.key, escapeHTML(x.label) + ' · dès ' + tournPeriodStart(t, x.key)]; })), tournDivPeriod(t, d) || ''), 'Dans « Préparer › Toutes », les catégories sont regroupées par période et démarrent ensemble. Les joueurs voient la période à l\'inscription.') : ''}
-      ${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs.') : ''}
+      ${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}
     </div>
     <div class="tn-form-acts">
       ${d ? `<button type="button" class="btn btn-secondary tn-danger" onclick="tournDivDelete('${d.id}')">Supprimer</button>` : ''}
