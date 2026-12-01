@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 604">
+<meta name="app-build" content="Version 605">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2821,6 +2821,15 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tr-total b{font-family:var(--font-display);font-size:22px;color:var(--ball);text-align:right;}
 .tr-total small{grid-column:1 / -1;font-size:12.5px;color:var(--muted);}
 .tr-member{margin-top:12px;}
+.tr-me{padding-bottom:4px;}
+.tr-ptariff .tr-member{margin:2px 0 12px;}
+.tr-rev-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px;}
+.tr-amt{font-family:var(--font-display);font-size:17px;color:var(--text);}
+.tr-res .tr-amt{margin-left:auto;flex:none;}
+.tr-next-b{display:flex;gap:8px;flex-wrap:wrap;}
+.tr-next-b .btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;}
+@media (max-width:640px){ .tr-next-b{width:100%;} .tr-next-b .btn{flex:1 1 100%;} }
+
 .tr-member-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 .tr-member-opts button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;font:inherit;color:var(--text);background:rgba(255,255,255,.035);border:1px solid var(--line-soft-strong);border-radius:14px;padding:12px 14px;cursor:pointer;}
 .tr-member-opts button b{font-size:15px;}
@@ -13768,6 +13777,16 @@ function tournTeamsRefresh(){
   const ms = MODAL.sheet === 'org-tournoi' ? MODAL : MODAL_UNDER; const t = ms ? tournById(ms.tid) : null;
   if(t) el.innerHTML = tournTeamsTableHTML(t);
 }
+// Tarif déclaré et montant dû d'une équipe : « Membre + non-membre · 90 $ ».
+function tournTeamTariffTxt(t, x){
+  const pay0 = tournPay(t); if(!pay0 || !pay0.amount) return '';
+  const solo = !x.p2_name, w = function(m){ return m === true ? 'membre' : m === false ? 'non-membre' : '?'; };
+  const tags = !pay0.dual ? '' : (pay0.unit === 'player' && !solo ? w(x.member) + ' + ' + w(x.member2) : w(x.member));
+  const unknown = pay0.dual && (typeof x.member !== 'boolean' || (pay0.unit === 'player' && !solo && typeof x.member2 !== 'boolean'));
+  const due = unknown ? '' : tournMoney(trDue(pay0, solo, x.member, x.member2));
+  const txt = [tags ? tags.charAt(0).toUpperCase() + tags.slice(1) : '', due].filter(Boolean).join(' · ');
+  return txt;
+}
 // Autres catégories du tournoi où joue un des joueurs de cette équipe (même compte ou même courriel).
 function tournOtherDivs(x){
   const keys = tournPersonKeys(x.id); if(!keys.length) return [];
@@ -13789,7 +13808,7 @@ function tournTeamsTableHTML(t){
   const rows = reg.map(function(x, i){
     return `<tr onclick="openTournTeam('${x.id}')">
       <td class="tn-k2">${i + 1}</td>
-      <td><b>${escapeHTML(x.p1_name || '?')}</b>${x.p2_name ? ` &amp; <b>${escapeHTML(x.p2_name)}</b>` : ''}<div class="small" style="color:var(--muted);">${x.is_test ? '<span class="tn-test-tag">Test</span> ' : ''}${escapeHTML(cur ? (!x.p2_name ? (x.p1_profile ? 'Inscription individuelle' : 'Individuelle · sans compte') : x.p2_profile ? 'Deux comptes Dinkeo' : 'Partenaire sans compte') : divName(x.division_id))}${(function(){ const o = tournOtherDivs(x); return o.length ? ' · <span class="tn-also">aussi en ' + escapeHTML(o.join(', ')) + '</span>' : ''; })()}${x.member === true ? ' · Membre' : x.member === false ? ' · Non-membre' : ''}</div></td>
+      <td><b>${escapeHTML(x.p1_name || '?')}</b>${x.p2_name ? ` &amp; <b>${escapeHTML(x.p2_name)}</b>` : ''}<div class="small" style="color:var(--muted);">${x.is_test ? '<span class="tn-test-tag">Test</span> ' : ''}${escapeHTML(cur ? (!x.p2_name ? (x.p1_profile ? 'Inscription individuelle' : 'Individuelle · sans compte') : x.p2_profile ? 'Deux comptes Dinkeo' : 'Partenaire sans compte') : divName(x.division_id))}${(function(){ const o = tournOtherDivs(x); return o.length ? ' · <span class="tn-also">aussi en ' + escapeHTML(o.join(', ')) + '</span>' : ''; })()}${tournTeamTariffTxt(t, x) ? ' · ' + escapeHTML(tournTeamTariffTxt(t, x)) : ''}</div></td>
       <td onclick="event.stopPropagation()"><input class="tn-seed" type="number" min="1" max="64" value="${x.seed || ''}" placeholder="—" aria-label="Tête de série" onchange="tournTeamPatch('${x.id}', { seed: parseInt(this.value,10) || null })"></td>
       <td>${escapeHTML(fdate(x.created_at))}</td>
       <td><span class="jp-pill ${x.partner_confirmed ? 'ok' : 'w'}">${x.partner_confirmed ? 'Confirmé' : 'En attente de réponse'}</span></td>
@@ -13934,10 +13953,10 @@ async function tournTeamAdd(tid){
 function tournExportCSV(tid){
   const t = tournById(tid); if(!t) return;
   const esc = function(v){ v = v == null ? '' : String(v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const lines = [['Catégorie','Statut','Tête de série','Joueur 1','Courriel 1','Joueur 2','Courriel 2','Partenaire confirmé','Membre','Payé','Payé le','Confirmé par','Inscription'].join(';')];
+  const lines = [['Catégorie','Statut','Tête de série','Joueur 1','Courriel 1','Joueur 2','Courriel 2','Partenaire confirmé','Tarif joueur 1','Tarif joueur 2','Montant dû','Payé','Payé le','Confirmé par','Inscription'].join(';')];
   tournDivs(tid).forEach(function(d){
     tournTeams(tid, d.id).forEach(function(x){
-      lines.push([d.name, x.status === 'waitlist' ? 'Liste d\'attente' : 'Inscrite', x.seed || '', x.p1_name, x.p1_email, x.p2_name, x.p2_email, x.partner_confirmed ? 'Oui' : 'Non', x.member === true ? 'Membre' : x.member === false ? 'Non-membre' : '', x.paid ? 'Oui' : 'Non', x.paid && x.paid_at ? String(x.paid_at).slice(0, 10) : '', x.paid ? (x.paid_by || '') : '', String(x.created_at || '').slice(0, 10)].map(esc).join(';'));
+      lines.push([d.name, x.status === 'waitlist' ? 'Liste d\'attente' : 'Inscrite', x.seed || '', x.p1_name, x.p1_email, x.p2_name, x.p2_email, x.partner_confirmed ? 'Oui' : 'Non', x.member === true ? 'Membre' : x.member === false ? 'Non-membre' : '', !x.p2_name ? '' : x.member2 === true ? 'Membre' : x.member2 === false ? 'Non-membre' : '', (function(){ const pay0 = tournPay(t); return pay0 && pay0.amount ? String(trDue(pay0, !x.p2_name, x.member, x.member2)).replace('.', ',') : ''; })(), x.paid ? 'Oui' : 'Non', x.paid && x.paid_at ? String(x.paid_at).slice(0, 10) : '', x.paid ? (x.paid_by || '') : '', String(x.created_at || '').slice(0, 10)].map(esc).join(';'));
     });
   });
   const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -14087,12 +14106,46 @@ function trCatsHTML(R, p){
 function trToggle(divId){
   const R = TREG; if(!R) return;
   if(R.sel[divId]){ delete R.sel[divId]; R.order = R.order.filter(function(x){ return x !== divId; }); }
-  else { R.sel[divId] = { pn: '', pe: '' }; R.order.push(divId); }
+  else { R.sel[divId] = { pn: '', pe: '', pm: null }; R.order.push(divId); }
   R.err = ''; render();
 }
 // Étape 2 : un partenaire par catégorie en équipe.
+// ---- Tarifs : prix par joueur (ou par équipe), membre ou non-membre pour chaque joueur ----
+function tournPrice(pay0, member){ if(!pay0 || !pay0.amount) return 0; if(!pay0.dual) return pay0.amount; return member === false ? (pay0.amount_nm || pay0.amount) : pay0.amount; }
+function tournPriceUrl(pay0, member){ if(!pay0) return ''; return member === false ? (pay0.url_nm || pay0.url) : pay0.url; }
+function tournMoney(v){ return v > 0 ? tournPayAmountTxt({ amount: Math.round(v * 100) / 100 }, true) : ''; }
+// Personnes qui paient pour une équipe : le joueur, plus son partenaire quand le prix est par joueur.
+function trPayers(pay0, solo, m1, m2){ if(!pay0) return []; return pay0.unit === 'player' && !solo ? [m1, m2] : [m1]; }
+function trDue(pay0, solo, m1, m2){ return trPayers(pay0, solo, m1, m2).reduce(function(s, m){ return s + tournPrice(pay0, m); }, 0); }
+// Paiements regroupés par lien (un produit membre, un produit non-membre) : [{ url, member, n, unit, amount }].
+function trPayGroups(pay0, members){
+  const out = [];
+  members.forEach(function(m){
+    const url = tournPriceUrl(pay0, m), price = tournPrice(pay0, m), key = pay0 && pay0.dual ? (m === false ? 'nm' : 'm') : 'all';
+    let g = out.find(function(x){ return x.key === key; });
+    if(!g){ g = { key: key, url: url, member: m, n: 0, unit: price, amount: 0 }; out.push(g); }
+    g.n++; g.amount += price;
+  });
+  return out;
+}
+function trPayButtonsHTML(pay0, groups){
+  const urls = groups.filter(function(g){ return g.url; });
+  if(!urls.length) return '';
+  const sameUrl = urls.every(function(g){ return g.url === urls[0].url; });
+  if(sameUrl) return `<a class="btn btn-primary" href="${escapeHTML(urls[0].url)}" target="_blank" rel="noopener">Payer maintenant</a>`;
+  return urls.map(function(g){ return `<a class="btn btn-primary" href="${escapeHTML(g.url)}" target="_blank" rel="noopener">Payer ${g.n} place${g.n > 1 ? 's' : ''} ${g.member === false ? 'non-membre' : 'membre'}</a>`; }).join('');
+}
+function trPayDetail(pay0, groups){
+  if(!pay0 || !pay0.dual) return groups.length && groups[0].n > 1 && groups[0].unit ? groups[0].n + ' × ' + tournMoney(groups[0].unit) : '';
+  return groups.map(function(g){ return g.n + ' ' + (g.member === false ? 'non-membre' : 'membre') + (g.n > 1 ? 's' : '') + ' × ' + tournMoney(g.unit); }).join(' + ');
+}
+function trTariffHTML(pay0, cur, onclick, label){
+  return `<div class="tr-member"><div class="tn-k" style="margin:0 0 8px;">${label}</div>
+    <div class="tr-member-opts"><button type="button" class="${cur === true ? 'on' : ''}" aria-pressed="${cur === true}" onclick="${onclick}(true)"><b>Membre</b><span>${escapeHTML(tournMoney(tournPrice(pay0, true)))}${pay0.unit === 'player' ? ' par joueur' : ''}</span></button><button type="button" class="${cur === false ? 'on' : ''}" aria-pressed="${cur === false}" onclick="${onclick}(false)"><b>Non-membre</b><span>${escapeHTML(tournMoney(tournPrice(pay0, false)))}${pay0.unit === 'player' ? ' par joueur' : ''}</span></button></div></div>`;
+}
+// Étape 2 : ton tarif, puis un partenaire (et son tarif) par catégorie en équipe.
 function trPartnersHTML(R, p){
-  const team = trTeamPicked(R);
+  const team = trTeamPicked(R), pay0 = tournPay(p), dual = !!(pay0 && pay0.dual), perPlayer = dual && pay0.unit === 'player';
   const cards = team.map(function(d, i){
     const f = R.sel[d.id];
     const same = team.filter(function(o, j){ return j !== i && String((R.sel[o.id] || {}).pn || '').trim(); }).filter(function(o){ return String(R.sel[o.id].pn).trim() !== String(f.pn || '').trim(); });
@@ -14100,34 +14153,39 @@ function trPartnersHTML(R, p){
       <div class="tr-pcard-h"><b>${escapeHTML(d.name)}</b>${trWhen(p, d) ? `<span>${escapeHTML(trWhen(p, d))}</span>` : ''}</div>
       ${same.length ? `<div class="tr-same">${same.map(function(o){ return `<button type="button" onclick="trSame('${d.id}','${o.id}')">Comme en ${escapeHTML(o.name)} : ${escapeHTML(R.sel[o.id].pn)}</button>`; }).join('')}</div>` : ''}
       <div class="tn-row2">${tournField('Nom du partenaire', `<input id="trPn_${d.id}" maxlength="60" autocomplete="off" value="${escapeHTML(f.pn || '')}" oninput="TREG.sel['${d.id}'].pn=this.value" placeholder="Prénom et nom">`)}${tournField('Son courriel', `<input id="trPe_${d.id}" type="email" inputmode="email" autocomplete="off" maxlength="120" value="${escapeHTML(f.pe || '')}" oninput="TREG.sel['${d.id}'].pe=this.value" placeholder="Pour qu'il ou elle confirme">`)}</div>
+      ${perPlayer ? `<div class="tr-ptariff">${trTariffHTML(pay0, f.pm, "trPMember.bind(null,'" + d.id + "')", 'Tarif de ton partenaire')}</div>` : ''}
     </section>`;
   }).join('');
   const solo = trPicked(R).filter(function(d){ return d.format === 'rotation'; });
-  return `<p class="tr-lead">Ton partenaire reçoit une invitation à confirmer. Pas encore de compte Dinkeo ? Son inscription l'attendra : tu pourras lui envoyer le lien à la fin.</p>
+  return `${dual ? `<section class="tr-pcard tr-me">${trTariffHTML(pay0, R.member, 'trMember', 'Ton tarif')}<p class="small" style="color:var(--muted);margin:6px 2px 10px;">Membre chez ${escapeHTML(p.organization || 'l\'organisateur')} : le statut est vérifié au paiement.</p></section>` : ''}
+    <p class="tr-lead">Ton partenaire reçoit une invitation à confirmer. Pas encore de compte Dinkeo ? Son inscription l'attendra : tu pourras lui envoyer le lien à la fin.</p>
     ${cards}
     ${solo.length ? `<p class="small" style="color:var(--muted);margin:4px 2px 0;">${escapeHTML(solo.map(function(d){ return d.name; }).join(', '))} : inscription individuelle, pas de partenaire à indiquer.</p>` : ''}
     ${trFootHTML('<button type="button" class="btn btn-secondary" onclick="trBack()">Retour</button>', '<button type="button" class="btn btn-primary" onclick="trNext()">Continuer</button>')}`;
 }
-function trSame(toId, fromId){ const R = TREG; if(!R || !R.sel[toId] || !R.sel[fromId]) return; R.sel[toId].pn = R.sel[fromId].pn; R.sel[toId].pe = R.sel[fromId].pe; R.err = ''; render(); }
-// Étape 3 : récapitulatif, total et confirmation.
+function trPMember(divId, v){ const R = TREG; if(!R || !R.sel[divId]) return; R.sel[divId].pm = !!v; R.err = ''; render(); }
+function trSame(toId, fromId){ const R = TREG; if(!R || !R.sel[toId] || !R.sel[fromId]) return; R.sel[toId].pn = R.sel[fromId].pn; R.sel[toId].pe = R.sel[fromId].pe; if(typeof R.sel[fromId].pm === 'boolean') R.sel[toId].pm = R.sel[fromId].pm; R.err = ''; render(); }
+// Étape 3 : récapitulatif, montant par catégorie, total et confirmation.
 function trReviewHTML(R, p){
-  const picked = trPicked(R), pay0 = tournPay(p), pay = tournPayFor(pay0, R.member);
-  // Deux tarifs : le joueur indique s'il est membre (retenu pour la prochaine fois).
-  const memberPick = pay0 && pay0.dual ? `<div class="tr-member"><div class="tn-k" style="margin:0 0 8px;">Ton tarif</div>
-    <div class="tr-member-opts"><button type="button" class="${R.member === true ? 'on' : ''}" aria-pressed="${R.member === true}" onclick="trMember(true)"><b>Je suis membre</b><span>${escapeHTML(tournPayAmountTxt(tournPayFor(pay0, true), false))}</span></button><button type="button" class="${R.member === false ? 'on' : ''}" aria-pressed="${R.member === false}" onclick="trMember(false)"><b>Non-membre</b><span>${escapeHTML(tournPayAmountTxt(tournPayFor(pay0, false), false))}</span></button></div>
-    <p class="small" style="color:var(--muted);margin:6px 2px 0;">Membre chez ${escapeHTML(p.organization || 'l\'organisateur')} : le statut est vérifié au paiement.</p></div>` : '';
+  const picked = trPicked(R), pay0 = tournPay(p), dual = !!(pay0 && pay0.dual);
+  const askMe = dual && trSteps(R).indexOf('partners') === -1;
+  const tag = function(m){ return dual && typeof m === 'boolean' ? (m ? ' (membre)' : ' (non-membre)') : ''; };
+  const payers = [];
   const rows = picked.map(function(d){
     const f = R.sel[d.id], full = d.count >= d.max, solo = d.format === 'rotation';
-    return `<div class="tr-rev"><div><b>${escapeHTML(d.name)}</b><small>${escapeHTML([trWhen(p, d), solo ? 'Inscription individuelle' : 'Avec ' + String(f.pn || '').trim() + (f.pe ? ' · ' + String(f.pe).trim() : '')].filter(Boolean).join(' · '))}</small></div><em class="${full ? 'w' : 'ok'}">${full ? 'Liste d\'attente' : 'Place disponible'}</em></div>`;
+    const due = pay0 && pay0.amount ? trDue(pay0, solo, R.member, f.pm) : 0;
+    if(!full) trPayers(pay0, solo, R.member, f.pm).forEach(function(m){ payers.push(m); });
+    const who = solo ? 'Inscription individuelle' + tag(R.member) : 'Toi' + tag(R.member) + ' et ' + String(f.pn || '').trim() + (pay0 && pay0.unit === 'player' ? tag(f.pm) : '');
+    return `<div class="tr-rev"><div><b>${escapeHTML(d.name)}</b><small>${escapeHTML([trWhen(p, d), who].filter(Boolean).join(' · '))}</small></div><div class="tr-rev-r"><em class="${full ? 'w' : 'ok'}">${full ? 'Liste d\'attente' : 'Place disponible'}</em>${due && !full ? `<span class="tr-amt">${escapeHTML(tournMoney(due))}</span>` : ''}</div></div>`;
   }).join('');
-  const paid = picked.filter(function(d){ return d.count < d.max; }).length;
-  const total = pay && pay.amount && paid ? (pay.unit === 'player' ? tournPayAmountTxt(pay, false) + (paid > 1 ? ', dans chacune de tes ' + paid + ' catégories' : '') : tournPayAmountTxt({ amount: pay.amount * paid, unit: 'team' }, true) + (paid > 1 ? ' (' + paid + ' × ' + tournPayAmountTxt(pay, true) + ')' : '')) : '';
-  const needMember = pay0 && pay0.dual && R.member === null;
+  const needMe = dual && R.member === null;
+  const groups = pay0 && pay0.amount ? trPayGroups(pay0, payers) : [];
+  const total = groups.reduce(function(s, g){ return s + g.amount; }, 0), detail = trPayDetail(pay0, groups);
   return `<div class="tr-revs">${rows}</div>
-    ${memberPick}
-    ${total && !needMember ? `<div class="tr-total"><span>À payer après l'inscription</span><b>${escapeHTML(total)}</b><small>${pay.url ? 'Sur ' + escapeHTML(tournPayHost(pay.url) || 'le site de l\'organisateur') + ' : le lien t\'est donné à la fin.' : 'L\'organisateur t\'indiquera comment payer.'}</small></div>` : ''}
+    ${askMe ? trTariffHTML(pay0, R.member, 'trMember', 'Ton tarif') : ''}
+    ${total && !needMe ? `<div class="tr-total"><span>Total à payer après l'inscription</span><b>${escapeHTML(tournMoney(total))}</b><small>${detail ? escapeHTML(detail) + ' · ' : ''}${pay0.url ? 'sur ' + escapeHTML(tournPayHost(pay0.url) || 'le site de l\'organisateur') + ', le lien t\'est donné à la fin.' : 'l\'organisateur t\'indiquera comment payer.'}</small></div>` : ''}
     <p class="tr-consent">En confirmant, ton nom et ton courriel (et ceux de tes partenaires) sont transmis à ${escapeHTML(p.organization || 'l\'organisateur')} pour gérer le tournoi.</p>
-    ${trFootHTML('<button type="button" class="btn btn-secondary" onclick="trBack()">Retour</button>', `<button type="button" class="btn btn-primary" ${R.busy ? 'disabled' : ''} ${needMember ? 'disabled' : ''} onclick="tournRegSubmit()">${R.busy ? 'Inscription en cours…' : needMember ? 'Choisis ton tarif' : 'Confirmer mon inscription'}</button>`)}`;
+    ${trFootHTML('<button type="button" class="btn btn-secondary" onclick="trBack()">Retour</button>', `<button type="button" class="btn btn-primary" ${R.busy || needMe ? 'disabled' : ''} onclick="tournRegSubmit()">${R.busy ? 'Inscription en cours…' : needMe ? 'Choisis ton tarif' : 'Confirmer mon inscription'}</button>`)}`;
 }
 function trMember(v){ const R = TREG; if(!R) return; R.member = !!v; try{ localStorage.setItem(trMemberKey(R.data), v ? '1' : '0'); }catch(e){} R.err = ''; render(); }
 function trBack(){ const R = TREG; if(!R) return; const st = trSteps(R), i = st.indexOf(R.step); R.err = ''; R.step = st[Math.max(0, i - 1)]; render(); trTop(); }
@@ -14138,25 +14196,28 @@ function trNext(){
   if(R.step === 'cats'){
     if(!trPicked(R).length){ R.err = 'Choisis au moins une catégorie.'; render(); return; }
     R.step = trSteps(R)[1]; render(); trTop();
-    if(R.step === 'partners') setTimeout(function(){ const t = trTeamPicked(R)[0]; const el = t && document.getElementById('trPn_' + t.id); if(el && !el.value) el.focus(); }, 60);
+    if(R.step === 'partners') setTimeout(function(){ const t = trTeamPicked(R)[0]; const el = t && document.getElementById('trPn_' + t.id); if(el && !el.value && !(tournPay(R.data) || {}).dual) el.focus(); }, 60);
     return;
   }
   if(R.step === 'partners'){
-    const me = String((CURRENT_PROFILE && CURRENT_PROFILE.email) || '').toLowerCase();
+    const me = String((CURRENT_PROFILE && CURRENT_PROFILE.email) || '').toLowerCase(), pay0 = tournPay(R.data), dual = !!(pay0 && pay0.dual);
+    if(dual && R.member === null){ R.err = 'Indique ton tarif : membre ou non-membre.'; render(); trTop(); return; }
     const bad = trTeamPicked(R).find(function(d){
       const f = R.sel[d.id], pn = String(f.pn || '').trim(), pe = String(f.pe || '').trim().toLowerCase();
       if(!pn){ R.err = 'Indique ton partenaire en ' + d.name + '.'; return true; }
       if(pe && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pe)){ R.err = 'Le courriel de ton partenaire en ' + d.name + ' ne semble pas valide.'; return true; }
       if(pe && pe === me){ R.err = 'En ' + d.name + ', le courriel du partenaire doit être différent du tien.'; return true; }
+      if(dual && pay0.unit === 'player' && typeof f.pm !== 'boolean'){ R.err = 'Indique le tarif de ton partenaire en ' + d.name + ' : membre ou non-membre.'; return true; }
       return false;
     });
-    if(bad){ render(); setTimeout(function(){ const f = R.sel[bad.id], el = document.getElementById((String(f.pn || '').trim() ? 'trPe_' : 'trPn_') + bad.id); if(el) el.focus(); }, 40); return; }
+    if(bad){ render(); setTimeout(function(){ const f = R.sel[bad.id], el = document.getElementById((String(f.pn || '').trim() ? 'trPe_' : 'trPn_') + bad.id); if(el && !(String(f.pn || '').trim() && typeof f.pm !== 'boolean' && dual)) el.focus(); }, 40); return; }
     R.step = 'review'; render(); trTop(); return;
   }
 }
 async function tournRegSubmit(){
   const R = TREG; if(!R || R.busy || !R.data) return;
   const picked = trPicked(R); if(!picked.length) return;
+  const pay0 = tournPay(R.data), dual = !!(pay0 && pay0.dual);
   R.busy = true; R.err = ''; render();
   const out = [];
   for(let i = 0; i < picked.length; i++){
@@ -14165,9 +14226,9 @@ async function tournRegSubmit(){
     const x = r && r.data;
     if(r.error || !x || !x.ok) out.push({ ok: false, division_id: d.id, division: d.name, error: (x && x.error) || (r.error && r.error.message) });
     else {
-      out.push({ ok: true, division_id: d.id, division: d.name, status: x.status, solo: !!x.solo, partner: String(f.pn || '').trim(), partner_profile: x.partner_profile });
-      const pay0 = tournPay(R.data);
-      if(x.team_id && pay0 && pay0.dual && R.member !== null){ try{ await sb.rpc('tournament_set_member', { p_team: x.team_id, p_member: !!R.member }); }catch(e){} }
+      const m2 = solo ? null : (typeof f.pm === 'boolean' ? f.pm : null);
+      out.push({ ok: true, division_id: d.id, division: d.name, status: x.status, solo: !!x.solo, partner: String(f.pn || '').trim(), partner_profile: x.partner_profile, m1: R.member, m2: m2 });
+      if(x.team_id && dual){ try{ await sb.rpc('tournament_set_members', { p_team: x.team_id, p_member: R.member, p_member2: m2 }); }catch(e){} }
     }
   }
   R.busy = false;
@@ -14187,11 +14248,12 @@ async function tournRegSubmit(){
 // Réussite : résultat par catégorie, puis les prochaines étapes.
 function trDoneHTML(R, p){
   const ok = R.done.filter(function(x){ return x.ok; }), reg = ok.filter(function(x){ return x.status === 'registered'; });
-  const first = trFirst(), pay = tournPayFor(tournPay(p), R.member);
+  const first = trFirst(), pay0 = tournPay(p);
   const res = R.done.map(function(x){
     const cls = !x.ok ? 'ko' : x.status === 'waitlist' ? 'w' : 'ok';
     const sub = !x.ok ? (x.error || 'Inscription refusée.') : x.status === 'waitlist' ? 'Catégorie complète : l\'organisateur te préviendra si une place se libère.' : x.solo ? 'Inscription individuelle.' : 'Avec ' + x.partner + '.';
-    return `<div class="tr-res ${cls}"><i aria-hidden="true">${cls === 'ok' ? '✓' : cls === 'w' ? '…' : '!'}</i><div><b>${escapeHTML(x.division)}</b><small>${escapeHTML(sub)}</small></div></div>`;
+    const due = x.ok && x.status === 'registered' && pay0 && pay0.amount ? trDue(pay0, x.solo, x.m1, x.m2) : 0;
+    return `<div class="tr-res ${cls}"><i aria-hidden="true">${cls === 'ok' ? '✓' : cls === 'w' ? '…' : '!'}</i><div><b>${escapeHTML(x.division)}</b><small>${escapeHTML(sub)}</small></div>${due ? `<span class="tr-amt">${escapeHTML(tournMoney(due))}</span>` : ''}</div>`;
   }).join('');
   const steps = [];
   const seenP = {};
@@ -14201,9 +14263,11 @@ function trDoneHTML(R, p){
       ? { t: escapeHTML(x.partner) + ' confirme', s: 'Il ou elle vient de recevoir une invitation dans Dinkeo pour ' + escapeHTML(x.division) + '.' }
       : { t: 'Invite ' + escapeHTML(x.partner), s: 'Pas encore de compte Dinkeo : envoie-lui le lien. En créant son compte avec son courriel, il ou elle trouvera l\'invitation.', b: `<button type="button" class="btn btn-secondary" onclick="trShare('${p.id}')">Envoyer le lien</button>` });
   });
-  if(pay && reg.length){
-    const amt = pay.amount ? (pay.unit === 'player' ? tournPayAmountTxt(pay, false) : tournPayAmountTxt({ amount: pay.amount * reg.length, unit: 'team' }, true)) : '';
-    steps.push({ t: 'Paie ton inscription' + (amt ? ' : ' + escapeHTML(amt) : ''), s: (pay.url ? 'Le paiement se fait sur ' + escapeHTML(tournPayHost(pay.url) || 'le site de l\'organisateur') + '.' : 'Vois avec l\'organisateur.') + (pay.note ? ' ' + escapeHTML(pay.note) : ''), b: pay.url ? `<a class="btn btn-primary" href="${escapeHTML(pay.url)}" target="_blank" rel="noopener">Payer maintenant</a>` : '' });
+  if(pay0 && reg.length){
+    const payers = []; reg.forEach(function(x){ trPayers(pay0, x.solo, x.m1, x.m2).forEach(function(m){ payers.push(m); }); });
+    const groups = pay0.amount ? trPayGroups(pay0, payers) : [];
+    const total = groups.reduce(function(s, g){ return s + g.amount; }, 0), detail = trPayDetail(pay0, groups);
+    steps.push({ t: 'Paie l\'inscription' + (total ? ' : ' + escapeHTML(tournMoney(total)) : ''), s: (detail ? escapeHTML(detail) + '. ' : '') + (pay0.url ? 'Le paiement se fait sur ' + escapeHTML(tournPayHost(pay0.url) || 'le site de l\'organisateur') + '.' : 'Vois avec l\'organisateur.') + (pay0.note ? ' ' + escapeHTML(pay0.note) : ''), b: trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]) });
   }
   if(p.event_date) steps.push({ t: 'Garde la date', s: escapeHTML(tournDateLabel(p)) + (p.venue ? ' · ' + escapeHTML(p.venue) : '') + '.', b: `<button type="button" class="btn btn-secondary" onclick="tournIcs()">Ajouter à mon calendrier</button>` });
   if(typeof PUSH_SUBSCRIBED !== 'undefined' && !PUSH_SUBSCRIBED) steps.push({ t: 'Active les notifications', s: 'Le jour du tournoi, ton téléphone sonne quand ton match est appelé et t\'indique ton terrain.', b: `<button type="button" class="btn btn-secondary" onclick="togglePushNotifications()">Activer</button>` });
@@ -14212,32 +14276,35 @@ function trDoneHTML(R, p){
       <h3>${ok.length ? 'C\'est fait' + (first ? ', ' + escapeHTML(first) : '') + ' !' : 'Inscription incomplète'}</h3>
       <p>${reg.length ? 'Tu es inscrit(e) à ' + escapeHTML(p.name) + '.' : ok.length ? 'Tu es sur la liste d\'attente.' : ''}</p></div>
     <div class="tr-results">${res}</div>
-    ${steps.length ? `<div class="tr-next"><div class="tn-k">Prochaines étapes</div><ol>${steps.map(function(x){ return `<li><div><b>${x.t}</b><small>${x.s}</small></div>${x.b || ''}</li>`; }).join('')}</ol></div>` : ''}
+    ${steps.length ? `<div class="tr-next"><div class="tn-k">Prochaines étapes</div><ol>${steps.map(function(x){ return `<li><div><b>${x.t}</b><small>${x.s}</small></div>${x.b ? `<span class="tr-next-b">${x.b}</span>` : ''}</li>`; }).join('')}</ol></div>` : ''}
     ${trFootHTML(p.reg_open && left ? '<button type="button" class="btn btn-secondary" onclick="tournRegMore()">Autre catégorie</button>' : '<span></span>', '<button type="button" class="btn btn-primary" onclick="closeModal()">Terminé</button>')}`;
 }
-// Suivi : chaque inscription avec ses trois étapes (inscription, partenaire, paiement).
+// Suivi : chaque inscription avec ses trois étapes (inscription, partenaire, paiement) et le montant de l'équipe.
 function trMinesHTML(p, mines){
-  const pay0 = tournPay(p);
+  const pay0 = tournPay(p), dual = !!(pay0 && pay0.dual);
   const cards = mines.map(function(m){
-    const pay = tournPayFor(pay0, typeof m.member === 'boolean' ? m.member : trMemberPref(p));
     const d = trDiv(p, m.division_id) || {};
     const inv = (MY_TOURNS || []).find(function(x){ return x.team_id === m.id && !x.i_am_p1; });
     if(inv && !m.partner_confirmed) return `<section class="tr-mine inv"><div class="tr-mine-h"><b>${escapeHTML(d.name || '')}</b>${trWhen(p, d) ? `<span>${escapeHTML(trWhen(p, d))}</span>` : ''}</div>
       <p class="small" style="margin:6px 0 0;">${escapeHTML(m.p1_name || '')} t'a inscrit(e) comme partenaire. Confirme pour que votre équipe soit complète.</p>
       <div class="tr-mine-acts"><button type="button" class="btn btn-secondary" onclick="closeModal();tournPartnerRespond('${m.id}', false)">Je ne peux pas</button><button type="button" class="btn btn-primary" onclick="closeModal();tournPartnerRespond('${m.id}', true)">Confirmer</button></div></section>`;
-    const solo = !m.p2_name, wait = m.status === 'waitlist';
+    const solo = !m.p2_name, wait = m.status === 'waitlist', iAmP1 = m.i_am_p1 !== false && !(MY_TOURNS || []).some(function(x){ return x.team_id === m.id && !x.i_am_p1; });
+    const m1 = typeof m.member === 'boolean' ? m.member : trMemberPref(p), m2 = typeof m.member2 === 'boolean' ? m.member2 : null;
+    const groups = pay0 && pay0.amount ? trPayGroups(pay0, trPayers(pay0, solo, m1, m2)) : [];
+    const due = groups.reduce(function(s, g){ return s + g.amount; }, 0);
     const st = [
       { on: true, w: wait, t: wait ? 'Liste d\'attente' : 'Inscrit(e)' },
       { on: solo || m.partner_confirmed, w: !solo && !m.partner_confirmed, t: solo ? 'Individuel' : m.partner_confirmed ? 'Partenaire confirmé' : 'Partenaire à confirmer' }
     ];
-    if(pay) st.push({ on: !!m.paid, w: !m.paid, t: m.paid ? 'Payé' : 'À payer' });
+    if(pay0) st.push({ on: !!m.paid, w: !m.paid, t: m.paid ? 'Payé' : 'À payer' + (due ? ' · ' + tournMoney(due) : '') });
     const acts = [];
-    if(!solo && !m.partner_confirmed) acts.push(`<button type="button" class="btn btn-secondary" onclick="trShare('${p.id}')">Relancer ${escapeHTML(String(m.p2_name || '').split(' ')[0])}</button>`);
-    if(pay && pay.url && !m.paid && !wait) acts.push(`<a class="btn btn-primary" href="${escapeHTML(pay.url)}" target="_blank" rel="noopener">Payer${pay.amount ? ' ' + escapeHTML(tournPayAmountTxt(pay, true)) : ''}</a>`);
+    if(!solo && !m.partner_confirmed && iAmP1) acts.push(`<button type="button" class="btn btn-secondary" onclick="trShare('${p.id}')">Relancer ${escapeHTML(String(m.p2_name || '').split(' ')[0])}</button>`);
+    if(pay0 && pay0.url && !m.paid && !wait && iAmP1) acts.push(trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]));
+    const detail = dual ? trPayDetail(pay0, groups) : '';
     return `<section class="tr-mine"><div class="tr-mine-h"><b>${escapeHTML(d.name || '')}</b>${trWhen(p, d) ? `<span>${escapeHTML(trWhen(p, d))}</span>` : ''}</div>
-      <p class="small" style="margin:4px 0 0;color:var(--muted);">${solo ? 'Nouveau partenaire à chaque ronde' : 'Avec ' + escapeHTML((MY_TOURNS || []).some(function(x){ return x.team_id === m.id && !x.i_am_p1; }) ? m.p1_name : m.p2_name)}</p>
+      <p class="small" style="margin:4px 0 0;color:var(--muted);">${solo ? 'Nouveau partenaire à chaque ronde' : 'Avec ' + escapeHTML(iAmP1 ? m.p2_name : m.p1_name)}</p>
       <div class="tr-prog">${st.map(function(x){ return `<span class="${x.w ? 'w' : x.on ? 'ok' : ''}"><i aria-hidden="true">${x.w ? '' : '✓'}</i>${escapeHTML(x.t)}</span>`; }).join('')}</div>
-      ${pay && !m.paid && !wait && (pay.note || (pay0 && pay0.dual)) ? `<p class="small" style="color:var(--muted);margin:8px 0 0;">${escapeHTML([pay0 && pay0.dual ? (m.member === false ? 'Tarif non-membre' : m.member === true ? 'Tarif membre' : '') : '', pay.note].filter(Boolean).join(' · '))}</p>` : ''}
+      ${pay0 && !m.paid && !wait && (pay0.note || detail) ? `<p class="small" style="color:var(--muted);margin:8px 0 0;">${escapeHTML([detail, pay0.note].filter(Boolean).join(' · '))}</p>` : ''}
       <div class="tr-mine-acts">${acts.join('')}<button type="button" class="tn-linkbtn tn-danger" onclick="tournWithdrawMine('${m.id}')">Retirer ${solo ? 'mon inscription' : 'mon équipe'}</button></div></section>`;
   }).join('');
   const more = p.reg_open && trOpenDivs(p).length;
