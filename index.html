@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 609">
+<meta name="app-build" content="Version 610">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2774,6 +2774,19 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tcfg-org button.on{background:rgba(207,234,92,.12);border-color:rgba(207,234,92,.5);color:var(--ball);}
 .tcfg-org button.all{border-style:dashed;color:var(--muted);}
 .tn-next-plan{margin-top:12px;width:100%;}
+.tcr-list{display:flex;flex-direction:column;border:1px solid var(--line-soft-strong);border-radius:16px;overflow:hidden;}
+.tcr{display:flex;align-items:center;gap:12px;padding:10px 14px;min-height:52px;box-sizing:border-box;}
+.tcr + .tcr{border-top:1px solid var(--line-soft);}
+.tcr-n{flex:1;min-width:0;font-weight:600;font-size:15px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tcr.on .tcr-n{color:var(--text);}
+.tcr-s{flex:none;font-size:12px;font-weight:600;color:var(--muted);}
+.tcr.on .tcr-s{color:var(--ball);}
+.tcr .switch{flex:none;}
+.tcr-x{flex:none;width:28px;height:28px;border-radius:50%;border:0;cursor:pointer;background:rgba(255,255,255,.06);color:var(--muted);font-size:11px;}
+.tcr-add{width:100%;justify-content:flex-start;font:600 14px var(--font-body);color:var(--ball);background:none;border:0;cursor:pointer;text-align:left;}
+.tcr-in input{flex:1;min-width:0;}
+.tcr-in .btn{flex:none;padding:9px 16px;min-height:0;}
+@media (max-width:640px){ .tcr-s{display:none;} }
 .tcp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px;}
 .tcp-head > div:first-child{font-size:14px;}
 .tcp-head b{font-family:var(--font-display);font-size:24px;color:var(--ball);margin-right:4px;}
@@ -11044,19 +11057,22 @@ function tcActive(C){ return tcAll(C).filter(function(n){ return C.on[n]; }); }
 function tournCourtsSheetHTML(){
   const C = TCOURTS; if(!C) return '';
   const all = tcAll(C), n = tcActive(C).length;
-  const pill = function(name, own){
+  const q = function(name){ return JSON.stringify(name).replace(/"/g, '&quot;'); };
+  // Une ligne par terrain : son nom et un interrupteur Activé / Désactivé.
+  const row = function(name, own){
     const on = !!C.on[name];
-    return `<span class="tcp${on ? ' on' : ''}${own ? ' own' : ''}"><button type="button" class="tcp-t" aria-pressed="${on}" onclick="tcToggle(${JSON.stringify(name).replace(/"/g, '&quot;')})"><i aria-hidden="true">${on ? '✓' : ''}</i>${escapeHTML(name)}</button>${own ? `<button type="button" class="tcp-x" aria-label="Retirer ${escapeHTML(name)}" onclick="tcRemove(${JSON.stringify(name).replace(/"/g, '&quot;')})">✕</button>` : ''}</span>`;
+    return `<div class="tcr${on ? ' on' : ''}"><span class="tcr-n">${escapeHTML(name)}</span><span class="tcr-s">${on ? 'Activé' : 'Désactivé'}</span>
+      <label class="switch"><input type="checkbox" ${on ? 'checked' : ''} aria-label="${escapeHTML(name)} : ${on ? 'activé' : 'désactivé'}" onchange="tcToggle(${q(name)})"><span class="switch-slider"></span></label>
+      ${own ? `<button type="button" class="tcr-x" aria-label="Retirer ${escapeHTML(name)}" onclick="tcRemove(${q(name)})">✕</button>` : ''}</div>`;
   };
   const add = C.adding
-    ? `<span class="tcp tcp-add-in"><input id="tcAdd" maxlength="40" placeholder="Nom du terrain" onkeydown="if(event.key==='Enter'){event.preventDefault();tcourtAdd();} if(event.key==='Escape'){TCOURTS.adding=false;render();}"><button type="button" class="tcp-ok" aria-label="Ajouter" onclick="tcourtAdd()">✓</button></span>`
-    : `<button type="button" class="tcp tcp-add" onclick="TCOURTS.adding=true;render();setTimeout(function(){const i=document.getElementById('tcAdd');if(i)i.focus();},30)">+ Ajouter un terrain</button>`;
+    ? `<div class="tcr tcr-in"><input id="tcAdd" maxlength="40" placeholder="Nom du terrain" onkeydown="if(event.key==='Enter'){event.preventDefault();tcourtAdd();} if(event.key==='Escape'){TCOURTS.adding=false;render();}"><button type="button" class="btn btn-primary" onclick="tcourtAdd()">Ajouter</button></div>`
+    : `<button type="button" class="tcr tcr-add" onclick="TCOURTS.adding=true;render();setTimeout(function(){const i=document.getElementById('tcAdd');if(i)i.focus();},30)">+ Ajouter un terrain</button>`;
   return `<div class="tcp-head"><div><b>${n}</b> terrain${n > 1 ? 's' : ''} activé${n > 1 ? 's' : ''}<span>sur ${all.length}</span></div>${all.length ? `<div class="tcp-q"><button type="button" onclick="tcSetAll(true)">Tout activer</button><button type="button" onclick="tcSetAll(false)">Tout désactiver</button></div>` : ''}</div>
-    <p class="small" style="color:var(--muted);margin:0 0 12px;">Touche un terrain pour l'activer ou le désactiver pour ce tournoi.${C.org.length ? ' Les terrains de l\'organisation viennent de « Lieu et terrains ».' : ''}</p>
-    ${C.org.length ? `<div class="tn-k" style="margin:0 0 8px;">Terrains de l'organisation</div><div class="tcp-list">${C.org.map(function(x){ return pill(x, false); }).join('')}${C.extra.length ? '' : add}</div>` : ''}
-    ${C.extra.length || !C.org.length ? `<div class="tn-k" style="margin:${C.org.length ? 14 : 0}px 0 8px;">${C.org.length ? 'Autres terrains du tournoi' : 'Terrains du tournoi'}</div><div class="tcp-list">${C.extra.map(function(x){ return pill(x, true); }).join('')}${add}</div>` : ''}
+    ${C.org.length ? `<div class="tn-k" style="margin:10px 0 6px;">Terrains de l'organisation</div><div class="tcr-list">${C.org.map(function(x){ return row(x, false); }).join('')}${C.extra.length ? '' : add}</div>` : ''}
+    ${C.extra.length || !C.org.length ? `<div class="tn-k" style="margin:${C.org.length ? 16 : 10}px 0 6px;">${C.org.length ? 'Autres terrains du tournoi' : 'Terrains du tournoi'}</div><div class="tcr-list">${C.extra.map(function(x){ return row(x, true); }).join('')}${add}</div>` : ''}
     <div class="tcfg-quick"><button type="button" class="tn-linkbtn" onclick="tcourtNums()">Ajouter des terrains numérotés (1, 2, 3…)</button></div>
-    <p class="small" style="color:var(--muted);margin:10px 2px 0;">Terrains de finale et prêt entre catégories : le jour même, dans « En direct ».</p>
+    <p class="small" style="color:var(--muted);margin:10px 2px 0;">${C.org.length ? 'Les terrains de l\'organisation viennent de « Lieu et terrains ». ' : ''}Terrains de finale et prêt entre catégories : le jour même, dans « En direct ».</p>
     ${tcfgFoot(C.tid, 'saveTournCourts')}`;
 }
 function tcToggle(name){ const C = TCOURTS; if(!C) return; if(C.on[name]) delete C.on[name]; else C.on[name] = 1; render(); }
