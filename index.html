@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 608">
+<meta name="app-build" content="Version 609">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2774,6 +2774,25 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tcfg-org button.on{background:rgba(207,234,92,.12);border-color:rgba(207,234,92,.5);color:var(--ball);}
 .tcfg-org button.all{border-style:dashed;color:var(--muted);}
 .tn-next-plan{margin-top:12px;width:100%;}
+.tcp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px;}
+.tcp-head > div:first-child{font-size:14px;}
+.tcp-head b{font-family:var(--font-display);font-size:24px;color:var(--ball);margin-right:4px;}
+.tcp-head span{color:var(--muted);margin-left:6px;font-size:13px;}
+.tcp-q{display:flex;gap:6px;}
+.tcp-q button{font:600 12px var(--font-body);padding:6px 10px;border-radius:999px;cursor:pointer;color:var(--muted);background:none;border:1px solid var(--line-soft-strong);}
+.tcp-list{display:flex;flex-wrap:wrap;gap:8px;}
+.tcp{display:inline-flex;align-items:center;border-radius:999px;border:1px solid var(--line-soft-strong);background:rgba(255,255,255,.04);transition:background .15s, border-color .15s;}
+.tcp.on{background:rgba(207,234,92,.14);border-color:rgba(207,234,92,.6);}
+.tcp-t{display:inline-flex;align-items:center;gap:8px;font:600 14px var(--font-body);color:var(--muted);background:none;border:0;cursor:pointer;padding:9px 14px 9px 9px;}
+.tcp.on .tcp-t{color:var(--text);}
+.tcp-t i{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:11px;font-weight:800;border:1.5px solid var(--line-soft-strong);}
+.tcp.on .tcp-t i{background:var(--ball);border-color:var(--ball);color:var(--court);}
+.tcp.own .tcp-t{padding-right:6px;}
+.tcp-x{width:24px;height:24px;margin-right:6px;border-radius:50%;border:0;cursor:pointer;background:rgba(0,0,0,.25);color:var(--muted);font-size:10px;}
+.tcp-add{font:600 14px var(--font-body);color:var(--ball);cursor:pointer;padding:9px 16px;border-style:dashed;border-color:rgba(207,234,92,.55);background:none;}
+.tcp-add-in{padding:3px 3px 3px 12px;border-color:var(--ball);}
+.tcp-add-in input{background:none !important;border:0 !important;outline:0;color:var(--text);font:600 14px var(--font-body);width:150px;height:32px !important;min-height:0 !important;padding:0 !important;box-shadow:none !important;border-radius:0 !important;}
+.tcp-ok{flex:none;width:30px;height:30px;border-radius:50%;border:0;cursor:pointer;background:var(--ball);color:var(--court);font-weight:800;}
 .tcfg-ready{border:1px solid var(--line-soft-strong);border-radius:16px;padding:14px;margin:12px 0;background:rgba(255,255,255,.03);}
 .tcfg-ready.all{border-color:rgba(207,234,92,.45);background:rgba(207,234,92,.06);}
 .tcfg-ready-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;}
@@ -11013,39 +11032,52 @@ function saveTournEvent(tid){
 var TCOURTS = null;
 function openTournCourts(tid){
   const t = tournById(tid); if(!t) return;
-  TCOURTS = { tid: tid, list: tournCourts(t).slice() };
+  const v = orgVenue((t && t.organization_id) || CURRENT_ORGANIZATION_ID), orgNames = ((v && v.courts) || []).map(function(c){ return c.name; }).filter(Boolean);
+  const list = tournCourts(t).slice();
+  // Pastilles : les terrains de l'organisation, puis ceux propres au tournoi ; « on » = utilisé par le tournoi.
+  TCOURTS = { tid: tid, org: orgNames, extra: list.filter(function(n){ return orgNames.indexOf(n) === -1; }), on: {}, adding: false };
+  list.forEach(function(n){ TCOURTS.on[n] = 1; });
   setModal({ kind:'content', title:'Terrains', htmlContent: function(){ return tournCourtsSheetHTML(); } }); render();
 }
+function tcAll(C){ return C.org.concat(C.extra); }
+function tcActive(C){ return tcAll(C).filter(function(n){ return C.on[n]; }); }
 function tournCourtsSheetHTML(){
   const C = TCOURTS; if(!C) return '';
-  return `<p class="small" style="color:var(--muted);margin:0 0 12px;">Les terrains servent à l'horaire et à la file d'attente. Les terrains de finale et le prêt entre catégories se règlent le jour même, dans « En direct ».</p>
-    ${(function(){ const t = tournById(C.tid), v = orgVenue((t && t.organization_id) || CURRENT_ORGANIZATION_ID), vc = (v && v.courts) || []; if(!vc.length) return ''; return `<div class="tn-k" style="margin:0 0 8px;">Terrains de l'organisation</div><div class="tcfg-org">${vc.map(function(c, i){ const on = C.list.indexOf(c.name) !== -1; return `<button type="button" class="${on ? 'on' : ''}" aria-pressed="${on}" onclick="tcourtOrg(${i})">${on ? '✓ ' : '+ '}${escapeHTML(c.name)}</button>`; }).join('')}<button type="button" class="all" onclick="tcourtOrg(-1)">Tous</button></div><div class="tn-k" style="margin:14px 0 8px;">Terrains du tournoi</div>`; })()}
-    <div class="tcfg-chips">${C.list.map(function(c, i){ return `<span class="tcfg-chip">${escapeHTML(c)}<button type="button" aria-label="Retirer ${escapeHTML(c)}" onclick="tcourtDel(${i})">✕</button></span>`; }).join('') || '<span class="small" style="color:var(--muted);">Aucun terrain pour l\'instant.</span>'}</div>
-    <div class="tcfg-add"><input id="tcAdd" maxlength="40" placeholder="Nom du terrain (ex. Pulsar, 5…)" onkeydown="if(event.key==='Enter'){event.preventDefault();tcourtAdd();}"><button type="button" class="btn btn-secondary" onclick="tcourtAdd()">Ajouter</button></div>
+  const all = tcAll(C), n = tcActive(C).length;
+  const pill = function(name, own){
+    const on = !!C.on[name];
+    return `<span class="tcp${on ? ' on' : ''}${own ? ' own' : ''}"><button type="button" class="tcp-t" aria-pressed="${on}" onclick="tcToggle(${JSON.stringify(name).replace(/"/g, '&quot;')})"><i aria-hidden="true">${on ? '✓' : ''}</i>${escapeHTML(name)}</button>${own ? `<button type="button" class="tcp-x" aria-label="Retirer ${escapeHTML(name)}" onclick="tcRemove(${JSON.stringify(name).replace(/"/g, '&quot;')})">✕</button>` : ''}</span>`;
+  };
+  const add = C.adding
+    ? `<span class="tcp tcp-add-in"><input id="tcAdd" maxlength="40" placeholder="Nom du terrain" onkeydown="if(event.key==='Enter'){event.preventDefault();tcourtAdd();} if(event.key==='Escape'){TCOURTS.adding=false;render();}"><button type="button" class="tcp-ok" aria-label="Ajouter" onclick="tcourtAdd()">✓</button></span>`
+    : `<button type="button" class="tcp tcp-add" onclick="TCOURTS.adding=true;render();setTimeout(function(){const i=document.getElementById('tcAdd');if(i)i.focus();},30)">+ Ajouter un terrain</button>`;
+  return `<div class="tcp-head"><div><b>${n}</b> terrain${n > 1 ? 's' : ''} activé${n > 1 ? 's' : ''}<span>sur ${all.length}</span></div>${all.length ? `<div class="tcp-q"><button type="button" onclick="tcSetAll(true)">Tout activer</button><button type="button" onclick="tcSetAll(false)">Tout désactiver</button></div>` : ''}</div>
+    <p class="small" style="color:var(--muted);margin:0 0 12px;">Touche un terrain pour l'activer ou le désactiver pour ce tournoi.${C.org.length ? ' Les terrains de l\'organisation viennent de « Lieu et terrains ».' : ''}</p>
+    ${C.org.length ? `<div class="tn-k" style="margin:0 0 8px;">Terrains de l'organisation</div><div class="tcp-list">${C.org.map(function(x){ return pill(x, false); }).join('')}${C.extra.length ? '' : add}</div>` : ''}
+    ${C.extra.length || !C.org.length ? `<div class="tn-k" style="margin:${C.org.length ? 14 : 0}px 0 8px;">${C.org.length ? 'Autres terrains du tournoi' : 'Terrains du tournoi'}</div><div class="tcp-list">${C.extra.map(function(x){ return pill(x, true); }).join('')}${add}</div>` : ''}
     <div class="tcfg-quick"><button type="button" class="tn-linkbtn" onclick="tcourtNums()">Ajouter des terrains numérotés (1, 2, 3…)</button></div>
+    <p class="small" style="color:var(--muted);margin:10px 2px 0;">Terrains de finale et prêt entre catégories : le jour même, dans « En direct ».</p>
     ${tcfgFoot(C.tid, 'saveTournCourts')}`;
 }
+function tcToggle(name){ const C = TCOURTS; if(!C) return; if(C.on[name]) delete C.on[name]; else C.on[name] = 1; render(); }
+function tcSetAll(v){ const C = TCOURTS; if(!C) return; C.on = {}; if(v) tcAll(C).forEach(function(n){ C.on[n] = 1; }); render(); }
+function tcRemove(name){ const C = TCOURTS; if(!C) return; C.extra = C.extra.filter(function(n){ return n !== name; }); delete C.on[name]; render(); }
 function tcourtAdd(){
   const C = TCOURTS, el = document.getElementById('tcAdd'); if(!C || !el) return;
-  el.value.split(',').map(function(s){ return s.trim(); }).filter(Boolean).forEach(function(v){ if(C.list.indexOf(v) === -1 && C.list.length < 40) C.list.push(v); });
-  render(); setTimeout(function(){ const i = document.getElementById('tcAdd'); if(i) i.focus(); }, 30);
+  el.value.split(',').map(function(s){ return s.trim().slice(0, 40); }).filter(Boolean).forEach(function(v){
+    if(tcAll(C).indexOf(v) === -1 && tcAll(C).length < 40) C.extra.push(v);
+    C.on[v] = 1;
+  });
+  C.adding = true; render(); setTimeout(function(){ const i = document.getElementById('tcAdd'); if(i){ i.value = ''; i.focus(); } }, 30);
 }
-function tcourtOrg(i){
-  const C = TCOURTS; if(!C) return;
-  const t = tournById(C.tid), v = orgVenue((t && t.organization_id) || CURRENT_ORGANIZATION_ID), vc = (v && v.courts) || [];
-  if(i === -1){ vc.forEach(function(c){ if(C.list.indexOf(c.name) === -1) C.list.push(c.name); }); }
-  else { const n = vc[i] && vc[i].name; if(!n) return; const k = C.list.indexOf(n); if(k === -1) C.list.push(n); else C.list.splice(k, 1); }
-  render();
-}
-function tcourtDel(i){ if(!TCOURTS) return; TCOURTS.list.splice(i, 1); render(); }
 function tcourtNums(){
   showPrompt('Combien de terrains numérotés ?', '6', function(v){
-    const n = Math.max(1, Math.min(40, parseInt(v, 10) || 0)); if(!n || !TCOURTS) return;
-    for(let i = 1; i <= n; i++){ const k = String(i); if(TCOURTS.list.indexOf(k) === -1 && TCOURTS.list.length < 40) TCOURTS.list.push(k); }
+    const n = Math.max(1, Math.min(40, parseInt(v, 10) || 0)), C = TCOURTS; if(!n || !C) return;
+    for(let i = 1; i <= n; i++){ const k = String(i); if(tcAll(C).indexOf(k) === -1 && tcAll(C).length < 40) C.extra.push(k); C.on[k] = 1; }
     setModal({ kind:'content', title:'Terrains', htmlContent: function(){ return tournCourtsSheetHTML(); } }); render();
   });
 }
-function saveTournCourts(tid){ const C = TCOURTS; if(!C) return; tcfgSave(tid, { courts: C.list.slice(0, 40) }, 'Terrains enregistrés'); }
+function saveTournCourts(tid){ const C = TCOURTS; if(!C) return; tcfgSave(tid, { courts: tcActive(C).slice(0, 40) }, 'Terrains enregistrés'); }
 // ---- Inscriptions : statut, date limite, lien, infos pratiques ----
 function openTournRegSheet(tid){
   const t = tournById(tid); if(!t) return;
