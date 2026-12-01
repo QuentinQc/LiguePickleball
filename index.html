@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 615">
+<meta name="app-build" content="Version 616">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2781,6 +2781,8 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tcfg-org button.on{background:rgba(207,234,92,.12);border-color:rgba(207,234,92,.5);color:var(--ball);}
 .tcfg-org button.all{border-style:dashed;color:var(--muted);}
 .tn-next-plan{margin-top:12px;width:100%;}
+.tn-next-score{margin-top:12px;width:100%;}
+.tn-next-plan + .tn-next-score{margin-top:8px;}
 .tn-swap{flex:none;align-self:center;font:700 12.5px var(--font-body);padding:8px 14px;border-radius:999px;cursor:pointer;color:var(--ball);background:rgba(207,234,92,.1);border:1px solid rgba(207,234,92,.45);margin-right:8px;white-space:nowrap;}
 .tp-prev{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;margin:0 0 12px;border-radius:14px;background:rgba(233,106,60,.1);border:1px solid rgba(233,106,60,.45);}
 .tp-prev > div{flex:1 1 220px;display:flex;flex-direction:column;gap:2px;min-width:0;}
@@ -10792,6 +10794,24 @@ async function loadTournaments(force){
     TOURNS = list; TDIVS = divs; TTEAMS = teams;
   }catch(e){ console.error('Tournois', e); }
   TOURNS_FOR = key; TOURNS_LOADING = false;
+  if(tournCanManage()) setTimeout(tournReconcile, 0);
+}
+// Scores entrés par les joueurs : l'appareil de l'équipe du tournoi fait avancer le tableau (vainqueur placé au
+// match suivant, bronze, double élimination), propose le tableau final quand les poules sont finies et appelle la suite.
+var TRECON_SEEN = {}, TRECON_BUSY = false;
+async function tournReconcile(){
+  if(TRECON_BUSY) return; TRECON_BUSY = true;
+  try{
+    const fresh = (TMATCHES || []).filter(function(m){ return m.score_by === 'player' && m.status === 'done' && !TRECON_SEEN[m.id] && tournRole(m.tournament_id) && tournRole(m.tournament_id) !== 'scorer'; });
+    for(let i = 0; i < fresh.length; i++){
+      const m = fresh[i]; TRECON_SEEN[m.id] = 1;
+      if(m.phase !== 'pool'){ if(tournIsDe(m)) await tournDeAdvance(m); else await tournAdvance(m); }
+      const recent = m.ended_at && Date.now() - Date.parse(m.ended_at) < 30 * 60000;
+      if(recent) tournAfterResult(m);
+    }
+    if(fresh.length){ tournLiveNotify(); const tids = {}; fresh.forEach(function(m){ tids[m.tournament_id] = 1; }); Object.keys(tids).forEach(function(tid){ tournAutoKick(tid); }); if(!appBusyEditing()) render(); }
+  }catch(e){ console.error('Tournoi : scores des joueurs', e); }
+  TRECON_BUSY = false;
 }
 function ensureTournaments(){
   if(TOURNS_FOR === tournLoadKey() || TOURNS_LOADING) return;
@@ -11737,7 +11757,7 @@ function tournPrepUnlock(divId){
 // ---- En direct : présences, terrains et file d'attente ----
 function tournSettings(t){
   const s = (t && t.settings) || {};
-  return { rest: 0, checkin: s.checkin !== false, auto: s.auto === true, lend: s.lend !== false, roundsInOrder: s.rounds_in_order !== false, open: Array.isArray(s.open_courts) ? s.open_courts : [], finals: Array.isArray(s.final_courts) ? s.final_courts : [] };
+  return { rest: 0, checkin: s.checkin !== false, auto: s.auto === true, lend: s.lend !== false, roundsInOrder: s.rounds_in_order !== false, playerScores: s.player_scores === true, open: Array.isArray(s.open_courts) ? s.open_courts : [], finals: Array.isArray(s.final_courts) ? s.final_courts : [] };
 }
 function tournCourts(t){ return (Array.isArray(t.courts) ? t.courts : []).filter(Boolean); }
 // Durée estimée d'un match selon ses points (minutes).
@@ -12369,9 +12389,17 @@ function tournScoreCheck(r, x, y, p){
 function tournBestOf3(m){
   return tournBestOf(m) > 1;
 }
-function openTournScore(id){
+// Un joueur peut-il entrer le score de ce match ? Réglage activé, match en cours, et il joue dedans.
+function tournPlayerCanScore(m){
+  if(!m || m.status !== 'playing' || !m.team_a || !m.team_b) return false;
+  const t = tournById(m.tournament_id); if(!t || !tournSettings(t).playerScores) return false;
+  const mine = tournMyTeams(m.tournament_id).map(function(x){ return x.team_id; }).concat(TBOARD_MINE[m.tournament_id] ? [TBOARD_MINE[m.tournament_id]] : []);
+  return [m.team_a, m.team_b].some(function(tid){ return mine.indexOf(tid) !== -1 || tournMembers(tid).some(function(x){ return mine.indexOf(x) !== -1; }); });
+}
+function openTournScore(id, asPlayer){
   const m = (TMATCHES || []).find(function(x){ return x.id === id; }); if(!m || !m.team_a || !m.team_b) return;
-  if(!tournRole(m.tournament_id)) return;
+  const player = !!asPlayer && tournPlayerCanScore(m);
+  if(!player && !tournRole(m.tournament_id)) return;
   const pts = tournScorePts(m), bo3 = tournBestOf3(m), nG = tournBestOf(m), games = Array.isArray(m.games) ? m.games : [];
   const idx = []; for(let i = 0; i < nG; i++) idx.push(i);
   const inp = function(key, val, who){ return `<input id="${key}" type="number" inputmode="numeric" min="0" max="99" value="${val == null ? '' : val}" aria-label="${escapeHTML(who)}">`; };
@@ -12386,13 +12414,14 @@ function openTournScore(id){
   const html = `<div class="tn-form">
     <p class="small" style="color:var(--muted);margin:0 0 10px;">${escapeHTML(tournDivLabel(m))}${m.court ? ' · ' + escapeHTML(m.court) : ''} · ${bo3 ? Math.ceil(nG / 2) + ' manches gagnantes à ' + pts : 'match à ' + pts} · ${escapeHTML(tournScoreRuleTxt(tournDivRules(tournById(m.tournament_id), (TDIVS || []).find(function(x){ return x.id === m.division_id; })), pts))}</p>
     ${grid}
+    ${player ? `<p class="small" style="color:var(--muted);margin:10px 0 0;">Le score est enregistré tout de suite et ton terrain est libéré. La table des scores peut le corriger au besoin.</p>` : m.score_by === 'player' ? `<p class="small" style="color:var(--ball);margin:10px 0 0;">Score entré par un joueur du match.</p>` : ''}
     <div class="tn-form-acts">
-      ${tournTestOn(tournById(m.tournament_id)) ? `<button type="button" class="btn btn-secondary tn-test-btn" onclick="tournTestFill('${m.id}')">Générer</button>` : ''}
+      ${!player && tournTestOn(tournById(m.tournament_id)) ? `<button type="button" class="btn btn-secondary tn-test-btn" onclick="tournTestFill('${m.id}')">Générer</button>` : ''}
       <span style="flex:1"></span>
       <button type="button" class="btn btn-secondary" onclick="closeModal()">Annuler</button>
-      <button type="button" class="btn btn-primary" onclick="tournScoreSave('${m.id}')">Enregistrer</button>
+      <button type="button" class="btn btn-primary" onclick="${player ? 'tournPlayerScoreSave' : 'tournScoreSave'}('${m.id}')">${player ? 'Envoyer le score' : 'Enregistrer'}</button>
     </div>
-    <div class="tn-ff"><button type="button" class="tn-ff-b" onclick="tournForfeit('${m.id}')">Une équipe déclare forfait…</button></div></div>`;
+    ${player ? '' : `<div class="tn-ff"><button type="button" class="tn-ff-b" onclick="tournForfeit('${m.id}')">Une équipe déclare forfait…</button></div>`}</div>`;
   setModal({ kind:'content', title: m.status === 'done' ? 'Corriger le score' : 'Score du match', htmlContent: html });
   render();
   setTimeout(function(){ const el = document.getElementById(bo3 ? 'tsg_00' : 'tsc_a'); if(el && m.status !== 'done') el.focus(); }, 60);
@@ -12411,6 +12440,46 @@ function tournAfterResult(m){
   } else if((d.stage || '') === 'done'){
     setTimeout(function(){ showToast('« ' + d.name + ' » est terminée : le podium est dans Tableau'); }, 300);
   }
+}
+// Lit et vérifie le score de la fenêtre : { a, b, games } ou null (message déjà affiché).
+function tournScoreRead(m){
+  const rr = tournDivRules(tournById(m.tournament_id), (TDIVS || []).find(function(x){ return x.id === m.division_id; }));
+  let a, b, games = null;
+  if(tournBestOf3(m)){
+    games = []; let wa = 0, wb = 0; const nG = tournBestOf(m), need = Math.ceil(nG / 2);
+    for(let g = 0; g < nG; g++){
+      const x = parseInt(tfVal('tsg_0' + g), 10), y = parseInt(tfVal('tsg_1' + g), 10);
+      if(isNaN(x) && isNaN(y)) continue;
+      if(isNaN(x) || isNaN(y) || x === y){ showToast('Manche ' + (g + 1) + ' : entre deux scores différents', true); return null; }
+      const bad = tournScoreCheck(rr, x, y, tournScorePts(m)); if(bad){ showAlert('Manche ' + (g + 1) + ' : ' + bad); return null; }
+      games.push([x, y]); if(x > y) wa++; else wb++;
+    }
+    if(Math.max(wa, wb) < need){ showToast('Il faut ' + need + ' manches gagnées pour terminer le match', true); return null; }
+    a = wa; b = wb;
+  } else {
+    a = parseInt(tfVal('tsc_a'), 10); b = parseInt(tfVal('tsc_b'), 10);
+    if(isNaN(a) || isNaN(b)){ showToast('Entre les deux scores', true); return null; }
+    if(a === b){ showToast('Il faut un gagnant : les scores ne peuvent pas être égaux', true); return null; }
+    const bad = tournScoreCheck(rr, a, b, tournScorePts(m)); if(bad){ showAlert(bad); return null; }
+  }
+  return { a: a, b: b, games: games };
+}
+// Score entré par un joueur du match (réglage du jour) : enregistré par le serveur, le tableau suit chez l'équipe du tournoi.
+async function tournPlayerScoreSave(id){
+  const m = (TMATCHES || []).find(function(x){ return x.id === id; }); if(!m) return;
+  const sc = tournScoreRead(m); if(!sc) return;
+  const w = sc.a > sc.b ? tournTeamFull(m.team_a) : tournTeamFull(m.team_b);
+  showConfirm('Envoyer le score ' + sc.a + '-' + sc.b + ' ? Victoire de ' + w + '.', async function(){
+    const r = await sb.rpc('tournament_player_score', { p_match: id, p_a: sc.a, p_b: sc.b, p_games: sc.games });
+    if(r.error || !r.data || !r.data.ok){ showAlert((r.data && r.data.error) || (r.error && r.error.message) || 'Le score n\'a pas pu être envoyé.'); return; }
+    Object.assign(m, { score_a: sc.a, score_b: sc.b, games: sc.games, winner: sc.a > sc.b ? m.team_a : m.team_b, status: 'done', score_by: 'player' });
+    tournLiveNotify();
+    if(tournRole(m.tournament_id)) await loadTournaments(true); else await loadTournBoard(m.tournament_id);
+    if(tournRole(m.tournament_id)) tournReconcile();
+    MODAL = null; MODAL_UNDER = null;
+    MODAL = { kind:'content', sheet:'tplayer', tid: m.tournament_id, title:'Tournoi' };
+    render(); showToast('Score enregistré, merci !');
+  }, { okLabel: 'Envoyer' });
 }
 async function tournScoreSave(id){
   const m = (TMATCHES || []).find(function(x){ return x.id === id; }); if(!m) return;
@@ -12435,7 +12504,7 @@ async function tournScoreSave(id){
   }
   const winner = a > b ? m.team_a : m.team_b;
   if(m.winner && m.winner !== winner && (tournKoBlocked(m) || tournDeBlocked(m))){ showAlert('Le gagnant a déjà joué le match suivant du tableau : corrige d\'abord ce match-là.'); return; }
-  const ok = await tournMatchPatch(id, { score_a: a, score_b: b, games: games, winner: winner, status: 'done', ended_at: m.ended_at || new Date().toISOString() }, true);
+  const ok = await tournMatchPatch(id, { score_a: a, score_b: b, games: games, winner: winner, status: 'done', ended_at: m.ended_at || new Date().toISOString(), score_by: null }, true);
   if(!ok) return;
   if(tournIsDe(m)) await tournDeAdvance(m); else await tournAdvance(m);
   tournLiveNotify(); tournBackToSheet(); render();
@@ -12503,6 +12572,7 @@ function openTournDaySettings(tid){
     ${tournCourts(t).length ? tournField('Terrains de championnat', `<div class="tn-fc">${tournCourts(t).map(function(c, i){ const on = cfg.finals.indexOf(c) !== -1; return `<button type="button" class="tn-fc-b${on ? ' on' : ''}" data-court="${escapeHTML(c)}" aria-pressed="${on}" onclick="this.classList.toggle('on');this.setAttribute('aria-pressed', this.classList.contains('on'))">${escapeHTML(c)}</button>`; }).join('')}</div>`, 'Les finales et les matchs pour le bronze se jouent seulement sur les terrains cochés. Aucun coché : n\'importe quel terrain.') : ''}
     ${tournField('Ordre des rondes', tournSeg('tdsRounds', [['1','<b>Dans l\'ordre</b><small>Une ronde attend la fin de la précédente</small>'],['0','<b>Libre</b><small>Dès que les équipes sont prêtes</small>']], cfg.roundsInOrder ? '1' : '0', null, 'tn-seg-st tn-seg-2'), 'Dans l\'ordre : aucun match de la ronde 2 d\'une poule (ou du tableau) n\'est appelé tant que la ronde 1 n\'est pas terminée.')}
     ${tournField('Ordre de départage', `<div class="pf-list" id="tdsTb">${(TOURN_TB_STATE = tournTiebreakList(t), tournTbListHTML())}</div>`, 'Classement des poules : en cas d\'égalité, les critères activés s\'appliquent dans l\'ordre jusqu\'à ce que l\'un d\'eux départage. Utilise les flèches pour changer l\'ordre.')}
+    ${tournField('Saisie des scores', tournSeg('tdsPlayer', [['0','<b>Équipe du tournoi</b><small>Table des scores, organisateurs</small>'],['1','<b>Les joueurs aussi</b><small>Depuis leur téléphone</small>']], cfg.playerScores ? '1' : '0', null, 'tn-seg-st tn-seg-2'), 'Les joueurs aussi : quand leur match est appelé, les joueurs voient « Entrer le score ». Le score est aussitôt enregistré (terrain libéré, tableau mis à jour) et l\'équipe du tournoi peut toujours le corriger.')}
     ${tournField('Appel des matchs', tournSeg('tdsAuto', [['0','<b>Manuel</b><small>Tu touches « Appeler ce match »</small>'],['1','<b>Automatique</b><small>Dès qu\'un terrain se libère</small>']], cfg.auto ? '1' : '0', null, 'tn-seg-st tn-seg-2'), 'Automatique : le prochain match prêt de la file est appelé sur chaque terrain libre et les joueurs reçoivent la notification. Il faut qu\'un appareil de l\'équipe du tournoi garde « En direct » ouvert.')}
     <div class="tn-form-acts"><span style="flex:1"></span><button type="button" class="btn btn-secondary" onclick="closeModal()">Annuler</button><button type="button" class="btn btn-primary" onclick="tournDaySave('${tid}')">Enregistrer</button></div></div>`;
   setModal({ kind:'content', title:'Réglages du jour', htmlContent: html });
@@ -12510,7 +12580,7 @@ function openTournDaySettings(tid){
 }
 async function tournDaySave(tid){
   const t = tournById(tid); if(!t) return;
-  const settings = Object.assign({}, t.settings || {}, { checkin: tfVal('tdsCheck') !== '0', auto: tfVal('tdsAuto') === '1', lend: tfVal('tdsLend') !== '0', rounds_in_order: tfVal('tdsRounds') !== '0', tiebreak: (TOURN_TB_STATE || tournTiebreakList(t)).map(function(c){ return { key: c.key, enabled: c.enabled }; }), final_courts: Array.prototype.map.call(document.querySelectorAll('.tn-fc-b.on'), function(b){ return b.getAttribute('data-court'); }) });
+  const settings = Object.assign({}, t.settings || {}, { checkin: tfVal('tdsCheck') !== '0', auto: tfVal('tdsAuto') === '1', lend: tfVal('tdsLend') !== '0', rounds_in_order: tfVal('tdsRounds') !== '0', player_scores: tfVal('tdsPlayer') === '1', tiebreak: (TOURN_TB_STATE || tournTiebreakList(t)).map(function(c){ return { key: c.key, enabled: c.enabled }; }), final_courts: Array.prototype.map.call(document.querySelectorAll('.tn-fc-b.on'), function(b){ return b.getAttribute('data-court'); }) });
   const r = await sb.from('tournaments').update({ settings: settings }).eq('id', tid);
   if(r && r.error){ showAlert(r.error.message); return; }
   t.settings = settings; tournLiveNotify();
@@ -13553,7 +13623,7 @@ function tournPlayerMineHTML(t, d, me){
   if(playing){
     const plan = playing.court && venueCourtByName(t.organization_id, playing.court);
     card = `<section class="tn-next live"><div class="tn-k">Ton match est appelé</div><div class="tn-next-big">${escapeHTML(playing.court ? 'Terrain ' + playing.court : 'Présente-toi à la table')}</div>
-      <div class="tn-next-vs">${withTxt(playing)}contre <b>${escapeHTML(tournTeamFull(other(playing)))}</b></div><div class="tn-next-s">${escapeHTML(d.name)} · ${tournBadgeHTML(playing)}</div>${plan ? `<button type="button" class="btn btn-secondary tn-next-plan" onclick="openVenuePlanByName('${t.organization_id}', ${escapeHTML(JSON.stringify(playing.court))})">Voir le terrain sur le plan</button>` : ''}</section>`;
+      <div class="tn-next-vs">${withTxt(playing)}contre <b>${escapeHTML(tournTeamFull(other(playing)))}</b></div><div class="tn-next-s">${escapeHTML(d.name)} · ${tournBadgeHTML(playing)}</div>${plan ? `<button type="button" class="btn btn-secondary tn-next-plan" onclick="openVenuePlanByName('${t.organization_id}', ${escapeHTML(JSON.stringify(playing.court))})">Voir le terrain sur le plan</button>` : ''}${tournPlayerCanScore(playing) && !(MODAL && MODAL.preview) ? `<button type="button" class="btn btn-primary tn-next-score" onclick="openTournScore('${playing.id}', true)">Entrer le score</button>` : ''}</section>`;
   } else if(next){
     card = `<section class="tn-next"><div class="tn-k">Ton prochain match</div><div class="tn-next-big">${est ? 'Vers ' + tournHour(est) : 'Bientôt'}</div>
       <div class="tn-next-vs">${withTxt(next)}contre <b>${escapeHTML(tournTeamFull(other(next)))}</b></div><div class="tn-next-s">${escapeHTML(d.name)} · ${tournBadgeHTML(next)} · le terrain te sera annoncé par notification</div></section>`;
