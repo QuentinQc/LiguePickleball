@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 610">
+<meta name="app-build" content="Version 611">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -8561,6 +8561,11 @@ function renderInner(){
   else if(SESSION_USER.role === 'admin'){ renderAdmin(); }
   else if(SESSION_USER.role === 'substitute'){ renderSubstitute(SESSION_USER.substituteId); }
   else { renderPlayer(SESSION_USER.playerId); }
+  // Équipe d'un tournoi (organisateur, table des scores) sur ordinateur : même mise en page que l'administration.
+  if(!document.body.classList.contains('desk') && isDesk() && tournStaffDesk()){
+    document.body.classList.add('desk');
+    const appEl = document.getElementById('app'); if(appEl) appEl.insertAdjacentHTML('afterbegin', staffDeskSideHTML());
+  }
   const existing = document.getElementById('modalRoot');
   if(existing) existing.remove();
   if(!MODAL) document.body.classList.remove('dk-panel-open');
@@ -14352,7 +14357,7 @@ function tournTeamsTableHTML(t){
     </tr>`;
   }).join('');
   const table = reg.length ? `<div class="dk-tbl-wrap"><table class="dk-tbl tn-teams"><thead><tr><th>#</th><th>Équipe</th><th>Tête de série</th><th>Inscription</th><th>Partenaire</th><th>Paiement</th></tr></thead><tbody>${rows}</tbody></table></div>`
-    : `<p class="small" style="color:var(--muted);margin:12px 0 0;">${q ? 'Aucune équipe ne correspond.' : 'Aucune équipe inscrite pour l\'instant. Partage le lien d\'inscription (Réglages).'}</p>`;
+    : `<p class="small" style="color:var(--muted);margin:12px 0 0;">${q ? 'Aucune équipe ne correspond.' : 'Aucune équipe inscrite pour l\'instant. Partage le lien d\'inscription (Configuration › Inscriptions).'}</p>`;
   const wl = wait.length ? `<div class="tn-wait"><b>Liste d'attente · ${wait.length}</b>
       <div class="tn-wait-l">${wait.map(function(x, i){ return `<div class="tn-wait-r"><span>${i + 1}. ${escapeHTML(tournTeamFull(x.id))}${cur ? '' : ' <small>· ' + escapeHTML(divName(x.division_id)) + '</small>'}</span><button type="button" class="btn btn-primary" onclick="tournPromote('${x.id}')">Donner la place</button></div>`; }).join('')}</div></div>` : '';
   return table + wl;
@@ -15045,6 +15050,30 @@ function deskSideHTML(){
   const meName = (CURRENT_PROFILE && (CURRENT_PROFILE.display_name || (CURRENT_PROFILE.email||'').split('@')[0])) || 'Moi';
   h += `<div class="dk-foot"><button type="button" class="dk-it dk-me${home && VIEW.atab === 'moi' ? ' on' : ''}" onclick="dkHome('moi')">${avatarHTML('shell-me-av', partnerInitials(meName), (CURRENT_PROFILE && CURRENT_PROFILE.avatar_url) || null, '')}${escapeHTML(meName)}</button><button type="button" class="dk-k" onclick="openDeskSearch()">Rechercher · Ctrl + K</button></div>`;
   return `<aside class="dk-side" aria-label="Menu principal">${h}</aside>`;
+}
+
+// Page d'un tournoi ouverte par une personne de son équipe qui n'a pas l'écran d'administration.
+function tournStaffDesk(){
+  if(!tournCanManage()) return false;
+  const ms = (MODAL && MODAL.sheet === 'org-tournoi') ? MODAL : ((MODAL && MODAL.under && MODAL_UNDER && MODAL_UNDER.sheet === 'org-tournoi') ? MODAL_UNDER : null);
+  return !!ms;
+}
+// Menu de gauche de l'équipe d'un tournoi : ses tournois (avec les onglets), notifications et retour à son accueil.
+function staffDeskSideHTML(){
+  const ms = (MODAL && MODAL.sheet) ? MODAL : ((MODAL && MODAL.under && MODAL_UNDER) ? MODAL_UNDER : null);
+  const it = function(on, label, fn, n, ico){ return `<button type="button" class="dk-it${on ? ' on' : ''}" onclick="${fn}">${ico ? `<svg class="dk-ico" viewBox="0 0 24 24" aria-hidden="true">${NAV_SVG[ico] || ''}</svg>` : ''}<span class="dk-lbl">${escapeHTML(label)}</span>${n ? `<span class="dk-n">${n}</span>` : ''}</button>`; };
+  const sec = function(g, ico, title){ return `<div class="dk-grp dk-grp-${g}"><div class="dk-sec"><svg class="dk-sec-ico" viewBox="0 0 24 24" aria-hidden="true">${NAV_SVG[ico] || ''}</svg><span>${escapeHTML(title)}</span></div>`; };
+  const unread = (typeof inboxUnread === 'function') ? inboxUnread() : 0;
+  let h = `<div class="dk-brand">${pbIcon()}<span>DINKEO</span></div>`;
+  h += `<div class="dk-top">
+    <button type="button" class="dk-it" onclick="openInbox()"><svg viewBox="0 0 24 24" aria-hidden="true">${NAV_SVG.bell}</svg>Notifications${unread ? `<span class="dk-n">${unread > 9 ? '9+' : unread}</span>` : ''}</button>
+    <button type="button" class="dk-it" onclick="TOURN_SHEET=null;MODAL=null;MODAL_UNDER=null;render()"><svg viewBox="0 0 24 24" aria-hidden="true">${NAV_SVG.accueil}</svg>Mon accueil</button>
+  </div>`;
+  const th = tournSideHTML(it, ms);
+  if(th) h += sec('tn', 'gamification', 'Tournois') + th + `</div>`;
+  const meName = (CURRENT_PROFILE && (CURRENT_PROFILE.display_name || (CURRENT_PROFILE.email || '').split('@')[0])) || 'Moi';
+  h += `<div class="dk-foot"><div class="dk-it dk-me" style="cursor:default;">${avatarHTML('shell-me-av', partnerInitials(meName), (CURRENT_PROFILE && CURRENT_PROFILE.avatar_url) || null, '')}${escapeHTML(meName)}</div></div>`;
+  return `<aside class="dk-side" aria-label="Menu des tournois">${h}</aside>`;
 }
 
 // ==================== Doublons de fiches membres ====================
