@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 612">
+<meta name="app-build" content="Version 613">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2774,6 +2774,10 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tcfg-org button.on{background:rgba(207,234,92,.12);border-color:rgba(207,234,92,.5);color:var(--ball);}
 .tcfg-org button.all{border-style:dashed;color:var(--muted);}
 .tn-next-plan{margin-top:12px;width:100%;}
+.tn-swap{flex:none;align-self:center;font:700 12.5px var(--font-body);padding:8px 14px;border-radius:999px;cursor:pointer;color:var(--ball);background:rgba(207,234,92,.1);border:1px solid rgba(207,234,92,.45);margin-right:8px;white-space:nowrap;}
+.tn-swap:hover{background:rgba(207,234,92,.18);}
+.tp-cats{margin:0 0 10px;}
+@media (max-width:640px){ .tn-swap{padding:7px 10px;font-size:12px;} }
 .tcr-list{display:flex;flex-direction:column;border:1px solid var(--line-soft-strong);border-radius:16px;overflow:hidden;}
 .tcr{display:flex;align-items:center;gap:12px;padding:10px 14px;min-height:52px;box-sizing:border-box;}
 .tcr + .tcr{border-top:1px solid var(--line-soft);}
@@ -10895,6 +10899,7 @@ function tournSheetHTML(){
       <div class="chat-head">
         <div class="chat-head-ico">${pbIcon()}</div>
         <div class="chat-head-txt"><div class="chat-head-title">${escapeHTML(t ? t.name : 'Tournoi')}</div><div class="chat-head-sub">${escapeHTML(t ? 'Tournoi · ' + tournDateLabel(t) : '')}</div></div>
+        ${(ensureMyTourns(), tournMyTeams(MODAL.tid).length) ? `<button type="button" class="tn-swap" onclick="tournSwapView('${MODAL.tid}','player')">Ma vue joueur</button>` : ''}
         <button type="button" class="chat-head-btn" onclick="closeModal()" aria-label="Fermer">✕</button>
       </div>
       <div class="sheet-body${tournRole(MODAL.tid) === 'scorer' ? ' tn-role-scorer' : ''}" data-key="${escapeHTML('org-tournoi|' + MODAL.tid + '|' + tab)}">${body}</div>
@@ -13419,14 +13424,31 @@ async function loadTournBoard(tid){
   TBOARD_AT[tid] = Date.now();
   return true;
 }
+// Passer de la vue organisateur à sa vue joueur (et l'inverse) pour un organisateur qui joue aussi le tournoi.
+async function tournSwapView(tid, to){
+  MODAL = null; MODAL_UNDER = null; TOURN_SHEET = null;
+  if(to === 'org'){ await loadTournaments(true); openTourn(tid); return; }
+  const me = tournMyTeam(tid), d = me ? (TDIVS || []).find(function(x){ return x.id === me.division_id; }) : null;
+  if(d && (d.stage || 'setup') !== 'setup'){
+    VIEW.tpview = 'mine';
+    MODAL = { kind:'content', sheet:'tplayer', tid: tid, title:'Tournoi' };
+    ensureTournLive(tid); render();
+  } else openTournRegister(tid);
+}
+function tournMyTeams(tid){ return (MY_TOURNS || []).filter(function(x){ return x.tournament_id === tid && x.status !== 'withdrawn'; }); }
 function tournMyTeam(tid){
-  const id = TBOARD_MINE[tid] || ((MY_TOURNS || []).find(function(x){ return x.tournament_id === tid; }) || {}).team_id;
+  // Plusieurs catégories : celle choisie dans la vue joueur, sinon la première.
+  const mine = tournMyTeams(tid), pick = VIEW.tpteam && mine.some(function(x){ return x.team_id === VIEW.tpteam; }) ? VIEW.tpteam : null;
+  const id = pick || TBOARD_MINE[tid] || (mine[0] || {}).team_id;
   return id ? tournTeamById(id) : null;
 }
 // Depuis « Mes tournois » ou une notification : la vue « Mes matchs » dès que la catégorie a commencé, sinon l'inscription.
-async function tournOpenAsPlayer(tid){
-  if(tournRole(tid)){ await loadTournaments(true); openTourn(tid); return; }
-  const ok = await loadTournBoard(tid);
+async function tournOpenAsPlayer(tid, asPlayer){
+  // Membre de l'équipe du tournoi : vue organisateur, sauf s'il y joue aussi (ou s'il demande sa vue joueur).
+  const plays = tournMyTeams(tid).length > 0;
+  if(tournRole(tid) && !asPlayer && !plays){ await loadTournaments(true); openTourn(tid); return; }
+  if(tournRole(tid) && !plays){ await loadTournaments(true); openTourn(tid); return; }
+  const ok = tournRole(tid) ? (await loadTournaments(true), !!tournById(tid)) : await loadTournBoard(tid);
   const me = ok ? tournMyTeam(tid) : null;
   const d = me ? (TDIVS || []).find(function(x){ return x.id === me.division_id; }) : null;
   if(d && (d.stage || 'setup') !== 'setup'){
@@ -13446,7 +13468,9 @@ function tournPlayerSheetHTML(){
     const tabs = [['mine','Mes matchs'],['rank','Classement']].concat(d && tournNoBracket(tournDivRules(t, d)) ? [] : [['bracket','Tableau']]).concat([['all','Résultats']]);
     if(v === 'rank' && !VIEW.trkd) VIEW.trkd = me.division_id;
     if(v === 'all' && !VIEW.thd) VIEW.thd = me.division_id;
-    body = `<div class="tn-tabs" role="tablist" style="display:flex;">${tabs.map(function(x){ return `<button type="button" role="tab" class="${v === x[0] ? 'on' : ''}" onclick="VIEW.tpview='${x[0]}';render()">${x[1]}</button>`; }).join('')}</div>`
+    const mineAll = tournMyTeams(tid);
+    const pickCat = mineAll.length > 1 ? `<div class="tn-chips tp-cats">${mineAll.map(function(x){ return `<button type="button" class="${x.team_id === me.id ? 'on' : ''}" onclick="VIEW.tpteam='${x.team_id}';VIEW.trkd=null;VIEW.thd=null;render()">${escapeHTML(x.division)}</button>`; }).join('')}</div>` : '';
+    body = pickCat + `<div class="tn-tabs" role="tablist" style="display:flex;">${tabs.map(function(x){ return `<button type="button" role="tab" class="${v === x[0] ? 'on' : ''}" onclick="VIEW.tpview='${x[0]}';render()">${x[1]}</button>`; }).join('')}</div>`
       + (v === 'bracket' ? `<div class="tn-readonly">${tournPlayerBracketHTML(t, d)}</div>` : v === 'rank' ? tournRankHTML(t, true, me) : v === 'all' ? tournHistoryHTML(t, true) : tournPlayerMineHTML(t, d, me));
   } else if(t) body = '<p>Ton équipe n\'est pas dans ce tournoi.</p>';
   return `<div class="chat-overlay" onclick="if(event.target===this && ovDown(this)) closeModal()">
@@ -13454,6 +13478,7 @@ function tournPlayerSheetHTML(){
       <div class="chat-head">
         <div class="chat-head-ico">${pbIcon()}</div>
         <div class="chat-head-txt"><div class="chat-head-title">${escapeHTML(t ? t.name : 'Tournoi')}</div><div class="chat-head-sub">${escapeHTML(t ? tournDateLabel(t) + (t.venue ? ' · ' + t.venue : '') : '')}</div></div>
+        ${tournRole(tid) ? `<button type="button" class="tn-swap" onclick="tournSwapView('${tid}','org')">Vue organisateur</button>` : ''}
         <button type="button" class="chat-head-btn" onclick="closeModal()" aria-label="Fermer">✕</button>
       </div>
       <div class="sheet-body" data-key="${escapeHTML('tplayer|' + tid)}">${body}</div>
@@ -14911,7 +14936,7 @@ function myTournsHTML(){
   }).join('');
   if(others.length) h += `<div class="card tn-my"><div class="tn-k">Mes tournois</div>${others.map(function(x){
     const st = x.status === 'waitlist' ? ['Liste d\'attente', 'w'] : !x.partner_confirmed ? ['Partenaire à confirmer', 'w'] : (!x.paid && tournPay(x)) ? ['À payer', 'w'] : ['Inscrits', 'ok'];
-    return `<button type="button" class="tn-my-r" onclick="tournOpenAsPlayer('${x.tournament_id}')"><span><b>${escapeHTML(x.tournament)}</b><small>${escapeHTML(x.division)}${x.format === 'rotation' || !(x.i_am_p1 ? x.p2_name : x.p1_name) ? ' · partenaires qui changent' : ' · avec ' + escapeHTML(x.i_am_p1 ? (x.p2_name || '') : (x.p1_name || ''))}${when(x) ? ' · ' + escapeHTML(when(x)) : ''}</small></span><span class="jp-pill ${st[1]}">${st[0]}</span></button>`;
+    return `<button type="button" class="tn-my-r" onclick="tournOpenAsPlayer('${x.tournament_id}', true)"><span><b>${escapeHTML(x.tournament)}</b><small>${escapeHTML(x.division)}${x.format === 'rotation' || !(x.i_am_p1 ? x.p2_name : x.p1_name) ? ' · partenaires qui changent' : ' · avec ' + escapeHTML(x.i_am_p1 ? (x.p2_name || '') : (x.p1_name || ''))}${when(x) ? ' · ' + escapeHTML(when(x)) : ''}</small></span><span class="jp-pill ${st[1]}">${st[0]}</span></button>`;
   }).join('')}</div>`;
   return h;
 }
