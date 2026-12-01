@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 599">
+<meta name="app-build" content="Version 600">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2750,7 +2750,10 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-opt em{font-style:normal;font-size:12px;color:var(--muted);white-space:nowrap;}
 .tn-opt em.full{color:var(--paddle);}
 .tn-opt input{accent-color:var(--ball);}
-.tn-pay{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:rgba(255,255,255,.04);border:1px solid var(--line-soft-strong);border-radius:12px;padding:12px 14px;margin-bottom:12px;}
+.tn-also{color:var(--ball);}
+.tn-mine-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:10px;}
+.tn-ok .tn-paybox{margin:10px 0 0;background:rgba(0,0,0,.15);}
+.tn-paybox{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:rgba(255,255,255,.04);border:1px solid var(--line-soft-strong);border-radius:12px;padding:12px 14px;margin-bottom:12px;}
 .tn-pay-t{flex:1 1 240px;min-width:0;display:flex;flex-direction:column;gap:3px;}
 .tn-pay-t b{font-size:15px;}
 .tn-pay-t span{font-size:13px;color:var(--muted);line-height:1.45;}
@@ -10243,7 +10246,22 @@ function tournRotLabel(i, k){ return k > 1 ? 'R' + String.fromCharCode(65 + i) :
 function tournPoolTitle(lb, single){ if(lb === 'U') return single ? 'Classement' : 'Poule unique'; if(lb === 'R') return 'Classement'; if(/^R[A-Z]$/.test(lb)) return 'Groupe ' + lb.charAt(1); return 'Poule ' + lb; }
 // Joueurs (inscriptions individuelles) derrière une équipe : une paire de ronde, ou l'équipe elle-même.
 function tournMembers(id){ const x = id ? tournTeamById(id) : null; return x && Array.isArray(x.members) && x.members.length ? x.members : (id ? [id] : []); }
-function tournMP(m){ return tournMembers(m.team_a).concat(tournMembers(m.team_b)); }
+// Joueurs d'un match : les équipes, plus les personnes (compte ou courriel). Une même personne peut jouer dans
+// plusieurs catégories : elle n'est jamais appelée sur deux terrains à la fois.
+var TPERSON_LABEL = {};
+function tournPersonKeys(teamId){
+  const x = teamId ? tournTeamById(teamId) : null; if(!x) return [];
+  const out = [];
+  const add = function(pr, em, nm){ const ks = []; if(pr) ks.push('pp:' + pr); if(em) ks.push('pp:' + String(em).toLowerCase()); ks.forEach(function(k){ out.push(k); if(nm) TPERSON_LABEL[k] = nm; }); };
+  add(x.p1_profile, x.p1_email, x.p1_name);
+  if(x.p2_name || x.p2_email || x.p2_profile) add(x.p2_profile, x.p2_email, x.p2_name);
+  return out;
+}
+function tournMP(m){
+  const teams = tournMembers(m.team_a).concat(tournMembers(m.team_b)), out = teams.slice();
+  teams.forEach(function(id){ tournPersonKeys(id).forEach(function(k){ if(out.indexOf(k) === -1) out.push(k); }); });
+  return out;
+}
 // Texte « qui passe au tableau » selon le nombre de qualifiés par poule.
 function tournQualTxt(q, cap){ const t = q >= 99 ? 'toutes les équipes passent' : q === 1 ? 'le 1er passe' : 'les ' + q + ' premiers passent'; return cap ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
 // Double élimination complète (gagnants, perdants, grande finale).
@@ -11091,12 +11109,15 @@ function tournQueue(t){
     const born = m.created_at ? (Date.parse(m.created_at) || 0) : 0;
     m._key = mp.reduce(function(mx, id){ return Math.max(mx, (st[id] || {}).lastEnd || 0); }, born);
     // Matchs déjà joués par ses équipes (ou joueurs), en moyenne : celles qui ont le moins joué embarquent d'abord.
-    m._played = mp.length ? mp.reduce(function(sum, id){ return sum + ((st[id] || {}).played || 0); }, 0) / mp.length : 0;
+    const mpT = mp.filter(function(id){ return id.indexOf('pp:') !== 0; });
+    m._played = mpT.length ? mpT.reduce(function(sum, id){ return sum + ((st[id] || {}).played || 0); }, 0) / mpT.length : 0;
     let why = '';
     mp.forEach(function(id){
       if(why) return;
-      const s = st[id] || {}, tm = tournTeamById(id);
-      if(s.busy) why = tournTeamName(id) + ' joue sur ' + (s.busy.court || 'un terrain');
+      const s = st[id] || {}, tm = tournTeamById(id), person = id.indexOf('pp:') === 0;
+      if(s.busy && person){ if(s.busy.id !== m.id) why = (TPERSON_LABEL[id] || 'Un joueur') + ' joue en ' + tournDivName(s.busy.division_id) + ' sur ' + (s.busy.court || 'un terrain'); }
+      else if(s.busy) why = tournTeamName(id) + ' joue sur ' + (s.busy.court || 'un terrain');
+      else if(person) return;
       else if(cfg.checkin && tm && !tm.checked_in) why = tournTeamName(id) + ' : pas arrivée';
       else if(s.lastEnd && now - s.lastEnd < cfg.rest * 60000) why = tournTeamName(id) + ' : repos encore ' + Math.ceil((cfg.rest * 60000 - (now - s.lastEnd)) / 60000) + ' min';
     });
@@ -13250,7 +13271,7 @@ function tournPayFormHTML(t){
 function tournPayBoxHTML(pay, solo){
   if(!pay) return '';
   const amt = tournPayAmountTxt(pay, solo), host = tournPayHost(pay.url);
-  return `<div class="tn-pay"><div class="tn-pay-t"><b>${amt ? 'Il reste à payer ' + escapeHTML(amt) : 'Il reste à payer ton inscription'}</b><span>${pay.url ? 'Le paiement se fait sur ' + escapeHTML(host || 'le site de l\'organisateur') + '.' : 'Vois avec l\'organisateur pour le paiement.'}${pay.note ? ' ' + escapeHTML(pay.note) : ''} L'organisateur confirmera dans Dinkeo quand il l'aura reçu.</span></div>
+  return `<div class="tn-paybox"><div class="tn-pay-t"><b>${amt ? 'Il reste à payer ' + escapeHTML(amt) : 'Il reste à payer ton inscription'}</b><span>${pay.url ? 'Le paiement se fait sur ' + escapeHTML(host || 'le site de l\'organisateur') + '.' : 'Vois avec l\'organisateur pour le paiement.'}${pay.note ? ' ' + escapeHTML(pay.note) : ''} L'organisateur confirmera dans Dinkeo quand il l'aura reçu.</span></div>
     ${pay.url ? `<a class="btn btn-primary tn-pay-go" href="${escapeHTML(pay.url)}" target="_blank" rel="noopener">Payer maintenant</a>` : ''}</div>`;
 }
 function openTournForm(id){
@@ -13578,6 +13599,16 @@ function tournTeamsRefresh(){
   const ms = MODAL.sheet === 'org-tournoi' ? MODAL : MODAL_UNDER; const t = ms ? tournById(ms.tid) : null;
   if(t) el.innerHTML = tournTeamsTableHTML(t);
 }
+// Autres catégories du tournoi où joue un des joueurs de cette équipe (même compte ou même courriel).
+function tournOtherDivs(x){
+  const keys = tournPersonKeys(x.id); if(!keys.length) return [];
+  const out = [];
+  (TTEAMS || []).forEach(function(o){
+    if(o.id === x.id || o.tournament_id !== x.tournament_id || o.division_id === x.division_id || o.status === 'withdrawn' || o.status === 'pair') return;
+    if(tournPersonKeys(o.id).some(function(k){ return keys.indexOf(k) !== -1; })){ const n = tournDivName(o.division_id); if(n && out.indexOf(n) === -1) out.push(n); }
+  });
+  return out;
+}
 function tournTeamsTableHTML(t){
   const cur = VIEW.tdiv && VIEW.tdiv !== 'all' ? VIEW.tdiv : null;
   const q = dupNorm(VIEW.tq || '');
@@ -13589,7 +13620,7 @@ function tournTeamsTableHTML(t){
   const rows = reg.map(function(x, i){
     return `<tr onclick="openTournTeam('${x.id}')">
       <td class="tn-k2">${i + 1}</td>
-      <td><b>${escapeHTML(x.p1_name || '?')}</b>${x.p2_name ? ` &amp; <b>${escapeHTML(x.p2_name)}</b>` : ''}<div class="small" style="color:var(--muted);">${x.is_test ? '<span class="tn-test-tag">Test</span> ' : ''}${escapeHTML(cur ? (!x.p2_name ? (x.p1_profile ? 'Inscription individuelle' : 'Individuelle · sans compte') : x.p2_profile ? 'Deux comptes Dinkeo' : 'Partenaire sans compte') : divName(x.division_id))}</div></td>
+      <td><b>${escapeHTML(x.p1_name || '?')}</b>${x.p2_name ? ` &amp; <b>${escapeHTML(x.p2_name)}</b>` : ''}<div class="small" style="color:var(--muted);">${x.is_test ? '<span class="tn-test-tag">Test</span> ' : ''}${escapeHTML(cur ? (!x.p2_name ? (x.p1_profile ? 'Inscription individuelle' : 'Individuelle · sans compte') : x.p2_profile ? 'Deux comptes Dinkeo' : 'Partenaire sans compte') : divName(x.division_id))}${(function(){ const o = tournOtherDivs(x); return o.length ? ' · <span class="tn-also">aussi en ' + escapeHTML(o.join(', ')) + '</span>' : ''; })()}</div></td>
       <td onclick="event.stopPropagation()"><input class="tn-seed" type="number" min="1" max="64" value="${x.seed || ''}" placeholder="—" aria-label="Tête de série" onchange="tournTeamPatch('${x.id}', { seed: parseInt(this.value,10) || null })"></td>
       <td>${escapeHTML(fdate(x.created_at))}</td>
       <td><span class="jp-pill ${x.partner_confirmed ? 'ok' : 'w'}">${x.partner_confirmed ? 'Confirmé' : 'En attente de réponse'}</span></td>
@@ -13784,14 +13815,16 @@ function tournLoginCardHTML(){
       : `<p class="small" style="margin:10px 0 0;"><b>Les inscriptions sont fermées.</b></p>`}
   </section>`;
 }
-function openTournRegister(id){
-  TREG = { id: id, data: null, f: { div: null, pn: '', pe: '' }, busy: false, done: null };
+// Rouvre l'inscription pour une autre catégorie (données relues : la nouvelle inscription y figure).
+function tournRegMore(){ if(!TREG) return; const id = TREG.id; MODAL = null; openTournRegister(id, true); }
+function openTournRegister(id, more){
+  TREG = { id: id, data: null, f: { div: null, pn: '', pe: '' }, busy: false, done: null, more: !!more };
   setModal({ kind:'content', title:'Tournoi', htmlContent: function(){ return tournRegHTML(); }, treg: true });
   render();
   sb.rpc('tournament_public', { p_id: id }).then(function(r){
     if(!TREG || TREG.id !== id) return;
     TREG.data = (r && !r.error && r.data) ? r.data : { ok:false, error: (r && r.error && r.error.message) || 'Tournoi introuvable.' };
-    if(TREG.data.ok && !TREG.f.div){ const free = (TREG.data.divisions || [])[0]; if(free && (TREG.data.divisions || []).length === 1) TREG.f.div = free.id; }
+    if(TREG.data.ok && !TREG.f.div){ const taken = (Array.isArray(TREG.data.mines) ? TREG.data.mines : []).map(function(m){ return m.division_id; }); const left = (TREG.data.divisions || []).filter(function(d){ return taken.indexOf(d.id) === -1; }); if(left.length === 1) TREG.f.div = left[0].id; }
     if(MODAL && MODAL.treg) render();
   }, function(){ if(TREG){ TREG.data = { ok:false, error:'Connexion impossible.' }; render(); } });
 }
@@ -13801,23 +13834,31 @@ function tournRegHTML(){
   if(!p) return '<p class="small" style="color:var(--muted);">Chargement…</p>';
   if(!p.ok) return `<p>${escapeHTML(p.error || 'Tournoi introuvable.')}</p><div class="tn-form-acts"><span style="flex:1"></span><button type="button" class="btn btn-primary" onclick="closeModal()">OK</button></div>`;
   const head = `<div class="tn-reg-h"><div class="tn-k">${escapeHTML(p.organization || 'Tournoi')}</div><b>${escapeHTML(p.name)}</b><span>${escapeHTML(tournDateLabel(p))}${p.start_time ? ' · ' + escapeHTML(p.start_time) : ''}${p.venue ? ' · ' + escapeHTML(p.venue) : ''}</span></div>`;
+  // Inscriptions du joueur à ce tournoi (une par catégorie). « Autre catégorie » rouvre le formulaire.
+  const mines = Array.isArray(p.mines) ? p.mines : (p.mine ? [p.mine] : []);
+  const mineDivs = mines.map(function(m){ return m.division_id; });
+  const others = (p.divisions || []).filter(function(d){ return mineDivs.indexOf(d.id) === -1; });
   if(R.done && R.done.solo) return head + `<div class="tn-ok"><b>${R.done.status === 'waitlist' ? 'Tu es sur la liste d\'attente' : 'Tu es inscrit(e) !'}</b><p class="small" style="margin:6px 0 0;">${escapeHTML(R.done.division)} · ${R.done.status === 'waitlist' ? 'la catégorie est complète : l\'organisateur te préviendra si une place se libère.' : 'tu changeras de partenaire à chaque ronde. Le jour du tournoi, tes matchs s\'afficheront dans l\'app.'}</p></div>
     ${R.done.status === 'waitlist' ? '' : tournPayBoxHTML(tournPay(p), true)}
-    <div class="tn-form-acts"><span style="flex:1"></span><button type="button" class="btn btn-primary" onclick="closeModal()">Terminé</button></div>`;
+    <div class="tn-form-acts">${(p.divisions || []).length > mineDivs.length + 1 ? `<button type="button" class="btn btn-secondary" onclick="tournRegMore()">Autre catégorie</button>` : ''}<span style="flex:1"></span><button type="button" class="btn btn-primary" onclick="closeModal()">Terminé</button></div>`;
   if(R.done) return head + `<div class="tn-ok"><b>${R.done.status === 'waitlist' ? 'Tu es sur la liste d\'attente' : 'Ton équipe est inscrite !'}</b><p class="small" style="margin:6px 0 0;">${escapeHTML(R.done.division)} · ${R.done.status === 'waitlist' ? 'la catégorie est complète : l\'organisateur te préviendra si une place se libère.' : 'ton partenaire doit maintenant confirmer de son côté.'}${R.done.partner_profile ? ' Il ou elle vient de recevoir une notification.' : ' Ton partenaire n\'a pas encore de compte Dinkeo : envoie-lui le lien du tournoi, son inscription l\'attendra.'}</p></div>
     ${R.done.status === 'waitlist' ? '' : tournPayBoxHTML(tournPay(p), false)}
-    <div class="tn-form-acts"><button type="button" class="btn btn-secondary" onclick="tournCopyLink('${p.id}')">Copier le lien pour mon partenaire</button><span style="flex:1"></span><button type="button" class="btn btn-primary" onclick="closeModal()">Terminé</button></div>`;
-  if(p.mine){
-    const m = p.mine, d = (p.divisions || []).find(function(x){ return x.id === m.division_id; }) || {};
-    const inv = (MY_TOURNS || []).find(function(x){ return x.team_id === m.id && !x.i_am_p1; });
-    if(inv && !m.partner_confirmed) return head + `<div class="tn-ok"><b>${escapeHTML(m.p1_name || '')} t'a inscrit(e) comme partenaire</b><p class="small" style="margin:6px 0 0;">${escapeHTML(d.name || '')} · confirme pour que votre équipe soit complète.</p></div>
-      <div class="tn-form-acts"><button type="button" class="btn btn-secondary" onclick="closeModal();tournPartnerRespond('${m.id}', false)">Je ne peux pas</button><span style="flex:1"></span><button type="button" class="btn btn-primary" onclick="closeModal();tournPartnerRespond('${m.id}', true)">Confirmer</button></div>`;
-    return head + `<div class="tn-ok"><b>${m.status === 'waitlist' ? 'Liste d\'attente' : 'Tu es inscrit(e)'}</b><p class="small" style="margin:6px 0 0;">${escapeHTML(d.name || '')} · ${m.p2_name ? escapeHTML(m.p1_name || '') + ' et ' + escapeHTML(m.p2_name) + ' · partenaire ' + (m.partner_confirmed ? 'confirmé' : 'en attente de confirmation') : 'inscription individuelle · nouveau partenaire à chaque ronde'}</p></div>
-      ${m.status === 'registered' && !m.paid ? tournPayBoxHTML(tournPay(p), !m.p2_name) : ''}
-      <div class="tn-form-acts"><button type="button" class="btn btn-secondary tn-danger" onclick="tournWithdrawMine('${m.id}')">Retirer mon équipe</button><span style="flex:1"></span><button type="button" class="btn btn-primary" onclick="closeModal()">Fermer</button></div>`;
+    <div class="tn-form-acts"><button type="button" class="btn btn-secondary" onclick="tournCopyLink('${p.id}')">Copier le lien pour mon partenaire</button>${(p.divisions || []).length > mineDivs.length + 1 ? `<button type="button" class="btn btn-secondary" onclick="tournRegMore()">Autre catégorie</button>` : ''}<span style="flex:1"></span><button type="button" class="btn btn-primary" onclick="closeModal()">Terminé</button></div>`;
+  if(mines.length && !R.more){
+    const cards = mines.map(function(m){
+      const d = (p.divisions || []).find(function(x){ return x.id === m.division_id; }) || {};
+      const inv = (MY_TOURNS || []).find(function(x){ return x.team_id === m.id && !x.i_am_p1; });
+      if(inv && !m.partner_confirmed) return `<div class="tn-ok"><b>${escapeHTML(m.p1_name || '')} t'a inscrit(e) comme partenaire</b><p class="small" style="margin:6px 0 0;">${escapeHTML(d.name || '')} · confirme pour que votre équipe soit complète.</p>
+        <div class="tn-mine-acts"><button type="button" class="btn btn-secondary" onclick="closeModal();tournPartnerRespond('${m.id}', false)">Je ne peux pas</button><button type="button" class="btn btn-primary" onclick="closeModal();tournPartnerRespond('${m.id}', true)">Confirmer</button></div></div>`;
+      return `<div class="tn-ok"><b>${escapeHTML(d.name || '')} · ${m.status === 'waitlist' ? 'liste d\'attente' : 'inscrit(e)'}</b><p class="small" style="margin:6px 0 0;">${d.period && tournPeriodLabel(p, d.period) ? escapeHTML(tournPeriodLabel(p, d.period)) + ' · ' : ''}${m.p2_name ? escapeHTML(m.p1_name || '') + ' et ' + escapeHTML(m.p2_name) + ' · partenaire ' + (m.partner_confirmed ? 'confirmé' : 'en attente de confirmation') : 'inscription individuelle · nouveau partenaire à chaque ronde'}</p>
+        ${m.status === 'registered' && !m.paid ? tournPayBoxHTML(tournPay(p), !m.p2_name) : ''}
+        <div class="tn-mine-acts"><button type="button" class="tn-linkbtn tn-danger" onclick="tournWithdrawMine('${m.id}')">Retirer ${m.p2_name ? 'mon équipe' : 'mon inscription'}</button></div></div>`;
+    }).join('');
+    const more = p.reg_open && others.length;
+    return head + cards + `<div class="tn-form-acts">${more ? `<button type="button" class="btn btn-secondary" onclick="tournRegMore()">M'inscrire dans une autre catégorie</button>` : ''}<span style="flex:1"></span><button type="button" class="btn btn-primary" onclick="closeModal()">Fermer</button></div>`;
   }
   if(!p.reg_open) return head + `<p><b>Les inscriptions sont fermées.</b></p><div class="tn-form-acts"><span style="flex:1"></span><button type="button" class="btn btn-primary" onclick="closeModal()">OK</button></div>`;
-  const divs = (p.divisions || []).map(function(d){
+  const divs = others.map(function(d){
     const full = d.count >= d.max;
     return `<label class="tn-opt${R.f.div === d.id ? ' on' : ''}"><input type="radio" name="trDiv" value="${d.id}" ${R.f.div === d.id ? 'checked' : ''} onchange="TREG.f.div=this.value;render()">
       <span><b>${escapeHTML(d.name)}</b>${d.period && tournPeriodLabel(p, d.period) ? `<small class="tn-period">${escapeHTML(tournPeriodLabel(p, d.period))}</small>` : ''}<small>${escapeHTML([TOURN_GENDER[d.gender] || '', d.level ? 'niveau ' + d.level : '', d.age || '', TOURN_FMT_SHORT[d.format || 'pools_ko']].filter(Boolean).join(' · '))}</small></span>
@@ -13825,7 +13866,14 @@ function tournRegHTML(){
   }).join('');
   return head + `<div class="tn-form">
     <div class="tn-k" style="margin:4px 0 8px;">Choisis ta catégorie</div>
-    <div class="tn-opts">${divs || '<p class="small">Aucune catégorie ouverte.</p>'}</div>
+    <div class="tn-opts">${divs || '<p class="small">Aucune autre catégorie ouverte.</p>'}</div>
+    ${(function(){
+      const sel = (p.divisions || []).find(function(x){ return x.id === R.f.div; }); if(!sel || !mines.length) return '';
+      const same = mines.map(function(m){ return (p.divisions || []).find(function(x){ return x.id === m.division_id; }); }).filter(function(d){ return d && (d.period || '') === (sel.period || ''); });
+      if(!same.length) return '';
+      const when = sel.period && tournPeriodLabel(p, sel.period) ? 'se jouent toutes deux ' + tournPeriodLabel(p, sel.period).toLowerCase() : 'peuvent se jouer en même temps';
+      return `<div class="tn-min-info" style="margin:12px 0 0;">${escapeHTML(sel.name)} et ${escapeHTML(same.map(function(d){ return d.name; }).join(', '))} ${escapeHTML(when)}. C'est permis : tu ne seras jamais appelé(e) sur deux terrains à la fois, mais tu pourrais attendre entre tes matchs.</div>`;
+    })()}
     ${((p.divisions || []).find(function(x){ return x.id === R.f.div; }) || {}).format === 'rotation' ? `<p class="small" style="color:var(--muted);margin:14px 0 0;">Inscription individuelle : tu changes de partenaire à chaque ronde. Pas besoin d'inscrire de partenaire.</p>` : `<div class="tn-k" style="margin:14px 0 8px;">Ton partenaire</div>
     <div class="tn-row2">${tournField('Nom', `<input id="trPn" maxlength="60" value="${escapeHTML(R.f.pn)}" oninput="TREG.f.pn=this.value" placeholder="Prénom et nom">`)}${tournField('Courriel', `<input id="trPe" type="email" maxlength="120" value="${escapeHTML(R.f.pe)}" oninput="TREG.f.pe=this.value" placeholder="Pour qu'il ou elle confirme">`)}</div>`}
     <div class="tn-form-acts"><span style="flex:1"></span><button type="button" class="btn btn-secondary" onclick="closeModal()">Annuler</button><button type="button" class="btn btn-primary" ${R.busy ? 'disabled' : ''} onclick="tournRegSubmit()">${R.busy ? 'Inscription…' : (((p.divisions || []).find(function(x){ return x.id === R.f.div; }) || {}).format === 'rotation' ? 'M\'inscrire' : 'Inscrire mon équipe')}</button></div>
