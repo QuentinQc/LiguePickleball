@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 601">
+<meta name="app-build" content="Version 602">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -17398,7 +17398,10 @@ function organizationAccountsHTML(){
   const orgProfiles = ALL_PROFILES.filter(p=>p.organization_id===CURRENT_ORGANIZATION_ID);
   const orgLinks = ALL_PROFILE_PLAYERS.filter(pp=>orgLeagueIds.has(pp.league_id));
   const linkedProfileIds = new Set(orgLinks.map(l=>l.profile_id));
-  const pending = isOrganizerOnly() ? [] : orgProfiles.filter(p=>!linkedProfileIds.has(p.id));
+  // Administrateurs et organisateurs sans joueur : ils gèrent sans jouer, ce n'est pas une demande à approuver.
+  const unlinkedAll = isOrganizerOnly() ? [] : orgProfiles.filter(p=>!linkedProfileIds.has(p.id));
+  const pending = unlinkedAll.filter(p=>!isStaffRole(p.role));
+  const staffOnly = unlinkedAll.filter(p=>isStaffRole(p.role));
   const unlinkedPlayersByLeague = (leagueId)=>{
     const bucket = ORG_ROSTER_BY_LEAGUE[leagueId] || { players: [] };
     const linkedInLeague = new Set(orgLinks.filter(pp=>pp.league_id===leagueId).map(pp=>pp.player_id));
@@ -17462,7 +17465,7 @@ function organizationAccountsHTML(){
       select: `<select id="reqSel_${r.id}">${reqOptions(r, m ? m.value : 'j::__new__')}</select>`, note: matchNote(m), ck: r.kind === 'interest' ? '' : `<input type="checkbox" class="apv-ck" data-k="r" data-id="${r.id}" aria-label="Sélectionner ${escapeHTML(r.display_name || r.email || '')}">`,
       buttons: `<button class="btn btn-primary" style="flex:1;" onclick="approveJoinRequest('${r.id}')">${r.kind==='interest' ? 'Ajouter à la ligue' : 'Approuver'}</button><button class="btn-ghost-danger" onclick="rejectJoinRequest('${r.id}')">${r.kind==='interest' ? 'Retirer' : 'Refuser'}</button>`, admin: '' };
   };
-  const items = reqs.map(reqItem).concat(pending.map(pr=>{
+  const pendItem = (pr)=>{
     const cands = [];
     orgLeagues.forEach(l=>{
       unlinkedPlayersByLeague(l.id).forEach(x=>cands.push({ value:l.id+'::j::'+x.id, person:x }));
@@ -17473,7 +17476,8 @@ function organizationAccountsHTML(){
     return { name: pr.display_name || '—', badge: pr.role==='admin' ? ' <span class="tag tag-up">Admin</span>' : '', email: pr.email || '', label: initialsOf(pr.display_name||pr.email), source: 'À placer dans une ligue',
       select: `<select id="linkSelect_${pr.id}"><option value="">— choisir une ligue et un joueur —</option>${optionsFor(pr, cur)}</select>`, note: matchNote(m), ck: `<input type="checkbox" class="apv-ck" data-k="a" data-id="${pr.id}" aria-label="Sélectionner ${escapeHTML(pr.display_name || pr.email || '')}">`,
       buttons: `<button class="btn btn-primary" style="flex:1;" onclick="linkAccount('${pr.id}')">Approuver</button>`, admin: `<div style="margin-top:6px;">${roleButton(pr)}</div>` };
-  }));
+  };
+  const items = reqs.map(reqItem).concat(pending.map(pendItem));
   const reqHTML = `<div class="card">
     <div class="section-heading" style="justify-content:space-between;">
       <div class="row" style="gap:10px;align-items:center;"><span class="icon-badge"></span><h3 style="margin:0;">À approuver <span class="small">(${items.length})</span></h3></div>
@@ -17483,6 +17487,11 @@ function organizationAccountsHTML(){
     ${items.length > 1 ? `<div class="apv-bar"><label><input type="checkbox" onchange="document.querySelectorAll('.apv-ck').forEach(function(c){ c.checked = this.checked; }, this)"> Tout cocher</label><span class="small" style="color:var(--muted);">Vérifie le joueur proposé de chaque personne cochée.</span><button type="button" class="btn btn-primary" onclick="approveSelected()">Approuver la sélection</button></div>` : ''}
     ${itemsHTML(items, 'Rien à approuver')}
   </div>`;
+  // Gestion sans ligue : repliée, pas comptée ; on peut quand même relier la personne à un joueur si elle joue.
+  const staffHTML = !staffOnly.length ? '' : `<div class="card"><details class="bh-more"><summary>${staffOnly.length} ${staffOnly.length > 1 ? 'administrateurs ou organisateurs' : 'administrateur ou organisateur'} sans ligue de joueur</summary>
+    <p class="small" style="margin:8px 0 4px;">Ces comptes gèrent l'organisation sans jouer : rien à approuver. Si l'une de ces personnes joue, relie-la à son joueur ici.</p>
+    ${itemsHTML(staffOnly.map(function(pr){ const it = pendItem(pr); it.ck = ''; it.source = pr.role === 'admin' ? 'Administrateur' : 'Organisateur'; it.buttons = `<button class="btn btn-secondary" style="flex:1;" onclick="linkAccount('${pr.id}')">Relier à ce joueur</button>`; return it; }), '')}
+  </details></div>`;
   const interestHTML = !interest.length ? '' : `<div class="card">
     <div class="section-heading"><span class="icon-badge"></span><h3 style="margin:0;">Liste d'intérêt <span class="small">(${interest.length})</span></h3></div>
     <p class="small" style="margin:8px 0 4px;">Ces personnes ont trouvé une ligue complète dans la recherche et aimeraient y jouer. La liste d'attente complète (ordre d'arrivée, offrir une place, remplaçant en attendant) est dans la ligue › Joueurs › Liste d'attente.</p>
@@ -17523,7 +17532,7 @@ function organizationAccountsHTML(){
       </div>`;
     }).join('')}
   </div>`;
-  let html = reqHTML + codeHTML;
+  let html = reqHTML + staffHTML + codeHTML;
   if(orphaned.length){
     html += `<div class="card">
       <div class="section-heading"><span class="icon-badge" style="background:rgba(233,85,107,0.14);color:var(--danger);"></span><h3 style="margin:0;color:var(--danger);">Comptes orphelins <span class="small" style="color:var(--muted);">(${orphaned.length})</span></h3></div>
@@ -20734,11 +20743,13 @@ function closeOrganizationPage(){ ADMIN_SHOWING_ORG = false; render(); }
 function setOrgSubTab(t){ VIEW.orgSubTab = t; VIEW.orgHub = false; render(); }
 function orgBackToHub(){ VIEW.orgHub = true; render(); }
 function isMobileModern(){ return MODERN_NAV && window.matchMedia('(max-width:640px)').matches; }
+// Rôle de gestion (administrateur ou organisateur) : peut n'être relié à aucun joueur.
+function isStaffRole(role){ return role === 'admin' || role === 'orga'; }
 // Personnes à approuver dans une organisation : comptes sans joueur + demandes d'adhésion (pas l'intérêt).
 function approvalsCountForOrg(orgId){
   const ids = new Set(LEAGUES.filter(l=>l.organization_id===orgId && (!isOrganizerOnly() || ORGANIZER_LEAGUES.indexOf(l.id) !== -1)).map(l=>l.id));
   const linked = new Set(ALL_PROFILE_PLAYERS.filter(pp=>ids.has(pp.league_id)).map(pp=>pp.profile_id));
-  const accts = ALL_PROFILES.filter(p=>p.organization_id===orgId && !linked.has(p.id)).length;
+  const accts = ALL_PROFILES.filter(p=>p.organization_id===orgId && !linked.has(p.id) && !isStaffRole(p.role)).length;
   const reqs = (ALL_JOIN_REQUESTS||[]).filter(r=>r.status==='pending' && ids.has(r.league_id) && r.kind !== 'interest').length;
   return accts + reqs;
 }
