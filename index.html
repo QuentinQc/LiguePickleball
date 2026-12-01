@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 607">
+<meta name="app-build" content="Version 608">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2755,6 +2755,25 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tr-how li::before{content:counter(th);width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;background:var(--ball);color:var(--court);margin-bottom:4px;}
 .tr-how li span{color:var(--muted);font-size:12px;}
 @media (max-width:640px){ .tr-how{grid-template-columns:1fr;} .tr-how li{flex-direction:row;align-items:center;gap:8px;} .tr-how li::before{margin:0;} .tn-pub-acts .btn{flex:1 1 100%;} }
+.vn-grid{display:block;}
+@media (min-width:900px){ .vn-grid{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:20px;align-items:start;} .vn-grid .vn-col:last-child{position:sticky;top:0;} .vn-grid .ct-name{min-width:0;} }
+.vn-wrap{border:1px solid var(--line-soft-strong);border-radius:16px;background:rgba(0,0,0,.18);padding:8px;margin-top:8px;}
+.vn-svg{display:block;width:100%;height:auto;max-height:62vh;touch-action:none;user-select:none;-webkit-user-select:none;}
+.vn-svg .vn-ct{cursor:grab;}
+.vn-svg .vn-ct:active{cursor:grabbing;}
+.vn-svg.entry{cursor:crosshair;}
+.vn-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;}
+.vn-tools.hint{color:var(--muted);}
+.vn-tools > span, .vn-tools.hint > b{flex:1 1 180px;}
+.vn-tools .btn{padding:8px 14px;min-height:0;font-size:13px;}
+.vn-unplaced{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;}
+.vn-unplaced button{font:600 12.5px var(--font-body);padding:6px 11px;border-radius:999px;cursor:pointer;color:var(--ball);background:rgba(207,234,92,.08);border:1px dashed rgba(207,234,92,.5);}
+.ct-row.vn-sel{outline:1px solid var(--ball);border-radius:12px;}
+.tcfg-org{display:flex;flex-wrap:wrap;gap:6px;}
+.tcfg-org button{font:600 13px var(--font-body);padding:7px 12px;border-radius:999px;cursor:pointer;color:var(--text);background:rgba(255,255,255,.05);border:1px solid var(--line-soft-strong);}
+.tcfg-org button.on{background:rgba(207,234,92,.12);border-color:rgba(207,234,92,.5);color:var(--ball);}
+.tcfg-org button.all{border-style:dashed;color:var(--muted);}
+.tn-next-plan{margin-top:12px;width:100%;}
 .tcfg-ready{border:1px solid var(--line-soft-strong);border-radius:16px;padding:14px;margin:12px 0;background:rgba(255,255,255,.03);}
 .tcfg-ready.all{border-color:rgba(207,234,92,.45);background:rgba(207,234,92,.06);}
 .tcfg-ready-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;}
@@ -4270,6 +4289,7 @@ function sheetModalHTML(){
   if(MODAL.sheet === 'pabs') return pawSheetHTML();
   if(MODAL.sheet === 'rotchrono') return rotationTimerSheetHTML();
   if(MODAL.sheet === 'courts') return courtsSheetHTML();
+  if(MODAL.sheet === 'venue') return venueSheetHTML();
   if(MODAL.sheet === 'org-tournoi') return tournSheetHTML();
   if(MODAL.sheet === 'tplayer') return tournPlayerSheetHTML();
   const k = MODAL.sheet;
@@ -7303,14 +7323,15 @@ function courtLineHTML(session, gid, editable){
 function courtSubHTML(session, gid){
   const n = courtNameFor(session, gid); if(!n) return '';
   const id = session && session.courts && session.courts[gid];
-  const hasPlan = !!(DATA.courtLayout && DATA.courtLayout[id]);
+  const hasPlan = !!courtPlanSrc(id);
   return hasPlan
     ? `<button type="button" class="grp-court link" onclick="event.stopPropagation();openCourtPlan('${id}')">Terrain : <b>${escapeHTML(n)}</b></button>`
     : `<span class="grp-court">Terrain : <b>${escapeHTML(n)}</b></span>`;
 }
 // Plan du centre : tous les terrains, celui du groupe encadré. DATA.courtLayout = { courtId: {x, y, w, h} } (unités du plan).
-function courtPlanSVG(highlightId){
-  const L = DATA.courtLayout || {}, courts = DATA.courts || [];
+function courtPlanSVG(highlightId, src){
+  const S = src || courtPlanSrc(highlightId) || { courts: DATA.courts || [], layout: DATA.courtLayout || {}, entrance: DATA.courtEntrance || null };
+  const L = S.layout || {}, courts = S.courts || [];
   let maxX = 0, maxY = 0;
   Object.keys(L).forEach(function(k){ const r = L[k]; maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h); });
   let h = '';
@@ -7330,7 +7351,7 @@ function courtPlanSVG(highlightId){
     lines.forEach(function(t, i){ h += `<text x="${cx}" y="${cy + (i - (lines.length - 1) / 2) * (fs + 4) + fs / 3}"${rot} text-anchor="middle" font-size="${fs}" font-weight="${on ? 800 : 600}" fill="${on ? '#16413A' : '#e8f1ee'}" font-family="Inter, Arial, sans-serif">${escapeHTML(t)}</text>`; });
   });
   // Entrée du centre : DATA.courtEntrance = { x, y, dir } (dir : côté d'où l'on arrive, la flèche pointe vers l'intérieur).
-  const E = DATA.courtEntrance;
+  const E = S.entrance;
   let minX = -20, minY = -20, extX = 0, extY = 0;
   if(E && typeof E.x === 'number' && typeof E.y === 'number'){
     // Une porte (trait orange sur le mur) et le mot « Entrée » juste à côté, à l'extérieur.
@@ -7423,11 +7444,182 @@ function courtsSheetHTML(){
         <div class="an-sec">Terrains, dans l'ordre de la rotation</div>
         <div class="ct-list">${rows || '<p class="ah-meta" style="padding:6px 2px;">Aucun terrain pour l\'instant.</p>'}</div>
         <button type="button" class="btn btn-secondary" style="width:100%;margin-top:10px;" onclick="courtsAdd()">+ Ajouter un terrain</button>
+        ${(function(){ const v = orgVenue(leagueOrgId()); const n = v && v.courts ? v.courts.length : 0; return n ? `<button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="courtsFromVenue()">Utiliser les terrains de l'organisation (${n})</button>` : ''; })()}
         ${D.courts.length ? `<div class="an-sec">Terrain de départ de chaque ${grpWord()}</div><div class="ct-list">${starts}</div>
         <label class="notif-row" style="margin-top:14px;"><span><strong>Rotation des terrains</strong><span class="small" style="display:block;color:var(--muted);">À chaque nouvelle session, chaque ${grpWord()} passe au terrain suivant de la liste (le dernier revient au premier). Tout le monde joue ainsi sur tous les terrains.</span></span><input type="checkbox" id="ctRot" ${D.rotation ? 'checked' : ''}></label>` : ''}
       </div>
       <div class="an-foot"><div class="an-to"><small>Terrains</small><b>${D.courts.length}</b></div><button type="button" class="btn btn-primary an-send" onclick="courtsSave()">Enregistrer</button></div>
     </div></div>`;
+}
+
+// ==================== LIEU ET TERRAINS DE L'ORGANISATION ====================
+// org_venues.data = { courts: [{id, name}], layout: { id: {x, y, w, h} }, entrance: {x, y, dir, label} }.
+// Une seule source pour toutes les ligues et tous les tournois de l'organisation (le plan « Ton terrain » en vient).
+var ORG_VENUES = {}, ORG_VENUE_LOADING = {};
+function orgVenue(orgId){
+  if(!orgId) return null;
+  if(ORG_VENUES[orgId] === undefined && !ORG_VENUE_LOADING[orgId] && typeof sb !== 'undefined' && sb){
+    ORG_VENUE_LOADING[orgId] = 1;
+    sb.from('org_venues').select('data').eq('organization_id', orgId).limit(1).then(function(r){
+      ORG_VENUE_LOADING[orgId] = 0;
+      ORG_VENUES[orgId] = (r && !r.error && r.data && r.data[0] && r.data[0].data) || {};
+      if(!appBusyEditing()) render();
+    }, function(){ ORG_VENUE_LOADING[orgId] = 0; ORG_VENUES[orgId] = {}; });
+  }
+  return ORG_VENUES[orgId] || null;
+}
+function leagueOrgId(){ const l = (LEAGUES || []).find(function(x){ return x.id === CURRENT_LEAGUE_ID; }); return (l && l.organization_id) || CURRENT_ORGANIZATION_ID || null; }
+// Plan à utiliser pour un terrain de la ligue : celui de l'organisation s'il connaît ce terrain, sinon celui de la ligue.
+function courtPlanSrc(courtId){
+  const v = orgVenue(leagueOrgId());
+  if(v && v.layout && courtId && v.layout[courtId]) return { courts: v.courts || [], layout: v.layout, entrance: v.entrance || null };
+  if(DATA && DATA.courtLayout && (!courtId || DATA.courtLayout[courtId])) return { courts: DATA.courts || [], layout: DATA.courtLayout, entrance: DATA.courtEntrance || null };
+  return null;
+}
+// Plan d'un terrain désigné par son nom (tournois) dans le lieu d'une organisation.
+function venueCourtByName(orgId, name){
+  const v = orgVenue(orgId); if(!v || !v.layout || !name) return null;
+  const n = dupNorm(String(name)), c = (v.courts || []).find(function(x){ return dupNorm(x.name || '') === n; });
+  return c && v.layout[c.id] ? { court: c, src: { courts: v.courts || [], layout: v.layout, entrance: v.entrance || null } } : null;
+}
+function openVenuePlanByName(orgId, name){
+  const f = venueCourtByName(orgId, name); if(!f) return;
+  showContentModal('Plan du centre', `<p class="small" style="margin:0 0 10px;color:var(--muted);">Ton terrain : <b style="color:var(--ball);">${escapeHTML(f.court.name)}</b></p>${courtPlanSVG(f.court.id, f.src)}`);
+}
+// ---- Éditeur (réglages de l'organisation) ----
+var VENUE_DRAFT = null;
+function openVenueEditor(){
+  const orgId = CURRENT_ORGANIZATION_ID; if(!orgId) return;
+  const go = function(v){
+    v = v || {};
+    VENUE_DRAFT = { orgId: orgId, courts: (v.courts || []).map(function(c){ return { id: c.id, name: c.name }; }), layout: JSON.parse(JSON.stringify(v.layout || {})), entrance: v.entrance ? Object.assign({}, v.entrance) : null, sel: null, mode: null };
+    MODAL_UNDER = null; setModal({ kind:'content', sheet:'venue' }); render();
+  };
+  const cached = orgVenue(orgId);
+  if(cached) return go(cached);
+  sb.from('org_venues').select('data').eq('organization_id', orgId).limit(1).then(function(r){ const v = (r && r.data && r.data[0] && r.data[0].data) || {}; ORG_VENUES[orgId] = v; go(v); }, function(){ go({}); });
+}
+function venueRead(){
+  const D = VENUE_DRAFT; if(!D) return;
+  document.querySelectorAll('.vn-name').forEach(function(el){ const c = D.courts[+el.getAttribute('data-i')]; if(c) c.name = el.value; });
+}
+function venueAdd(){ venueRead(); VENUE_DRAFT.courts.push({ id: uid('ct'), name: '' }); renderSheet(); setTimeout(function(){ const els = document.querySelectorAll('.vn-name'); if(els.length) els[els.length - 1].focus(); }, 50); }
+function venueDel(i){ venueRead(); const c = VENUE_DRAFT.courts.splice(i, 1)[0]; if(c){ delete VENUE_DRAFT.layout[c.id]; if(VENUE_DRAFT.sel === c.id) VENUE_DRAFT.sel = null; } renderSheet(); }
+function venueMove(i, d){ venueRead(); const a = VENUE_DRAFT.courts, j = i + d; if(j < 0 || j >= a.length) return; const t = a[i]; a[i] = a[j]; a[j] = t; renderSheet(); }
+// Place un terrain sous les autres, à gauche (vertical par défaut, comme les terrains du centre).
+function venuePlace(id){
+  venueRead();
+  const L = VENUE_DRAFT.layout; let maxY = 0, any = false;
+  Object.keys(L).forEach(function(k){ maxY = Math.max(maxY, L[k].y + L[k].h); any = true; });
+  let x = 0; const row = Object.keys(L).filter(function(k){ return L[k].y >= maxY - 360 && L[k].y + L[k].h === maxY; });
+  row.forEach(function(k){ x = Math.max(x, L[k].x + L[k].w + 40); });
+  L[id] = { x: any ? x : 0, y: any ? Math.max(0, maxY - 360) : 0, w: 170, h: 360 };
+  if(any && x > 1600){ L[id].x = 0; L[id].y = maxY + 60; }
+  VENUE_DRAFT.sel = id; renderSheet();
+}
+function venueRotate(){ const D = VENUE_DRAFT; if(!D || !D.sel || !D.layout[D.sel]) return; venueRead(); const r = D.layout[D.sel], cx = r.x + r.w / 2, cy = r.y + r.h / 2; const w = r.h, h = r.w; r.w = w; r.h = h; r.x = Math.max(0, Math.round((cx - w / 2) / 10) * 10); r.y = Math.max(0, Math.round((cy - h / 2) / 10) * 10); renderSheet(); }
+function venueUnplace(){ const D = VENUE_DRAFT; if(!D || !D.sel) return; venueRead(); delete D.layout[D.sel]; D.sel = null; renderSheet(); }
+function venueEntryMode(){ const D = VENUE_DRAFT; if(!D) return; venueRead(); D.mode = D.mode === 'entry' ? null : 'entry'; D.sel = null; renderSheet(); }
+function venueEntryDel(){ const D = VENUE_DRAFT; if(!D) return; venueRead(); D.entrance = null; D.mode = null; renderSheet(); }
+function venueBounds(L){ let maxX = 0, maxY = 0; Object.keys(L).forEach(function(k){ maxX = Math.max(maxX, L[k].x + L[k].w); maxY = Math.max(maxY, L[k].y + L[k].h); }); return { w: Math.max(maxX, 600), h: Math.max(maxY, 400) }; }
+function venueEditorSVG(){
+  const D = VENUE_DRAFT, L = D.layout, b = venueBounds(L), pad = 120;
+  let h = `<rect x="${-pad}" y="${-pad}" width="${b.w + pad * 2}" height="${b.h + pad * 2}" fill="transparent" data-bg="1"/>`;
+  h += `<rect x="-20" y="-20" width="${b.w + 40}" height="${b.h + 40}" rx="18" fill="none" stroke="rgba(237,237,234,.18)" stroke-width="3" stroke-dasharray="10 8" pointer-events="none"/>`;
+  D.courts.forEach(function(c){
+    const r = L[c.id]; if(!r) return;
+    const on = D.sel === c.id, vert = r.h > r.w, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    const fs = Math.max(20, Math.min(44, Math.floor(((vert ? r.h : r.w) - 30) / (0.6 * Math.max(4, String(c.name || '?').length)))));
+    h += `<g class="vn-ct${on ? ' on' : ''}" data-id="${c.id}" transform="translate(0 0)"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="10" fill="${on ? '#CFEA5C' : '#1f5a50'}" stroke="${on ? '#CFEA5C' : '#2d6e62'}" stroke-width="${on ? 6 : 3}"/>`
+      + `<text x="${cx}" y="${cy + fs / 3}" ${vert ? `transform="rotate(-90 ${cx} ${cy})"` : ''} text-anchor="middle" font-size="${fs}" font-weight="700" fill="${on ? '#16413A' : '#e8f1ee'}" font-family="Inter, Arial, sans-serif" pointer-events="none">${escapeHTML(c.name || '?')}</text></g>`;
+  });
+  const E = D.entrance;
+  if(E && typeof E.x === 'number'){
+    const dx = E.dir === 'right' ? 1 : E.dir === 'left' ? -1 : 0, dy = E.dir === 'down' ? 1 : E.dir === 'up' ? -1 : 0, door = 44;
+    h += `<line x1="${E.x - dy * door}" y1="${E.y - dx * door}" x2="${E.x + dy * door}" y2="${E.y + dx * door}" stroke="#E96A3C" stroke-width="12" stroke-linecap="round" pointer-events="none"/>`;
+    h += `<text x="${E.x + dx * 60}" y="${E.y + dy * 60}" ${dx ? `transform="rotate(-90 ${E.x + dx * 60} ${E.y})"` : ''} text-anchor="middle" dominant-baseline="central" font-size="40" font-weight="800" fill="#E96A3C" font-family="Inter, Arial, sans-serif" pointer-events="none">Entrée</text>`;
+  }
+  return `<svg id="vnSvg" class="vn-svg${D.mode === 'entry' ? ' entry' : ''}" viewBox="${-pad} ${-pad} ${b.w + pad * 2} ${b.h + pad * 2}" xmlns="http://www.w3.org/2000/svg" onpointerdown="venueDown(event)" onpointermove="venueMoveDrag(event)" onpointerup="venueUp(event)" onpointercancel="venueUp(event)">${h}</svg>`;
+}
+var VN_DRAG = null;
+function venuePt(ev){ const svg = document.getElementById('vnSvg'); if(!svg || !svg.getScreenCTM) return null; const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+function venueDown(ev){
+  const D = VENUE_DRAFT; if(!D) return;
+  const pt = venuePt(ev); if(!pt) return;
+  if(D.mode === 'entry'){
+    // Entrée : sur le mur le plus proche du point touché.
+    const b = venueBounds(D.layout), m = 20;
+    const dist = { left: Math.abs(pt.x + m), right: Math.abs(pt.x - b.w - m), up: Math.abs(pt.y + m), down: Math.abs(pt.y - b.h - m) };
+    const dir = Object.keys(dist).sort(function(a, c){ return dist[a] - dist[c]; })[0];
+    const clamp = function(v, lo, hi){ return Math.max(lo, Math.min(hi, Math.round(v / 10) * 10)); };
+    D.entrance = dir === 'left' || dir === 'right' ? { x: dir === 'left' ? -m : b.w + m, y: clamp(pt.y, 0, b.h), dir: dir } : { x: clamp(pt.x, 0, b.w), y: dir === 'up' ? -m : b.h + m, dir: dir };
+    D.mode = null; venueRead(); renderSheet(); return;
+  }
+  const g = ev.target && ev.target.closest ? ev.target.closest('.vn-ct') : null;
+  if(!g){ if(D.sel){ venueRead(); D.sel = null; renderSheet(); } return; }
+  const id = g.getAttribute('data-id'), r = D.layout[id]; if(!r) return;
+  VN_DRAG = { id: id, g: g, sx: pt.x, sy: pt.y, ox: r.x, oy: r.y, moved: false };
+  try{ ev.currentTarget.setPointerCapture(ev.pointerId); }catch(e){}
+  ev.preventDefault();
+}
+function venueMoveDrag(ev){
+  if(!VN_DRAG) return;
+  const pt = venuePt(ev); if(!pt) return;
+  const dx = pt.x - VN_DRAG.sx, dy = pt.y - VN_DRAG.sy;
+  if(Math.abs(dx) + Math.abs(dy) > 4) VN_DRAG.moved = true;
+  VN_DRAG.g.setAttribute('transform', 'translate(' + dx + ' ' + dy + ')');
+}
+function venueUp(ev){
+  const D = VENUE_DRAFT, d = VN_DRAG; VN_DRAG = null; if(!D || !d) return;
+  const pt = venuePt(ev), r = D.layout[d.id];
+  if(r && pt && d.moved){ r.x = Math.max(0, Math.round((d.ox + pt.x - d.sx) / 10) * 10); r.y = Math.max(0, Math.round((d.oy + pt.y - d.sy) / 10) * 10); }
+  venueRead(); D.sel = d.id; renderSheet();
+}
+function venueSheetHTML(){
+  const D = VENUE_DRAFT; if(!D) return '';
+  const rows = D.courts.map(function(c, i){ return `<div class="ct-row${D.sel === c.id ? ' vn-sel' : ''}"><span class="ct-n">${i + 1}</span><input class="ct-name vn-name" data-i="${i}" maxlength="40" value="${escapeHTML(c.name)}" placeholder="Nom du terrain (commanditaire)"><button type="button" class="ct-b" aria-label="Monter" ${i === 0 ? 'disabled' : ''} onclick="venueMove(${i},-1)">▲</button><button type="button" class="ct-b" aria-label="Descendre" ${i === D.courts.length - 1 ? 'disabled' : ''} onclick="venueMove(${i},1)">▼</button><button type="button" class="ct-b x" aria-label="Retirer" onclick="venueDel(${i})">✕</button></div>`; }).join('');
+  const unplaced = D.courts.filter(function(c){ return !D.layout[c.id]; });
+  const sel = D.courts.find(function(c){ return c.id === D.sel; });
+  const tools = D.mode === 'entry' ? `<div class="vn-tools hint"><b>Touche un mur du plan</b> pour y placer l'entrée.<button type="button" class="btn btn-secondary" onclick="venueEntryMode()">Annuler</button></div>`
+    : sel ? `<div class="vn-tools"><span><b>${escapeHTML(sel.name || 'Terrain')}</b> sélectionné</span><button type="button" class="btn btn-secondary" onclick="venueRotate()">Pivoter</button><button type="button" class="btn btn-secondary" onclick="venueUnplace()">Retirer du plan</button></div>`
+    : `<div class="vn-tools hint">Glisse un terrain pour le placer · touche-le pour le choisir.<button type="button" class="btn btn-secondary" onclick="venueEntryMode()">${D.entrance ? 'Déplacer l\'entrée' : 'Placer l\'entrée'}</button>${D.entrance ? '<button type="button" class="btn btn-secondary" onclick="venueEntryDel()">Sans entrée</button>' : ''}</div>`;
+  return `<div class="chat-overlay" onclick="if(event.target===this && ovDown(this)) closeModal()">
+    <div class="chat-sheet chat-sheet-lg">
+      <div class="chat-head"><div class="chat-head-ico"></div><div class="chat-head-txt"><div class="chat-head-title">Lieu et terrains</div><div class="chat-head-sub">Pour toutes les ligues et tous les tournois de l'organisation</div></div><button type="button" class="chat-head-btn" onclick="closeModal()" aria-label="Fermer">✕</button></div>
+      <div class="sheet-body" data-key="venue">
+        <div class="vn-grid"><div class="vn-col">
+        <div class="an-sec">Terrains</div>
+        <div class="ct-list">${rows || '<p class="ah-meta" style="padding:6px 2px;">Aucun terrain pour l\'instant.</p>'}</div>
+        <button type="button" class="btn btn-secondary" style="width:100%;margin-top:10px;" onclick="venueAdd()">+ Ajouter un terrain</button>
+        </div><div class="vn-col">
+        <div class="an-sec">Plan du centre</div>
+        ${tools}
+        <div class="vn-wrap">${venueEditorSVG()}</div>
+        ${unplaced.length ? `<div class="vn-unplaced"><span class="small" style="color:var(--muted);">Pas encore sur le plan :</span>${unplaced.map(function(c){ return `<button type="button" onclick="venuePlace('${c.id}')">+ ${escapeHTML(c.name || 'Terrain sans nom')}</button>`; }).join('')}</div>` : ''}
+        <p class="small" style="color:var(--muted);margin:12px 2px 0;">Les ligues choisissent leurs terrains dans cette liste (Réglages › Terrains) ; les joueurs voient ce plan avec leur terrain en surbrillance.</p>
+        </div></div>
+      </div>
+      <div class="an-foot"><div class="an-to"><small>Terrains</small><b>${D.courts.length}</b></div><button type="button" class="btn btn-primary an-send" onclick="venueSave()">Enregistrer</button></div>
+    </div></div>`;
+}
+async function venueSave(){
+  const D = VENUE_DRAFT; if(!D) return;
+  venueRead();
+  const courts = D.courts.map(function(c){ return { id: c.id, name: String(c.name || '').trim().slice(0, 40) }; }).filter(function(c){ return c.name; });
+  const layout = {}; courts.forEach(function(c){ if(D.layout[c.id]) layout[c.id] = D.layout[c.id]; });
+  const data = { courts: courts, layout: layout, entrance: D.entrance || null };
+  const r = await sb.from('org_venues').upsert({ organization_id: D.orgId, data: data, updated_at: new Date().toISOString(), updated_by: CURRENT_PROFILE ? CURRENT_PROFILE.id : null });
+  if(r && r.error){ showAlert('Impossible d\'enregistrer le lieu : ' + r.error.message); return; }
+  ORG_VENUES[D.orgId] = data; VENUE_DRAFT = null;
+  closeModal(); render(); showToast('Lieu et terrains enregistrés');
+}
+// Ligue : reprendre les terrains de l'organisation dans Réglages › Terrains.
+function courtsFromVenue(){
+  const v = orgVenue(leagueOrgId()); if(!v || !(v.courts || []).length || !COURTS_DRAFT) return;
+  courtsDraftRead();
+  COURTS_DRAFT.courts = v.courts.map(function(c){ return { id: c.id, name: c.name }; });
+  Object.keys(COURTS_DRAFT.start).forEach(function(g){ if(!COURTS_DRAFT.courts.some(function(c){ return c.id === COURTS_DRAFT.start[g]; })) delete COURTS_DRAFT.start[g]; });
+  renderSheet(); showToast('Terrains de l\'organisation repris : retire ceux que la ligue n\'utilise pas');
 }
 
 function startNewSession(explicitDate){
@@ -10827,6 +11019,7 @@ function openTournCourts(tid){
 function tournCourtsSheetHTML(){
   const C = TCOURTS; if(!C) return '';
   return `<p class="small" style="color:var(--muted);margin:0 0 12px;">Les terrains servent à l'horaire et à la file d'attente. Les terrains de finale et le prêt entre catégories se règlent le jour même, dans « En direct ».</p>
+    ${(function(){ const t = tournById(C.tid), v = orgVenue((t && t.organization_id) || CURRENT_ORGANIZATION_ID), vc = (v && v.courts) || []; if(!vc.length) return ''; return `<div class="tn-k" style="margin:0 0 8px;">Terrains de l'organisation</div><div class="tcfg-org">${vc.map(function(c, i){ const on = C.list.indexOf(c.name) !== -1; return `<button type="button" class="${on ? 'on' : ''}" aria-pressed="${on}" onclick="tcourtOrg(${i})">${on ? '✓ ' : '+ '}${escapeHTML(c.name)}</button>`; }).join('')}<button type="button" class="all" onclick="tcourtOrg(-1)">Tous</button></div><div class="tn-k" style="margin:14px 0 8px;">Terrains du tournoi</div>`; })()}
     <div class="tcfg-chips">${C.list.map(function(c, i){ return `<span class="tcfg-chip">${escapeHTML(c)}<button type="button" aria-label="Retirer ${escapeHTML(c)}" onclick="tcourtDel(${i})">✕</button></span>`; }).join('') || '<span class="small" style="color:var(--muted);">Aucun terrain pour l\'instant.</span>'}</div>
     <div class="tcfg-add"><input id="tcAdd" maxlength="40" placeholder="Nom du terrain (ex. Pulsar, 5…)" onkeydown="if(event.key==='Enter'){event.preventDefault();tcourtAdd();}"><button type="button" class="btn btn-secondary" onclick="tcourtAdd()">Ajouter</button></div>
     <div class="tcfg-quick"><button type="button" class="tn-linkbtn" onclick="tcourtNums()">Ajouter des terrains numérotés (1, 2, 3…)</button></div>
@@ -10836,6 +11029,13 @@ function tcourtAdd(){
   const C = TCOURTS, el = document.getElementById('tcAdd'); if(!C || !el) return;
   el.value.split(',').map(function(s){ return s.trim(); }).filter(Boolean).forEach(function(v){ if(C.list.indexOf(v) === -1 && C.list.length < 40) C.list.push(v); });
   render(); setTimeout(function(){ const i = document.getElementById('tcAdd'); if(i) i.focus(); }, 30);
+}
+function tcourtOrg(i){
+  const C = TCOURTS; if(!C) return;
+  const t = tournById(C.tid), v = orgVenue((t && t.organization_id) || CURRENT_ORGANIZATION_ID), vc = (v && v.courts) || [];
+  if(i === -1){ vc.forEach(function(c){ if(C.list.indexOf(c.name) === -1) C.list.push(c.name); }); }
+  else { const n = vc[i] && vc[i].name; if(!n) return; const k = C.list.indexOf(n); if(k === -1) C.list.push(n); else C.list.splice(k, 1); }
+  render();
 }
 function tcourtDel(i){ if(!TCOURTS) return; TCOURTS.list.splice(i, 1); render(); }
 function tcourtNums(){
@@ -13237,8 +13437,9 @@ function tournPlayerMineHTML(t, d, me){
   if(next && !playing){ try{ const q = tournQueue(t), e = tournEstimates(t, q); est = e[next.id] || null; }catch(e){} }
   let card;
   if(playing){
+    const plan = playing.court && venueCourtByName(t.organization_id, playing.court);
     card = `<section class="tn-next live"><div class="tn-k">Ton match est appelé</div><div class="tn-next-big">${escapeHTML(playing.court ? 'Terrain ' + playing.court : 'Présente-toi à la table')}</div>
-      <div class="tn-next-vs">${withTxt(playing)}contre <b>${escapeHTML(tournTeamFull(other(playing)))}</b></div><div class="tn-next-s">${escapeHTML(d.name)} · ${tournBadgeHTML(playing)}</div></section>`;
+      <div class="tn-next-vs">${withTxt(playing)}contre <b>${escapeHTML(tournTeamFull(other(playing)))}</b></div><div class="tn-next-s">${escapeHTML(d.name)} · ${tournBadgeHTML(playing)}</div>${plan ? `<button type="button" class="btn btn-secondary tn-next-plan" onclick="openVenuePlanByName('${t.organization_id}', ${escapeHTML(JSON.stringify(playing.court))})">Voir le terrain sur le plan</button>` : ''}</section>`;
   } else if(next){
     card = `<section class="tn-next"><div class="tn-k">Ton prochain match</div><div class="tn-next-big">${est ? 'Vers ' + tournHour(est) : 'Bientôt'}</div>
       <div class="tn-next-vs">${withTxt(next)}contre <b>${escapeHTML(tournTeamFull(other(next)))}</b></div><div class="tn-next-s">${escapeHTML(d.name)} · ${tournBadgeHTML(next)} · le terrain te sera annoncé par notification</div></section>`;
@@ -14778,6 +14979,7 @@ function deskSideHTML(){
   h += it(orgSheet === 'membres', 'Membres', "dkOrg('membres')", 0, 'joueurs');
   h += it(orgSheet === 'comptes', 'Comptes et demandes', "dkOrg('comptes')", pend, 'moi');
   h += it(orgSheet === 'rapport', 'Rapport', "dkOrg('rapport')", 0, 'rapports');
+  if(!isOrganizerOnly()) h += it(ms && ms.sheet === 'venue', 'Lieu et terrains', "dkClose();openVenueEditor()", 0, 'org');
   if(!isOrganizerOnly()) h += it(orgSheet === 'general', 'Paramètres', "dkOrg('general')", 0, 'reglages');
   h += it(home && VIEW.atab === 'comm', 'Communauté', "dkHome('comm')", 0, 'comm');
   h += it(home && VIEW.atab === 'cal', 'Calendrier', "dkHome('cal')", 0, 'session');
@@ -15215,6 +15417,7 @@ function adminOrgsHTML(){
       ${orgActionHTML('joueurs','Membres','Joueurs et invitations',`openOrgSheet('membres')`)}
       ${orgActionHTML('lock','Comptes','Approbations et accès',`openOrgSheet('comptes')`, pending||'')}
       ${orgActionHTML('rapports','Rapport','Qui joue où',`openOrgSheet('rapport')`)}
+      ${isOrganizerOnly() ? '' : orgActionHTML('org','Lieu et terrains','Terrains et plan du centre',`openVenueEditor()`)}
       ${isOrganizerOnly() ? '' : orgActionHTML('reglages','Paramètres','Nom, lien d\'invitation',`openOrgSheet('general')`)}
     </div>${tournOrgsSectionHTML()}`;
 }
