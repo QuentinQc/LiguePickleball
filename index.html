@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 618">
+<meta name="app-build" content="Version 619">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -11916,18 +11916,18 @@ function tournCourtOk(m, court){
     const sib = tournPoolOwners(d, court, m.pool);
     if(sib.length) return cfg.lend && !sib.some(function(lb){ return tournPoolBusy(d.id, lb); });
   }
-  const list = d && Array.isArray(d.courts) ? d.courts : null;
+  const list = d ? tournDivCourts(d) : null;
   if(!list || !list.length || list.indexOf(court) !== -1) return true;
   if(cfg.open.indexOf(court) !== -1) return true;
   // Prêté : le terrain est réservé à au moins une autre catégorie, et aucune n'a encore de match à jouer.
   // Un terrain que personne ne s'est réservé ne compte pas comme prêté (« Terrain P3B seulement » reste vrai).
-  const owned = tournDivs(m.tournament_id).some(function(o){ return o.id !== m.division_id && Array.isArray(o.courts) && o.courts.indexOf(court) !== -1; });
+  const owned = tournDivs(m.tournament_id).some(function(o){ return o.id !== m.division_id && tournDivCourts(o).indexOf(court) !== -1; });
   return cfg.lend && owned && !tournCourtClaimed(m.tournament_id, court, m.division_id);
 }
 // Terrain réservé à une autre catégorie qui a encore des matchs à jouer (en attente ou en cours).
 function tournCourtClaimed(tid, court, exceptDiv){
   return tournDivs(tid).some(function(d){
-    if(d.id === exceptDiv || !Array.isArray(d.courts) || d.courts.indexOf(court) === -1) return false;
+    if(d.id === exceptDiv || tournDivCourts(d).indexOf(court) === -1) return false;
     return (TMATCHES || []).some(function(m){ return m.division_id === d.id && (m.status === 'pending' || m.status === 'playing') && (m.phase === 'pool' || m.team_a || m.team_b || m.src); });
   });
 }
@@ -11939,7 +11939,14 @@ function tournCourtOwn(m, court){
   const d = (TDIVS || []).find(function(x){ return x.id === m.division_id; });
   const pl = tournPoolCourtsOf(d, m);
   if(pl.length) return pl.indexOf(court) !== -1;
-  return !!(d && Array.isArray(d.courts) && d.courts.indexOf(court) !== -1);
+  return !!(d && tournDivCourts(d).indexOf(court) !== -1);
+}
+// Terrains réservés à une catégorie, limités à ceux qui existent encore dans le tournoi : un terrain renommé
+// ou retiré du tournoi n'enferme jamais une catégorie (aucun terrain valide = tous les terrains).
+function tournDivCourts(d){
+  if(!d || !Array.isArray(d.courts) || !d.courts.length) return [];
+  const t = tournById(d.tournament_id), all = tournCourts(t || {});
+  return d.courts.filter(function(c){ return all.indexOf(c) !== -1; });
 }
 // ---- Terrains par poule (tournoi › catégorie › poule) ----
 // Terrains offerts aux poules d'une catégorie : ceux de la catégorie, sinon ceux du tournoi.
@@ -12024,7 +12031,7 @@ function tournCourtTag(t, court){
   const cfg = tournSettings(t);
   if(cfg.finals.indexOf(court) !== -1){ const base = tournCourtTag(Object.assign({}, t, { settings: Object.assign({}, t.settings || {}, { final_courts: [] }) }), court); return 'Championnat (finales)' + (base ? ' · ' + base : ''); }
   if(cfg.open.indexOf(court) !== -1) return 'Ouvert à toutes';
-  const own = tournDivs(t.id).filter(function(d){ return Array.isArray(d.courts) && d.courts.indexOf(court) !== -1; });
+  const own = tournDivs(t.id).filter(function(d){ return tournDivCourts(d).indexOf(court) !== -1; });
   // Poules qui se sont réservé ce terrain : « Catégorie · Poule A ».
   const pools = tournDivs(t.id).map(function(d){ const p = tournPoolOwners(d, court, null).filter(function(lb){ return tournPoolBusy(d.id, lb); }); return p.length ? d.name + ' · ' + p.map(function(lb){ return tournPoolTitle(lb); }).join(', ') : ''; }).filter(Boolean);
   if(!own.length) return pools.join(' / ');
@@ -12091,11 +12098,11 @@ function tournEstimates(t, queue){
       if(cfg.finals.length && tournIsMedal(m)) return cfg.finals.indexOf(c) !== -1 ? free[c] : null;
       const d = (TDIVS || []).find(function(x){ return x.id === m.division_id; });
       if(tournPoolCourtsOf(d, m).length) return tournCourtOk(m, c) ? free[c] : null;
-      const list = d && Array.isArray(d.courts) ? d.courts : null;
+      const list = d ? tournDivCourts(d) : null;
       if(!list || !list.length || list.indexOf(c) !== -1 || cfg.open.indexOf(c) !== -1) return free[c];
       if(!cfg.lend) return null;
       let from = free[c];
-      const owners = tournDivs(t.id).filter(function(o){ return o.id !== m.division_id && Array.isArray(o.courts) && o.courts.indexOf(c) !== -1; });
+      const owners = tournDivs(t.id).filter(function(o){ return o.id !== m.division_id && tournDivCourts(o).indexOf(c) !== -1; });
       if(!owners.length) return null;
       for(let i = 0; i < owners.length; i++){ if(blocked[owners[i].id]) return null; from = Math.max(from, lendAt[owners[i].id] || 0); }
       return from;
@@ -12146,7 +12153,7 @@ function tournSimEnds(t, rows){
       if(!lendAt || !cfg.lend) return null;
       let from = 0, owned = false;
       queues.forEach(function(o){ if(o !== q && o.list.indexOf(c) !== -1){ owned = true; from = Math.max(from, lendAt[o.d.id] || 0); } });
-      if(!owned) tournDivs(t.id).forEach(function(o){ if(o.id !== q.d.id && Array.isArray(o.courts) && o.courts.indexOf(c) !== -1) owned = true; });
+      if(!owned) tournDivs(t.id).forEach(function(o){ if(o.id !== q.d.id && tournDivCourts(o).indexOf(c) !== -1) owned = true; });
       return owned ? from : null;
     };
     while(more){
@@ -14231,7 +14238,7 @@ function tournMultiPick(btn, id, i){
   if(el) el.value = JSON.stringify(out);
 }
 function tournCourtsLabel(d){
-  const c = d && Array.isArray(d.courts) ? d.courts : [];
+  const c = d ? tournDivCourts(d) : [];
   // Tous les terrains du tournoi cochés : aucune restriction réelle, rien à afficher.
   const t = d ? tournById(d.tournament_id) : null, all = t ? tournCourts(t) : [];
   if(all.length && all.every(function(x){ return c.indexOf(x) !== -1; })) return '';
