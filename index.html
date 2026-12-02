@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 621">
+<meta name="app-build" content="Version 622">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2631,7 +2631,10 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-sc5 .tn-sc-h em{width:44px;}
 .tn-rf{display:flex;flex-direction:column;gap:10px;}
 .tn-rf-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:10px 12px;border:1px solid var(--line-soft);border-radius:14px;}
-.tn-rf-row b{font-size:13px;}
+.tn-rf-row b{font-size:13px;display:flex;flex-direction:column;gap:1px;}
+.tn-rf-row b small{font-size:11.5px;font-weight:500;color:var(--muted);}
+.tn-rf-row.tn-rf-medal{border-color:rgba(224,168,106,.55);background:linear-gradient(135deg, rgba(224,168,106,.12), rgba(207,234,92,.05));}
+.tn-rf-row.tn-rf-medal .tn-rf-n{color:#E0A86A;}
 .tn-rf-row .tn-seg{margin:0;}
 @media (max-width:980px){ .tn-live{grid-template-columns:1fr;} }
 .tn-prep-h{margin-top:14px;}
@@ -10583,7 +10586,7 @@ function tournDivRules(t, d){
     rounds: tournRoundFmtFrom(t, d),
     de_mode: d.de_mode === 'consolation' ? 'consolation' : 'full', bronze_match: !!d.bronze_match });
 }
-// ---- Format de chaque tour du tableau : premiers tours, demi-finales (et bronze), finale ----
+// ---- Format de chaque tour du tableau : premiers tours, huitièmes, quarts, demi-finales, finale et bronze ----
 // { bo: 1 | 3 | 5 (manches), pts: 9 | 11 | 15 | 21 }. Sans réglage par tour : points du tableau partout,
 // et la finale selon l'ancien réglage (1 match ou 2 de 3 à final_points).
 var TOURN_BO = [1, 3, 5], TOURN_RPTS = [9, 11, 15, 21];
@@ -10592,14 +10595,22 @@ function tournRoundFmtFrom(t, d){
   const fp = [9, 11, 15].indexOf(d.final_points) !== -1 ? d.final_points : 11;
   const ok = function(x, def){ return x && TOURN_BO.indexOf(x.bo) !== -1 && TOURN_RPTS.indexOf(x.pts) !== -1 ? { bo: x.bo, pts: x.pts } : def; };
   const rf = d.round_fmt || {};
-  return { early: ok(rf.early, { bo: 1, pts: bp }), semi: ok(rf.semi, { bo: 1, pts: bp }), final: ok(rf.final, fb === 3 ? { bo: 3, pts: fp } : { bo: 1, pts: bp }) };
+  const early = ok(rf.early, { bo: 1, pts: bp });
+  // Huitièmes et quarts : réglés séparément ; une catégorie créée avant suit ses « premiers tours ».
+  return { early: early, r16: ok(rf.r16, early), qf: ok(rf.qf, early), semi: ok(rf.semi, { bo: 1, pts: bp }), final: ok(rf.final, fb === 3 ? { bo: 3, pts: fp } : { bo: 1, pts: bp }) };
 }
-// Tour d'un match du tableau : 'final' (finale, grande finale), 'semi' (demi-finales, bronze, match pour la 3e place), 'early'.
+// Groupe de format d'une ronde du tableau simple selon les rondes restantes (0 = finale).
+function tournStageOfLeft(left){ return left <= 0 ? 'final' : left === 1 ? 'semi' : left === 2 ? 'qf' : left === 3 ? 'r16' : 'early'; }
+// Groupe de format d'un match du tableau : 'final' (finale or, grande finale, bronze, match pour la 3e place),
+// 'semi' (demi-finales), 'qf' (quarts), 'r16' (huitièmes), 'early' (tours avant les huitièmes, double élimination).
+// Les matchs de classement suivent la ronde jouée en même temps (jamais le format de la finale).
 function tournMatchStage(m){
   if(!m || m.phase === 'pool') return null;
   if(tournIsFinal(m)) return 'final';
-  if(m.phase === 'bronze' || (m.phase === 'place' && m.src && m.src.lo === 3 && m.src.n === 2)) return 'semi';
-  if(m.phase === 'ko' && m.round === tournKoRounds(m.division_id) - 1) return 'semi';
+  if(m.phase === 'bronze' || (m.phase === 'place' && m.src && m.src.lo === 3 && m.src.n === 2)) return 'final';
+  const kr = tournKoRounds(m.division_id);
+  if(m.phase === 'ko' && kr) return tournStageOfLeft(kr - m.round);
+  if(m.phase === 'place' && kr && typeof m.round === 'number'){ const st = tournStageOfLeft(kr - m.round); return st === 'final' ? 'semi' : st; }
   return 'early';
 }
 function tournRoundFmt(m){
@@ -10617,8 +10628,12 @@ function tournRoundsTxt(r, what){
   const R = r.rounds, same = function(a, b){ return a.bo === b.bo && a.pts === b.pts; };
   if(what === 'final') return 'finale ' + tournFmtTxt(R.final);
   if(what === 'semi') return same(R.semi, R.final) ? 'demi-finales et finale ' + tournFmtTxt(R.final) : 'demi-finales ' + tournFmtTxt(R.semi) + ' · finale ' + tournFmtTxt(R.final);
-  if(same(R.early, R.semi)) return 'tableau ' + tournFmtTxt(R.early) + ' · finale ' + tournFmtTxt(R.final);
-  return 'premiers tours ' + tournFmtTxt(R.early) + ' · demi-finales ' + tournFmtTxt(R.semi) + ' · finale ' + tournFmtTxt(R.final);
+  // Tours regroupés quand ils ont le même format : « tableau à 15 · finale et bronze 2 de 3 à 11 ».
+  const parts = [['premiers tours', R.early], ['huitièmes', R.r16], ['quarts', R.qf], ['demi-finales', R.semi]];
+  const groups = [];
+  parts.forEach(function(p){ const g = groups[groups.length - 1]; if(g && same(g.f, p[1])) g.names.push(p[0]); else groups.push({ names: [p[0]], f: p[1] }); });
+  const txt = groups.length === 1 ? ['tableau ' + tournFmtTxt(groups[0].f)] : groups.map(function(g){ return (g.names.length > 1 ? g.names[0] + ' à ' + g.names[g.names.length - 1] : g.names[0]) + ' ' + tournFmtTxt(g.f); });
+  return txt.join(' · ') + ' · finale et bronze ' + tournFmtTxt(R.final);
 }
 // ---- Matchs garantis : l'app choisit la structure (poules, qualifiés, classement, rondes) selon le nombre d'équipes ----
 var TOURN_MIN_FMTS = ['pools_ko', 'pools_de', 'pools_only', 'rotation'];
@@ -12150,6 +12165,8 @@ function tournSimEnds(t, rows){
     for(let i = 0; i < x.plan.pool; i++) jobs.push(tournLiveMinutes(t, r.pool_points) * 1.15);
     const sp = tournBracketSplit(x.plan.bracket);
     for(let i = 0; i < sp.early; i++) jobs.push(tournFmtMinutes(t, r.rounds.early) * 1.15);
+    for(let i = 0; i < sp.r16; i++) jobs.push(tournFmtMinutes(t, r.rounds.r16) * 1.15);
+    for(let i = 0; i < sp.qf; i++) jobs.push(tournFmtMinutes(t, r.rounds.qf) * 1.15);
     for(let i = 0; i < sp.semi; i++) jobs.push(tournFmtMinutes(t, r.rounds.semi) * 1.15);
     if(sp.final) jobs.push(tournFmtMinutes(t, r.rounds.final) * 1.15);
     const list = Array.isArray(x.d.courts) ? x.d.courts.filter(function(c){ return courts.indexOf(c) !== -1; }) : [];
@@ -13102,7 +13119,7 @@ function tournBracketPageHTML(t){
   const cols = [];
   for(let rd = 1; rd <= rounds; rd++){
     const ms = ko.filter(function(m){ return m.round === rd; }).sort(function(a, b){ return a.seq - b.seq; });
-    cols.push(`<div class="tn-br-col"><div class="tn-k">${tournRoundName(rd, rounds)}${(function(){ const f = r.rounds[rd === rounds ? 'final' : rd === rounds - 1 ? 'semi' : 'early']; return f.bo > 1 ? ' · ' + tournBoTxt(f.bo) : ''; })()}</div><div class="tn-br-body">${ms.map(function(m){ return tournBracketCardHTML(m); }).join('')}</div></div>`);
+    cols.push(`<div class="tn-br-col"><div class="tn-k">${tournRoundName(rd, rounds)}${(function(){ const f = r.rounds[tournStageOfLeft(rounds - rd)]; return f.bo > 1 ? ' · ' + tournBoTxt(f.bo) : ''; })()}</div><div class="tn-br-body">${ms.map(function(m){ return tournBracketCardHTML(m); }).join('')}</div></div>`);
   }
   return chips + head + `<div class="tn-sec-h tn-prep-bar"><span>${tournIsRot(r) && r.rr_final === 99 ? 'Tableau · ' + Math.floor(tournQualifiers(t, d).length / 2) + ' paires' : tournIsRot(r) ? (tournMatches(d.id, 'bronze').length ? 'Finale et bronze' : 'Finale') + ' · ' + tournQualifiers(t, d).length + ' joueurs' : 'Tableau · ' + tournQualifiers(t, d).length + ' équipes'}</span><span class="tn-head-r">${anyScore && !tournTestOn(t) ? '' : `<button type="button" class="btn btn-secondary tn-org-only" onclick="tournCancelBracket('${d.id}')">Annuler le tableau</button>`}</span></div>
     ${podium ? `<div class="tn-pod-top">${podium}</div>` : ''}
@@ -13989,11 +14006,15 @@ function tournPlanFor(t, d, n){
   return out;
 }
 // Matchs du tableau répartis par tour (approximation) : 1 finale, 2 demi-finales, le reste aux premiers tours.
-function tournBracketSplit(n){ n = n || 0; if(n <= 0) return { early: 0, semi: 0, final: 0 }; const semi = Math.min(2, n - 1); return { early: n - 1 - semi, semi: semi, final: 1 }; }
+function tournBracketSplit(n){
+  n = n || 0; if(n <= 0) return { early: 0, r16: 0, qf: 0, semi: 0, final: 0 };
+  let left = n - 1; const semi = Math.min(2, left); left -= semi; const qf = Math.min(4, left); left -= qf; const r16 = Math.min(8, left); left -= r16;
+  return { early: left, r16: r16, qf: qf, semi: semi, final: 1 };
+}
 function tournMinutesFor(t, d, plan){
   const r = tournDivRules(t, d), mn = function(p){ return tournLiveMinutes(t, p); };
   const sp = tournBracketSplit(plan.bracket);
-  return plan.pool * mn(r.pool_points) + sp.early * tournFmtMinutes(t, r.rounds.early) + sp.semi * tournFmtMinutes(t, r.rounds.semi) + sp.final * tournFmtMinutes(t, r.rounds.final);
+  return plan.pool * mn(r.pool_points) + sp.early * tournFmtMinutes(t, r.rounds.early) + sp.r16 * tournFmtMinutes(t, r.rounds.r16) + sp.qf * tournFmtMinutes(t, r.rounds.qf) + sp.semi * tournFmtMinutes(t, r.rounds.semi) + sp.final * tournFmtMinutes(t, r.rounds.final);
 }
 function tournFmtMin(m){ const h = Math.floor(m / 60), x = Math.round(m % 60); return (h ? h + ' h ' : '') + (h ? String(x).padStart(2, '0') : x + ' min'); }
 function tournParseTime(v){ const m = /^(\d{1,2}):(\d{2})/.exec(v || ''); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null; }
@@ -14365,7 +14386,7 @@ function openTournDivForm(tid, divId){
         <div data-man="1" data-f="pools_ko pools_de pools_only"${show(['pools_ko','pools_de','pools_only'])}>${tournField('Équipes par poule', tournSeg('tdPool', [[3,'3'],[4,'4'],[5,'5'],[6,'6'],[7,'7'],[8,'8']], r.pool_size, 'tournDivSum'), 'Chaque équipe joue toutes les autres de sa poule (round robin). Exemple : 16 équipes en poules de 8 = 2 poules, 7 matchs de poule par équipe.')}</div>
         <div data-man="1" data-f="pools_ko pools_de"${show(['pools_ko','pools_de'])}>${tournField('Qualifiés par poule', tournSeg('tdQual', [[1,'1'],[2,'2'],[3,'3'],[4,'4'],[99,'Toutes']], r.qualifiers, 'tournDivSum'), 'Nombre de premiers de chaque poule qui passent au tableau. Avec « Toutes », chaque équipe joue le tableau, placée selon son classement de poule.')}</div>
         <div data-f="pools_ko pools_de round_robin pools_only rotation"${show(['pools_ko','pools_de','round_robin','pools_only','rotation'])}>${tournField(`<span id="tdPoolLbl">${r.format === 'round_robin' || r.format === 'rotation' ? 'Points des matchs' : 'Points des poules'}</span>`, tournSeg('tdPoolPts', [[11,'11'],[15,'15'],[21,'21']], r.pool_points, 'tournDivSum'))}</div>
-        <div class="tn-span" data-f="pools_ko pools_de double_elim round_robin rotation"${show(['pools_ko','pools_de','double_elim','round_robin','rotation'])}>${tournField('Matchs du tableau', `<div class="tn-rf">${[['E', 'early', 'Premiers tours'], ['S', 'semi', 'Demi-finales et bronze'], ['F', 'final', 'Finale']].map(function(x){ const f = r.rounds[x[1]]; return `<div class="tn-rf-row"><b>${x[2]}</b>${tournSeg('tdBo' + x[0], [[1,'1 match'],[3,'2 de 3'],[5,'3 de 5']], f.bo, 'tournDivSum')}${tournSeg('tdPt' + x[0], [[9,'9'],[11,'11'],[15,'15'],[21,'21']], f.pts, 'tournDivSum')}</div>`; }).join('')}</div>`, 'Format et points de chaque tour : par exemple quarts à 11, demi-finales à 15, finale en 2 de 3 à 11. Les matchs de classement suivent le tour d\'où viennent les équipes.')}</div>
+        <div class="tn-span" data-f="pools_ko pools_de double_elim round_robin rotation"${show(['pools_ko','pools_de','double_elim','round_robin','rotation'])}>${tournField('Matchs du tableau', `<div class="tn-rf">${[['E', 'early', 'Premiers tours', 'Avant les huitièmes, et tableau à double élimination'], ['H', 'r16', 'Huitièmes de finale', ''], ['Q', 'qf', 'Quarts de finale', ''], ['S', 'semi', 'Demi-finales', ''], ['F', 'final', 'Finale or et bronze', 'Les deux matchs pour une médaille']].map(function(x){ const f = r.rounds[x[1]]; return `<div class="tn-rf-row${x[0] === 'F' ? ' tn-rf-medal' : ''}" data-rf="${x[0]}"><b><span class="tn-rf-n">${x[2]}</span>${x[3] ? `<small>${x[3]}</small>` : ''}</b>${tournSeg('tdBo' + x[0], [[1,'1 match'],[3,'2 de 3'],[5,'3 de 5']], f.bo, 'tournDivSum')}${tournSeg('tdPt' + x[0], [[9,'9'],[11,'11'],[15,'15'],[21,'21']], f.pts, 'tournDivSum')}</div>`; }).join('')}</div>`, 'Format et points de chaque tour : par exemple huitièmes et quarts à 11, demi-finales à 15, finale or et bronze en 2 de 3 à 11. Les matchs de classement suivent la ronde jouée en même temps.')}</div>
         <div class="tn-span">${tournField('Fin des matchs', tournSeg('tdBy2', [['1','<b>2 points d\'écart</b><small>Plafond : 11 à 9, 15 à 11, 18 à 15, 25 à 21</small>'],['0','<b>Score libre</b><small>Le premier au total gagne</small>']], r.win_by2 ? '1' : '0', 'tournDivSum', 'tn-seg-st tn-seg-2'))}</div>
       </div>
       </details>
@@ -14414,6 +14435,7 @@ function tournDivMinVis(){
     }
   }
   tournBronzeVis();
+  tournRfVis();
   tournDivSum();
 }
 function tournFmtHelp(f){
@@ -14453,12 +14475,26 @@ function tournDivOptVis(){
   const pw = document.getElementById('tdPlaceWrap'); if(pw) pw.style.display = ok ? '' : 'none';
   if(w) w.style.display = ok ? '' : 'none';
   tournBronzeVis();
+  tournRfVis();
   tournDivSum();
+}
+// Lignes du format des tours selon la formule : tous les tours (poules + élimination), finales seulement
+// (tous contre tous, partenaires qui changent) ou tableau + grande finale (double élimination complète).
+function tournRfVis(){
+  const f = tfVal('tdFormat') || 'pools_ko', de = (f === 'double_elim' || f === 'pools_de') && (tfVal('tdDeMode') || 'full') !== 'consolation';
+  const keep = de ? ['E', 'F'] : (f === 'round_robin' || f === 'rotation') ? ['S', 'F'] : ['E', 'H', 'Q', 'S', 'F'];
+  document.querySelectorAll('.tn-rf-row[data-rf]').forEach(function(row){
+    const k = row.getAttribute('data-rf'); row.style.display = keep.indexOf(k) !== -1 ? '' : 'none';
+    const n = row.querySelector('.tn-rf-n'), sm = row.querySelector('small');
+    if(k === 'E' && n){ n.textContent = de ? 'Tableau' : 'Premiers tours'; if(sm) sm.textContent = de ? 'Gagnants et perdants' : 'Avant les huitièmes de finale'; }
+    if(k === 'F' && n){ n.textContent = de ? 'Grande finale' : 'Finale or et bronze'; if(sm) sm.textContent = de ? 'Le match pour le titre' : 'Les deux matchs pour une médaille'; }
+  });
 }
 // Format des tours lu dans le formulaire de la catégorie.
 function tournFormRoundFmt(){
   const g = function(k, def){ const bo = parseInt(tfVal('tdBo' + k), 10), pts = parseInt(tfVal('tdPt' + k), 10); return { bo: TOURN_BO.indexOf(bo) !== -1 ? bo : def.bo, pts: TOURN_RPTS.indexOf(pts) !== -1 ? pts : def.pts }; };
-  return { early: g('E', { bo: 1, pts: 15 }), semi: g('S', { bo: 1, pts: 15 }), final: g('F', { bo: 3, pts: 11 }) };
+  const early = g('E', { bo: 1, pts: 15 });
+  return { early: early, r16: g('H', early), qf: g('Q', early), semi: g('S', { bo: 1, pts: 15 }), final: g('F', { bo: 3, pts: 11 }) };
 }
 function tournFinalVis(){
   const w = document.getElementById('tdFinalPtsWrap'), f = tfVal('tdFormat') || 'pools_ko';
