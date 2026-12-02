@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 629">
+<meta name="app-build" content="Version 630">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2640,6 +2640,18 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-when{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;background:rgba(207,234,92,.12);color:var(--ball);vertical-align:2px;}
 .tr-day{margin:14px 2px 2px;font-family:var(--font-display);font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--ball);}
 .tr-day:first-child{margin-top:0;}
+.rd-sum{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;margin:0 0 6px;border-radius:14px;background:rgba(207,234,92,.07);border:1px solid rgba(207,234,92,.28);}
+.rd-sum small{display:block;font-size:12px;color:var(--muted);}
+.rd-sum b{font-family:var(--font-display);font-size:22px;letter-spacing:.02em;}
+.rd-help{font-size:12.5px;color:var(--muted);line-height:1.45;margin:0 2px 10px;}
+.rd-chip{flex:none;font:700 13px var(--font-body);padding:4px 10px;border-radius:999px;font-variant-numeric:tabular-nums;}
+.rd-chip.p{background:rgba(207,234,92,.16);color:var(--ball);}
+.rd-chip.n{background:rgba(233,85,107,.16);color:#ffb3bf;}
+.rd-mini{font:600 11.5px var(--font-body);font-variant-numeric:tabular-nums;}
+.rd-mini.p{color:var(--ball);} .rd-mini.n{color:#ffb3bf;}
+.rd-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line-soft);font-size:12.5px;color:var(--muted);}
+.rd-foot b{color:var(--text);font-weight:600;}
+.rd-foot.rest{font-style:italic;}
 .tn-cap{margin-top:10px;padding:12px;border:1px solid var(--line-soft);border-radius:14px;display:flex;flex-direction:column;gap:8px;}
 .tn-cap-h{display:flex;flex-direction:column;gap:2px;}
 .tn-cap-h b{font-size:13px;}
@@ -8341,6 +8353,7 @@ function kFactorFor(matchesPlayed){
 // de cote persistante : ils ne gagnent/perdent rien, mais comptent quand
 // même comme adversaires réels pour leurs adversaires réguliers.
 function applyRatingUpdates(session){
+  clearMatchRatingDetail(session);
   const snapshot = {}; // cote au début de la session, pour ne pas biaiser selon l'ordre des matchs
   const deltas = {};   // cumul des ajustements par joueur
   const gamesSnapshot = {};
@@ -8371,16 +8384,18 @@ function applyRatingUpdates(session){
       // Part des points réellement gagnée : une victoire écrasante pèse plus
       // qu'une victoire serrée, et une défaite serrée coûte moins qu'une raclée.
       const actualA = sa / (sa + sb);
+      // Détail par match (historique « Voir les matchs ») : effet sur la cote de chacun et part des points attendue pour A.
+      m.rd = {}; m.re = Math.round(expectedA * 1000) / 1000;
       m.teamA.forEach(pid=>{
         if(isGuestId(pid)) return;
-        const k = kFactorFor(getSnapshotGames(pid));
-        deltas[pid] = (deltas[pid] || 0) + k * (actualA - expectedA);
+        const k = kFactorFor(getSnapshotGames(pid)), d = k * (actualA - expectedA);
+        deltas[pid] = (deltas[pid] || 0) + d; m.rd[pid] = Math.round(d * 10000) / 10000;
         gamesSnapshot[pid] = getSnapshotGames(pid) + 1;
       });
       m.teamB.forEach(pid=>{
         if(isGuestId(pid)) return;
-        const k = kFactorFor(getSnapshotGames(pid));
-        deltas[pid] = (deltas[pid] || 0) + k * ((1-actualA) - (1-expectedA));
+        const k = kFactorFor(getSnapshotGames(pid)), d = k * ((1-actualA) - (1-expectedA));
+        deltas[pid] = (deltas[pid] || 0) + d; m.rd[pid] = Math.round(d * 10000) / 10000;
         gamesSnapshot[pid] = getSnapshotGames(pid) + 1;
       });
     });
@@ -8399,6 +8414,58 @@ function applyRatingUpdates(session){
     session.ratingGamesDeltas[pid] = played;
   });
 }
+
+// Effet de chaque match sur la cote (historique). Enregistré à la clôture depuis la version 630 (m.rd, m.re) ;
+// pour une session plus ancienne, recalculé avec la même formule à partir des cotes au début de la session.
+function clearMatchRatingDetail(session){ (session.groupsData || []).forEach(function(gd){ (gd.matches || []).forEach(function(m){ delete m.rd; delete m.re; }); }); }
+function ratingGamesBeforeSession(pid, session){
+  let g = ratingGamesOf(pid), after = false;
+  (DATA.sessions || []).forEach(function(x){ if(x === session) after = true; if(after && x.status === 'closed' && x.ratingGamesDeltas && typeof x.ratingGamesDeltas[pid] === 'number') g -= x.ratingGamesDeltas[pid]; });
+  return Math.max(0, g);
+}
+function scoredForRating(m){
+  if(m.scoreA === null || m.scoreB === null || m.scoreA === '' || m.scoreB === '' || m.scoreA === undefined || m.scoreB === undefined) return false;
+  const sa = Number(m.scoreA), sb = Number(m.scoreB);
+  return sa !== sb && sa + sb > 0;
+}
+// { [index du match dans le groupe] : { d: { pid: effet }, eA: part attendue pour A, aA: part obtenue par A } } pour un groupe, ou null.
+function sessionMatchRatingDetail(s, groupId){
+  if(!s || s.status !== 'closed' || !s.ratingDeltas) return null;
+  const gd = (s.groupsData || []).find(function(x){ return x.groupId === groupId; }); if(!gd || !gd.matches) return null;
+  const out = {};
+  const scored = gd.matches.map(function(m, i){ return { m: m, i: i }; }).filter(function(x){ return scoredForRating(x.m); });
+  if(scored.length && scored.every(function(x){ return x.m.rd && typeof x.m.re === 'number'; })){
+    scored.forEach(function(x){ const sa = Number(x.m.scoreA), sb = Number(x.m.scoreB); out[x.i] = { d: x.m.rd, eA: x.m.re, aA: sa / (sa + sb) }; });
+    return out;
+  }
+  // Recalcul : cote et matchs comptés de chacun au début de la session, puis les matchs dans l'ordre.
+  const start = {}, games = {};
+  const rt = function(pid){
+    if(isGuestId(pid)) return null;
+    if(!(pid in start)){ const after = ratingAfterSession(pid, s); start[pid] = after === null ? null : after - (s.ratingDeltas[pid] || 0); }
+    return start[pid];
+  };
+  const gm = function(pid){ if(!(pid in games)) games[pid] = ratingGamesBeforeSession(pid, s); return games[pid]; };
+  const sums = {};
+  scored.forEach(function(x){
+    const m = x.m, ra = m.teamA.map(rt).filter(function(v){ return v !== null; }), rb = m.teamB.map(rt).filter(function(v){ return v !== null; });
+    if(!ra.length || !rb.length) return;
+    const A = ra.reduce(function(a, b){ return a + b; }, 0) / ra.length, B = rb.reduce(function(a, b){ return a + b; }, 0) / rb.length;
+    const eA = 1 / (1 + Math.pow(10, (B - A) / RATING_SCALE)), sa = Number(m.scoreA), sb = Number(m.scoreB), aA = sa / (sa + sb);
+    const d = {};
+    m.teamA.forEach(function(pid){ if(isGuestId(pid) || rt(pid) === null) return; d[pid] = kFactorFor(gm(pid)) * (aA - eA); games[pid]++; sums[pid] = (sums[pid] || 0) + d[pid]; });
+    m.teamB.forEach(function(pid){ if(isGuestId(pid) || rt(pid) === null) return; d[pid] = kFactorFor(gm(pid)) * (eA - aA); games[pid]++; sums[pid] = (sums[pid] || 0) + d[pid]; });
+    out[x.i] = { d: d, eA: eA, aA: aA };
+  });
+  // Contrôle : le total recalculé doit redonner la variation enregistrée de la session (sinon une cote a été modifiée
+  // à la main depuis) ; dans ce cas, pas de détail pour cette personne plutôt qu'un chiffre faux.
+  Object.keys(sums).forEach(function(pid){
+    const want = s.ratingDeltas[pid];
+    if(typeof want !== 'number' || Math.abs(sums[pid] - want) > 0.0015) Object.keys(out).forEach(function(i){ delete out[i].d[pid]; });
+  });
+  return out;
+}
+function fmtRatingDelta(v){ const r = Math.round(v * 1000) / 1000; return (r > 0 ? '+' : r < 0 ? '−' : '±') + Math.abs(r).toFixed(3).replace('.', ','); }
 
 // ---------- render ----------
 const app = document.getElementById('app');
@@ -21594,9 +21661,11 @@ function playerSessionGroupId(s, playerId){
   return null;
 }
 // Contenu détaillé des matchs d'une session. Si onlyGroupId est fourni, seul ce groupe est affiché.
-function matchListInnerHTML(s, onlyGroupId){
+function matchListInnerHTML(s, onlyGroupId, viewerId){
   let html = '';
   let any = false;
+  // Effet sur la cote : jamais en récréatif ; pour un joueur, seulement si la cote est visible aux joueurs.
+  const showR = s.status === 'closed' && !isRecLeague() && (viewerId ? (isSubPoolId(viewerId) ? !!DATA.showRatingToSubs : !!DATA.showRatingToPlayers) : true);
   groupsSorted().forEach(g=>{
     if(onlyGroupId && g.id !== onlyGroupId) return;
     const gd = s.groupsData ? s.groupsData.find(x=>x.groupId===g.id) : null;
@@ -21604,31 +21673,52 @@ function matchListInnerHTML(s, onlyGroupId){
     any = true;
     const subValues = new Set((gd.substitutes ? Object.values(gd.substitutes) : []).concat((gd && gd.extras) || []));
     if(!onlyGroupId) html += `<div class="hs-g">${escapeHTML(g.name)}</div>`;
+    const det = showR ? sessionMatchRatingDetail(s, g.id) : null;
+    const meIn = !!(viewerId && gd.matches.some(function(m){ return m.teamA.indexOf(viewerId) !== -1 || m.teamB.indexOf(viewerId) !== -1; }));
+    // Résumé pour le joueur : sa cote avant et après la session, et comment lire le détail.
+    if(det && meIn && typeof (s.ratingDeltas || {})[viewerId] === 'number'){
+      const tot = s.ratingDeltas[viewerId], after = ratingAfterSession(viewerId, s);
+      html += `<div class="rd-sum"><div><small>Ta cote pendant cette session</small><b>${after !== null ? (after - tot).toFixed(2).replace('.', ',') + ' → ' + after.toFixed(2).replace('.', ',') : ''}</b></div><span class="rd-chip ${tot >= 0 ? 'p' : 'n'}">${fmtRatingDelta(tot)}</span></div>
+        <p class="rd-help">Pour chaque match : la part des points que ton équipe devait gagner selon les cotes, la part réellement gagnée, et l'effet sur ta cote. Une défaite serrée coûte peu ; une victoire nette contre plus fort rapporte plus.</p>`;
+    }
     html += `<div class="rs-card">`;
     gd.matches.forEach((m, mi)=>{
+      const x = det ? det[mi] : null;
       const nameTag = (id)=>{
-        if(isGuestId(id)) return escapeHTML(playerName(id)) + ' <span class="rs-tag">invité</span>';
-        return escapeHTML(playerName(id)) + (subValues.has(id) ? ' <span class="rs-tag">rempl.</span>' : '');
+        let t = isGuestId(id) ? escapeHTML(playerName(id)) + ' <span class="rs-tag">invité</span>' : escapeHTML(playerName(id)) + (subValues.has(id) ? ' <span class="rs-tag">rempl.</span>' : '');
+        // Organisateur : l'effet pour chacun des quatre joueurs.
+        if(x && !viewerId && typeof x.d[id] === 'number') t += ` <span class="rd-mini ${x.d[id] >= 0 ? 'p' : 'n'}">${fmtRatingDelta(x.d[id])}</span>`;
+        return t;
       };
       const sc = v => (v===null || v==='' || v===undefined) ? '—' : v;
+      let foot = '';
+      if(x && viewerId){
+        const inA = m.teamA.indexOf(viewerId) !== -1, inB = m.teamB.indexOf(viewerId) !== -1;
+        if((inA || inB) && typeof x.d[viewerId] === 'number'){
+          const e = inA ? x.eA : 1 - x.eA, a = inA ? x.aA : 1 - x.aA, d = x.d[viewerId];
+          foot = `<div class="rd-foot"><span>Attendu <b>${Math.round(e * 100)} %</b> des points · obtenu <b>${Math.round(a * 100)} %</b></span><span class="rd-chip ${d >= 0 ? 'p' : 'n'}">${fmtRatingDelta(d)}</span></div>`;
+        } else if(meIn && !inA && !inB) foot = `<div class="rd-foot rest"><span>Au repos</span></div>`;
+      }
       html += `<div class="rs-m ${rsDone(m) ? rsClass(m) : ''}">
         <div class="rs-mh"><b>Match ${mi+1}</b></div>
         <div class="rs-line a"><div class="rs-team">${m.teamA.map(nameTag).join('<br>')}</div><div class="rs-sc">${sc(m.scoreA)}</div></div>
         <div class="rs-line b"><div class="rs-team">${m.teamB.map(nameTag).join('<br>')}</div><div class="rs-sc">${sc(m.scoreB)}</div></div>
+        ${foot}
       </div>`;
     });
     html += `</div>`;
+    if(det && !viewerId) html += `<p class="rd-help" style="margin-top:8px;">À côté de chaque nom : l'effet du match sur sa cote.</p>`;
   });
   if(!any) html += `<p class="empty">Aucun match enregistré pour cette session.</p>`;
   return html;
 }
 // (l'affichage des matchs se fait maintenant via une fenêtre pop-up, voir showMatchHistoryModal)
-function showMatchHistoryModal(sessionId, onlyGroupId){
+function showMatchHistoryModal(sessionId, onlyGroupId, viewerId){
   const s = DATA.sessions.find(x=>x.id===sessionId);
   if(!s) return;
   const g = onlyGroupId ? groupById(onlyGroupId) : null;
   const title = 'Matchs — ' + fdl(s.date) + (g ? ' — ' + g.name : '');
-  showContentModal(title, matchListInnerHTML(s, onlyGroupId));
+  showContentModal(title, matchListInnerHTML(s, onlyGroupId, viewerId || null));
 }
 // ---- Rouvrir une session terminée (format Échelle) ----
 function isLatestClosedSession(s){
@@ -21693,6 +21783,7 @@ function reopenLadderSession(sessionId){
       pl.ratingGames = Math.max(0, (typeof pl.ratingGames==='number'?pl.ratingGames:0) - ((s.ratingGamesDeltas && typeof s.ratingGamesDeltas[pid]==='number') ? s.ratingGamesDeltas[pid] : 1));
     });
     delete s.standingsByGroup; delete s.movements; delete s.loanTransfers; delete s.ratingDeltas; delete s.ratingGamesDeltas; delete s.preSnapshot;
+    clearMatchRatingDetail(s);
     s.status = 'open';
     s.reopenedAt = new Date().toISOString();
     // Empreinte des scores au moment de rouvrir : à la nouvelle clôture, seuls les groupes
@@ -21765,7 +21856,7 @@ function sessionSummaryHTML(s, withDelete, viewerPlayerId, isOpen){
     const gd = s.groupsData ? s.groupsData.find(x=>x.groupId===g.id) : null;
     const subValues = new Set((gd && gd.substitutes ? Object.values(gd.substitutes) : []).concat((gd && gd.extras) || []));
     const hasM = gd && gd.matches && gd.matches.length;
-    body += `<div class="hs-g hs-gm"><span>${escapeHTML(g.name)}</span>${hasM ? `<button type="button" class="hs-mt" onclick="event.stopPropagation();showMatchHistoryModal('${s.id}','${g.id}')">Voir les matchs ›</button>` : ''}</div><div class="pf-list">`;
+    body += `<div class="hs-g hs-gm"><span>${escapeHTML(g.name)}</span>${hasM ? `<button type="button" class="hs-mt" onclick="event.stopPropagation();showMatchHistoryModal('${s.id}','${g.id}'${viewerPlayerId ? `,'${viewerPlayerId}'` : ''})">Voir les matchs ›</button>` : ''}</div><div class="pf-list">`;
     const ladder = DATA.leagueFormat !== 'pools' && DATA.leagueFormat !== 'single' && DATA.leagueFormat !== 'social' && DATA.leagueFormat !== 'mlp';
     const swapN = Math.max(0, DATA.swapCount || 0);
     rows.forEach((r,i)=>{
@@ -24503,7 +24594,7 @@ function lastSessionResultHTML(pid){
     ${wasAbsent ? `<p class="ah-meta" style="margin:6px 2px 8px;">Tu étais absent(e) à cette session.</p>` : ''}
     <div class="pf-list" style="margin-top:10px;">${list}</div>
     <div class="pf-sec" style="margin:16px 2px 8px;">Matchs</div>
-    ${matchListInnerHTML(s, gid)}
+    ${matchListInnerHTML(s, gid, pid)}
     <p class="ah-meta" style="margin:12px 2px 0;">Ton prochain ${grpWord()} sera visible dès la publication de la prochaine session.</p>
   </div>`;
 }
