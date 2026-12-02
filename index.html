@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 625">
+<meta name="app-build" content="Version 626">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -18716,7 +18716,10 @@ function organizationAccountsHTML(){
     return `<button class="btn-ghost" ${disable?'disabled title="Il doit rester au moins un administrateur"':''} onclick="setAccountRole('${pr.id}','${isAdmin?'player':'admin'}')">${isAdmin?'retirer admin':'rendre admin'}</button>`;
   };
   const initialsOf = (label)=> (label||'').split(/[ @]/).filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join('') || '?';
-  const reqs = (ALL_JOIN_REQUESTS||[]).filter(r=>r.status==='pending' && orgLeagueIds.has(r.league_id) && r.kind !== 'interest');
+  const reqsAll = (ALL_JOIN_REQUESTS||[]).filter(r=>r.status==='pending' && orgLeagueIds.has(r.league_id) && r.kind !== 'interest');
+  // Ligues qui ont leurs propres organisateurs : leurs demandes sont rangées à part (repliées, non comptées).
+  const reqs = reqsAll.filter(function(r){ return !leagueDelegated(r.league_id); });
+  const reqsDeleg = reqsAll.filter(function(r){ return leagueDelegated(r.league_id); });
   const interest = (ALL_JOIN_REQUESTS||[]).filter(r=>r.status==='pending' && orgLeagueIds.has(r.league_id) && r.kind === 'interest');
   // Demande par code de ligue : la ligue est connue, on choisit seulement le joueur (« j|s::id »).
   const reqOptions = (r, cur)=>{
@@ -18806,7 +18809,11 @@ function organizationAccountsHTML(){
       </div>`;
     }).join('')}
   </div>`;
-  let html = reqHTML + staffHTML + codeHTML;
+  const delegHTML = !reqsDeleg.length ? '' : `<div class="card"><details class="bh-more"><summary>${reqsDeleg.length} ${reqsDeleg.length > 1 ? 'demandes gérées' : 'demande gérée'} par leurs organisateurs</summary>
+    <p class="small" style="margin:8px 0 4px;">Ces ligues ont leurs propres organisateurs : ils s'occupent de ces demandes. Tu peux quand même agir si besoin.</p>
+    ${itemsHTML(reqsDeleg.map(function(r){ const it = reqItem(r); it.ck = ''; const who = leagueOrganizerNames(r.league_id); if(who) it.source += ' · ' + escapeHTML(who); return it; }), '')}
+  </details></div>`;
+  let html = reqHTML + staffHTML + delegHTML + codeHTML;
   if(orphaned.length){
     html += `<div class="card">
       <div class="section-heading"><span class="icon-badge" style="background:rgba(233,85,107,0.14);color:var(--danger);"></span><h3 style="margin:0;color:var(--danger);">Comptes orphelins <span class="small" style="color:var(--muted);">(${orphaned.length})</span></h3></div>
@@ -22020,8 +22027,21 @@ function approvalsCountForOrg(orgId){
   const ids = new Set(LEAGUES.filter(l=>l.organization_id===orgId && (!isOrganizerOnly() || ORGANIZER_LEAGUES.indexOf(l.id) !== -1)).map(l=>l.id));
   const linked = new Set(ALL_PROFILE_PLAYERS.filter(pp=>ids.has(pp.league_id)).map(pp=>pp.profile_id));
   const accts = ALL_PROFILES.filter(p=>p.organization_id===orgId && !linked.has(p.id) && !isStaffRole(p.role)).length;
-  const reqs = (ALL_JOIN_REQUESTS||[]).filter(r=>r.status==='pending' && ids.has(r.league_id) && r.kind !== 'interest').length;
+  const reqs = (ALL_JOIN_REQUESTS||[]).filter(r=>r.status==='pending' && ids.has(r.league_id) && r.kind !== 'interest' && !leagueDelegated(r.league_id)).length;
   return accts + reqs;
+}
+// Ligue gérée par ses propres organisateurs (dont je ne fais pas partie) : un admin n'a pas à traiter ses demandes.
+function leagueDelegated(leagueId){
+  if(isOrganizerOnly()) return false;
+  const me = CURRENT_PROFILE ? CURRENT_PROFILE.id : null;
+  const rows = (ORG_ORGZ || []).filter(function(r){ return r.league_id === leagueId; });
+  return rows.length > 0 && !rows.some(function(r){ return r.profile_id === me; });
+}
+function leagueOrganizerNames(leagueId){
+  return (ORG_ORGZ || []).filter(function(r){ return r.league_id === leagueId; }).map(function(r){
+    const pr = (ALL_PROFILES || []).find(function(x){ return x.id === r.profile_id; });
+    const f = pr ? String(pr.display_name || '').trim().split(/\s+/)[0] : ''; return f ? f.charAt(0).toUpperCase() + f.slice(1) : '';
+  }).filter(Boolean).join(' et ');
 }
 // Demandes d'intérêt (ligue complète) en attente dans une organisation.
 function interestCountForOrg(orgId){
