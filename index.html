@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 626">
+<meta name="app-build" content="Version 627">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2788,6 +2788,14 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-next-big small{font-size:.55em;margin-left:1px;text-transform:none;}
 .tv-next li.prep{background:rgba(233,106,60,.16);border-radius:12px;box-shadow:inset 3px 0 0 #E96A3C;}
 .tv-next li.prep .tv-q-t{color:#ffb08f;font-weight:800;}
+.staff-only{display:flex;flex-direction:column;margin-top:8px;}
+.so-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line-soft);}
+.so-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.so-t b{font-size:15px;}
+.so-t small{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.so-link{flex-basis:100%;display:flex;gap:8px;flex-wrap:wrap;}
+.so-link select{flex:1 1 240px;}
+.so-link[hidden]{display:none;}
 .pf-chip.bad{background:rgba(233,85,107,.16) !important;color:#ffb3bf !important;border-color:rgba(233,85,107,.5) !important;}
 .pf-chip.bad::before{background:#E9556B !important;}
 .tn-bronze-incl{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;background:rgba(207,234,92,.08);border:1px solid rgba(207,234,92,.35);}
@@ -16181,7 +16189,7 @@ async function openAddToLeagueModal(tab, teamId){
   const orgLeagueIds = new Set(myOrgLeagues().map(l=>l.id));
   const linkedAnywhere = new Set(ALL_PROFILE_PLAYERS.filter(pp=>orgLeagueIds.has(pp.league_id)).map(pp=>pp.profile_id));
   ALL_PROFILES.filter(p=>p.organization_id===CURRENT_ORGANIZATION_ID && !linkedAnywhere.has(p.id) && !seenProfiles.has(p.id)).forEach(p=>{
-    cands.push({ name: p.display_name || p.email || 'Sans nom', orgMemberId:null, profileId:p.id, email:p.email||null, gender:null, rating:null, meta:'Compte en attente', leagues:'' });
+    cands.push({ name: p.display_name || p.email || 'Sans nom', orgMemberId:null, profileId:p.id, email:p.email||null, gender:null, rating:null, meta: isStaffRole(p.role) ? (p.role === 'admin' ? 'Administrateur' : 'Organisateur') : 'Compte en attente', leagues:'' });
   });
   cands.sort((a,b)=>a.name.localeCompare(b.name));
   ORG_PICK_CANDIDATES = cands;
@@ -18765,9 +18773,15 @@ function organizationAccountsHTML(){
     ${itemsHTML(items, 'Rien à approuver')}
   </div>`;
   // Gestion sans ligue : repliée, pas comptée ; on peut quand même relier la personne à un joueur si elle joue.
-  const staffHTML = !staffOnly.length ? '' : `<div class="card"><details class="bh-more"><summary>${staffOnly.length} ${staffOnly.length > 1 ? 'administrateurs ou organisateurs' : 'administrateur ou organisateur'} sans ligue de joueur</summary>
-    <p class="small" style="margin:8px 0 4px;">Ces comptes gèrent l'organisation sans jouer : rien à approuver. Si l'une de ces personnes joue, relie-la à son joueur ici.</p>
-    ${itemsHTML(staffOnly.map(function(pr){ const it = pendItem(pr); it.ck = ''; it.source = pr.role === 'admin' ? 'Administrateur' : 'Organisateur'; it.buttons = `<button class="btn btn-secondary" style="flex:1;" onclick="linkAccount('${pr.id}')">Relier à ce joueur</button>`; return it; }), '')}
+  // Gestion sans joueur : pas une demande. Simple liste repliée ; « Il joue aussi » ouvre le choix du joueur si besoin.
+  const staffHTML = !staffOnly.length ? '' : `<div class="card"><details class="bh-more"><summary>Gestion sans joueur (${staffOnly.length})</summary>
+    <p class="small" style="margin:8px 0 4px;">Ces comptes gèrent l'organisation sans jouer : rien à approuver.</p>
+    <div class="staff-only">${staffOnly.map(function(pr){ const it = pendItem(pr); return `<div class="so-row">
+      <div class="member-avatar">${escapeHTML(it.label)}</div>
+      <div class="so-t"><b>${escapeHTML(it.name)}</b><small>${pr.role === 'admin' ? 'Administrateur' : 'Organisateur'}${it.email ? ' · ' + escapeHTML(it.email) : ''}</small></div>
+      <button type="button" class="btn-ghost" onclick="var x=document.getElementById('soLink_${pr.id}'); x.hidden=!x.hidden;">Il joue aussi</button>
+      <div class="so-link" id="soLink_${pr.id}" hidden>${it.select.replace('<select ', '<select style="width:100%;" ')}<button class="btn btn-secondary" onclick="linkAccount('${pr.id}')">Relier à ce joueur</button></div>
+    </div>`; }).join('')}</div>
   </details></div>`;
   const interestHTML = !interest.length ? '' : `<div class="card">
     <div class="section-heading"><span class="icon-badge"></span><h3 style="margin:0;">Liste d'intérêt <span class="small">(${interest.length})</span></h3></div>
