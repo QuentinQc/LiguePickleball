@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 627">
+<meta name="app-build" content="Version 628">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2630,6 +2630,13 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-sc-h em{width:62px;text-align:center;font-style:normal;font-size:11px;color:var(--muted);}
 .tn-sc5 .tn-sc-h em{width:44px;}
 .tn-rf{display:flex;flex-direction:column;gap:10px;}
+.tn-cap{margin-top:10px;padding:12px;border:1px solid var(--line-soft);border-radius:14px;display:flex;flex-direction:column;gap:8px;}
+.tn-cap-h{display:flex;flex-direction:column;gap:2px;}
+.tn-cap-h b{font-size:13px;}
+.tn-cap-h small{font-size:11.5px;color:var(--muted);line-height:1.4;}
+.tn-cap-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:8px;border-top:1px solid var(--line-soft);}
+.tn-cap-row span{font-weight:600;font-size:14px;}
+.tn-cap-row select{width:auto;min-width:170px;}
 .tn-rf-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:10px 12px;border:1px solid var(--line-soft);border-radius:14px;}
 .tn-rf-row b{font-size:13px;display:flex;flex-direction:column;gap:1px;}
 .tn-rf-row b small{font-size:11.5px;font-weight:500;color:var(--muted);}
@@ -10595,7 +10602,7 @@ function tournDivRules(t, d){
     win_by2: d.win_by2 !== false, placement: !!d.placement,
     pool_points: d.pool_points || (t && t.pool_points) || 11, bracket_points: d.bracket_points || (t && t.bracket_points) || 15,
     final_best_of: d.final_best_of || (t && t.final_best_of) || 3, final_points: [9, 11, 15].indexOf(d.final_points) !== -1 ? d.final_points : 11,
-    rounds: tournRoundFmtFrom(t, d),
+    rounds: tournRoundFmtFrom(t, d), caps: tournCapsFrom(d),
     de_mode: d.de_mode === 'consolation' ? 'consolation' : 'full', bronze_match: !!d.bronze_match });
 }
 // ---- Format de chaque tour du tableau : premiers tours, huitièmes, quarts, demi-finales, finale et bronze ----
@@ -12461,16 +12468,23 @@ function tournScorePts(m){
   const t = tournById(m.tournament_id), r = tournDivRules(t, (TDIVS || []).find(function(x){ return x.id === m.division_id; }));
   return m.phase === 'pool' ? r.pool_points : tournRoundFmt(m).pts;
 }
-// Plafond de la règle des 2 points d'écart : à 9 on peut aller jusqu'à 11, à 11 jusqu'à 15, à 15 jusqu'à 18, à 21 jusqu'à 25.
-function tournCap(p){ return p >= 21 ? 25 : p >= 15 ? 18 : p >= 11 ? 15 : 11; }
-function tournScoreRuleTxt(r, p){ return r.win_by2 ? '2 points d\'écart (maximum ' + tournCap(p) + ')' : 'score libre'; }
+// Plafond de la règle des 2 points d'écart. Par défaut : à 9 jusqu'à 11, à 11 jusqu'à 15, à 15 jusqu'à 18, à 21 jusqu'à 25.
+// Réglable par catégorie (round_fmt.caps, ex. { "11": 15 }) ; 0 = aucun maximum. Au maximum, le point suivant gagne.
+function tournCapDef(p){ return p >= 21 ? 25 : p >= 15 ? 18 : p >= 11 ? 15 : 11; }
+function tournCapsFrom(d){
+  const c = (d && d.round_fmt && d.round_fmt.caps) || {}, out = {};
+  TOURN_RPTS.forEach(function(p){ const v = parseInt(c[p], 10); if(v === 0 || (v > p && v <= p + 10)) out[p] = v; });
+  return out;
+}
+function tournCap(p, r){ const c = r && r.caps ? r.caps[p] : undefined; return typeof c === 'number' ? c : tournCapDef(p); }
+function tournScoreRuleTxt(r, p){ const cap = tournCap(p, r); return r.win_by2 ? '2 points d\'écart (' + (cap ? 'maximum ' + cap : 'sans maximum') + ')' : 'score libre'; }
 // Score valide pour un match (ou une manche) à p points : '' si correct, sinon l'explication.
 function tournScoreCheck(r, x, y, p){
   if(x === y) return 'Il faut un gagnant : les scores ne peuvent pas être égaux';
   if(!r.win_by2) return '';
-  const w = Math.max(x, y), l = Math.min(x, y), cap = tournCap(p);
-  const ok = (w === p && l <= p - 2) || (l >= p - 1 && w === l + 2 && w <= cap) || (w === cap && l === cap - 1);
-  return ok ? '' : 'Score impossible avec 2 points d\'écart à ' + p + ' (maximum ' + cap + ') : par exemple ' + p + '-' + (p - 2) + ', ' + (p + 1) + '-' + (p - 1) + ' ou ' + cap + '-' + (cap - 1) + '. Change la règle dans la catégorie (Ajuster) si vous jouez autrement.';
+  const w = Math.max(x, y), l = Math.min(x, y), cap = tournCap(p, r);
+  const ok = (w === p && l <= p - 2) || (l >= p - 1 && w === l + 2 && (!cap || w <= cap)) || (cap > 0 && w === cap && l === cap - 1);
+  return ok ? '' : 'Score impossible avec 2 points d\'écart à ' + p + ' (' + (cap ? 'maximum ' + cap : 'sans maximum') + ') : par exemple ' + p + '-' + (p - 2) + ', ' + (p + 1) + '-' + (p - 1) + (cap ? ' ou ' + cap + '-' + (cap - 1) : '') + '. Change la règle dans la catégorie (Ajuster) si vous jouez autrement.';
 }
 function tournBestOf3(m){
   return tournBestOf(m) > 1;
@@ -14399,7 +14413,10 @@ function openTournDivForm(tid, divId){
         <div data-man="1" data-f="pools_ko pools_de"${show(['pools_ko','pools_de'])}>${tournField('Qualifiés par poule', tournSeg('tdQual', [[1,'1'],[2,'2'],[3,'3'],[4,'4'],[99,'Toutes']], r.qualifiers, 'tournDivSum'), 'Nombre de premiers de chaque poule qui passent au tableau. Avec « Toutes », chaque équipe joue le tableau, placée selon son classement de poule.')}</div>
         <div data-f="pools_ko pools_de round_robin pools_only rotation"${show(['pools_ko','pools_de','round_robin','pools_only','rotation'])}>${tournField(`<span id="tdPoolLbl">${r.format === 'round_robin' || r.format === 'rotation' ? 'Points des matchs' : 'Points des poules'}</span>`, tournSeg('tdPoolPts', [[11,'11'],[15,'15'],[21,'21']], r.pool_points, 'tournDivSum'))}</div>
         <div class="tn-span" data-f="pools_ko pools_de double_elim round_robin rotation"${show(['pools_ko','pools_de','double_elim','round_robin','rotation'])}>${tournField('Matchs du tableau', `<div class="tn-rf">${[['E', 'early', 'Premiers tours', 'Avant les huitièmes, et tableau à double élimination'], ['H', 'r16', 'Huitièmes de finale', ''], ['Q', 'qf', 'Quarts de finale', ''], ['S', 'semi', 'Demi-finales', ''], ['F', 'final', 'Finale or et bronze', 'Les deux matchs pour une médaille']].map(function(x){ const f = r.rounds[x[1]]; return `<div class="tn-rf-row${x[0] === 'F' ? ' tn-rf-medal' : ''}" data-rf="${x[0]}"><b><span class="tn-rf-n">${x[2]}</span>${x[3] ? `<small>${x[3]}</small>` : ''}</b>${tournSeg('tdBo' + x[0], [[1,'1 match'],[3,'2 de 3'],[5,'3 de 5']], f.bo, 'tournDivSum')}${tournSeg('tdPt' + x[0], [[9,'9'],[11,'11'],[15,'15'],[21,'21']], f.pts, 'tournDivSum')}</div>`; }).join('')}</div>`, 'Format et points de chaque tour : par exemple huitièmes et quarts à 11, demi-finales à 15, finale or et bronze en 2 de 3 à 11. Les matchs de classement suivent la ronde jouée en même temps.')}</div>
-        <div class="tn-span">${tournField('Fin des matchs', tournSeg('tdBy2', [['1','<b>2 points d\'écart</b><small>Plafond : 11 à 9, 15 à 11, 18 à 15, 25 à 21</small>'],['0','<b>Score libre</b><small>Le premier au total gagne</small>']], r.win_by2 ? '1' : '0', 'tournDivSum', 'tn-seg-st tn-seg-2'))}</div>
+        <div class="tn-span">${tournField('Fin des matchs', tournSeg('tdBy2', [['1','<b>2 points d\'écart</b><small>Avec un maximum de points</small>'],['0','<b>Score libre</b><small>Le premier au total gagne</small>']], r.win_by2 ? '1' : '0', 'tournDivSum', 'tn-seg-st tn-seg-2'))}
+          ${(function(){ const used = tournCapUsed(r.format, r.de_mode, r.pool_points, { E: r.rounds.early.pts, H: r.rounds.r16.pts, Q: r.rounds.qf.pts, S: r.rounds.semi.pts, F: r.rounds.final.pts });
+            return `<div id="tdCapWrap" class="tn-cap"${r.win_by2 ? '' : ' style="display:none"'}><div class="tn-cap-h"><b>Maximum de points</b><small>Rendu au maximum, le point suivant gagne. Exemple : à 11 maximum 15, le match finit à 15-14.</small></div>${TOURN_RPTS.map(function(p){ const cur = tournCap(p, r), opts = [0]; for(let v = p + 1; v <= p + 10; v++) opts.push(v);
+              return `<div class="tn-cap-row" data-cap="${p}"${used[p] ? '' : ' style="display:none"'}><span>Match à ${p}</span><select id="tdCap${p}" onchange="tournDivSum()">${opts.map(function(v){ return `<option value="${v}"${v === cur ? ' selected' : ''}>${v ? 'Maximum ' + v : 'Aucun maximum'}</option>`; }).join('')}</select></div>`; }).join('')}</div>`; })()}</div>
       </div>
       </details>
     </div>
@@ -14463,6 +14480,7 @@ function tournDivSum(){
   const el = document.getElementById('tdFmtSum'); if(!el) return;
   const n = function(id){ return parseInt(tfVal(id), 10) || null; };
   el.textContent = tournFmtDetail(null, { min_matches: parseInt(tfVal('tdMin'), 10) || 0, max_teams: TD_FORM_N || n('tdMax'), format: tfVal('tdFormat') || 'pools_ko', pool_size: n('tdPool'), qualifiers: n('tdQual'), rr_final: (tfVal('tdFormat') === 'rotation' ? n('tdRotFinal') : n('tdRrFinal')) || 0, rot_rounds: n('tdRounds') || 0, rot_group: n('tdRotGroup') || 0, win_by2: tfVal('tdBy2') !== '0', placement: tfVal('tdPlace') === '1', pool_points: n('tdPoolPts'), bracket_points: n('tdBrPts'), round_fmt: tournFormRoundFmt(), de_mode: tfVal('tdDeMode') || 'full', bronze_match: tfVal('tdBronze') === '1' });
+  tournCapVis();
 }
 // Médaille de bronze : choix Oui / Non, ou « Inclus » quand les matchs de classement sont joués (choisis à la main,
 // ou retenus par l'app avec des matchs garantis) : le match pour la 3e place en fait déjà partie.
@@ -14492,9 +14510,31 @@ function tournDivOptVis(){
 }
 // Lignes du format des tours selon la formule : tous les tours (poules + élimination), finales seulement
 // (tous contre tous, partenaires qui changent) ou tableau + grande finale (double élimination complète).
+function tournRfKeep(f, deMode){
+  const de = (f === 'double_elim' || f === 'pools_de') && (deMode || 'full') !== 'consolation';
+  return de ? ['E', 'F'] : (f === 'round_robin' || f === 'rotation') ? ['S', 'F'] : ['E', 'H', 'Q', 'S', 'F'];
+}
+// Nombres de points réellement joués dans la catégorie (poules + tours du tableau) : ce sont eux qui ont un maximum à régler.
+function tournCapUsed(f, deMode, poolPts, pts){
+  const used = {};
+  if(['pools_ko','pools_de','round_robin','pools_only','rotation'].indexOf(f) !== -1 && poolPts) used[poolPts] = 1;
+  if(['pools_ko','pools_de','double_elim','round_robin','rotation'].indexOf(f) !== -1) tournRfKeep(f, deMode).forEach(function(k){ if(pts[k]) used[pts[k]] = 1; });
+  return used;
+}
+function tournCapVis(){
+  const w = document.getElementById('tdCapWrap'); if(!w) return;
+  w.style.display = tfVal('tdBy2') !== '0' ? '' : 'none';
+  const pts = {}; ['E','H','Q','S','F'].forEach(function(k){ pts[k] = parseInt(tfVal('tdPt' + k), 10) || 0; });
+  const used = tournCapUsed(tfVal('tdFormat') || 'pools_ko', tfVal('tdDeMode') || 'full', parseInt(tfVal('tdPoolPts'), 10) || 0, pts);
+  w.querySelectorAll('.tn-cap-row').forEach(function(row){ row.style.display = used[row.getAttribute('data-cap')] ? '' : 'none'; });
+}
+function tournFormCaps(){
+  const out = {}; TOURN_RPTS.forEach(function(p){ const el = document.getElementById('tdCap' + p); if(el){ const v = parseInt(el.value, 10); if(v === 0 || (v > p && v <= p + 10)) out[p] = v; } });
+  return out;
+}
 function tournRfVis(){
   const f = tfVal('tdFormat') || 'pools_ko', de = (f === 'double_elim' || f === 'pools_de') && (tfVal('tdDeMode') || 'full') !== 'consolation';
-  const keep = de ? ['E', 'F'] : (f === 'round_robin' || f === 'rotation') ? ['S', 'F'] : ['E', 'H', 'Q', 'S', 'F'];
+  const keep = tournRfKeep(f, tfVal('tdDeMode'));
   document.querySelectorAll('.tn-rf-row[data-rf]').forEach(function(row){
     const k = row.getAttribute('data-rf'); row.style.display = keep.indexOf(k) !== -1 ? '' : 'none';
     const n = row.querySelector('.tn-rf-n'), sm = row.querySelector('small');
@@ -14534,7 +14574,7 @@ async function tournDivSave(tid, divId){
     rot_group: fmt === 'rotation' && [8, 12, 16, 20].indexOf(parseInt(tfVal('tdRotGroup'), 10)) !== -1 ? parseInt(tfVal('tdRotGroup'), 10) : 0,
     win_by2: tfVal('tdBy2') !== '0',
     placement: tfVal('tdPlace') === '1',
-    pool_points: parseInt(tfVal('tdPoolPts'), 10) || 11, round_fmt: tournFormRoundFmt(),
+    pool_points: parseInt(tfVal('tdPoolPts'), 10) || 11, round_fmt: Object.assign(tournFormRoundFmt(), { caps: tournFormCaps() }),
     bracket_points: tournFormRoundFmt().early.pts, final_best_of: tournFormRoundFmt().final.bo === 1 ? 1 : 3, final_points: [9, 11, 15].indexOf(tournFormRoundFmt().final.pts) !== -1 ? tournFormRoundFmt().final.pts : 11,
     de_mode: tfVal('tdDeMode') === 'consolation' ? 'consolation' : 'full' };
   { const M = parseInt(tfVal('tdMin'), 10) || 0; row.min_matches = M >= 2 && TOURN_MIN_FMTS.indexOf(fmt) !== -1 ? M : null; }
