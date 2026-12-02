@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 624">
+<meta name="app-build" content="Version 625">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2788,6 +2788,8 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-next-big small{font-size:.55em;margin-left:1px;text-transform:none;}
 .tv-next li.prep{background:rgba(233,106,60,.16);border-radius:12px;box-shadow:inset 3px 0 0 #E96A3C;}
 .tv-next li.prep .tv-q-t{color:#ffb08f;font-weight:800;}
+.pf-chip.bad{background:rgba(233,85,107,.16) !important;color:#ffb3bf !important;border-color:rgba(233,85,107,.5) !important;}
+.pf-chip.bad::before{background:#E9556B !important;}
 .tn-bronze-incl{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;background:rgba(207,234,92,.08);border:1px solid rgba(207,234,92,.35);}
 .tn-bronze-incl b{color:var(--ball);font-size:14px;}
 .tn-bronze-incl span{font-size:12.5px;color:var(--muted);line-height:1.4;}
@@ -7941,7 +7943,7 @@ function extraRowsHTML(open, g, startIdx, rec){
     return `<div class="pf-row"${openFn ? ` onclick="${openFn}"` : ' style="cursor:default;"'}>
       <span class="sd-handle" data-enc="${x}" data-fg="${g.id}" data-fx="1" onpointerdown="subDragStart(event)" onclick="event.stopPropagation()" aria-label="Déplacer ou retirer">⋮⋮</span>
       <span style="width:18px;color:var(--muted);font-family:var(--font-display);font-size:16px;text-align:center;">${startIdx + k + 1}</span>
-      <span class="t">${escapeHTML(playerName(x))}</span><span class="pf-chip on">Remplaçant</span>
+      <span class="t">${escapeHTML(playerName(x))}</span>${subCancelled(open, x) ? '<span class="pf-chip bad">Ne peut plus venir</span>' : '<span class="pf-chip on">Remplaçant</span>'}
     </div>`;
   }).join('');
 }
@@ -19184,7 +19186,7 @@ function adminGroupsHTML(){
             return `<div class="pf-row sub-slot" data-g="${g.id}" data-a="${p.id}"${openFn ? ` onclick="${openFn}"` : ' style="cursor:default;"'}>
               <span class="sd-handle" data-enc="${subId}" data-fg="${g.id}" data-fa="${p.id}" onpointerdown="subDragStart(event)" onclick="event.stopPropagation()" aria-label="Déplacer ou retirer">⋮⋮</span>
               ${rec ? '' : `<span style="width:18px;color:var(--muted);font-family:var(--font-display);font-size:16px;text-align:center;">${ps.length + ai + 1}</span>`}
-              <span class="t">${escapeHTML(playerName(subId))}</span><span class="pf-chip on">Remplaçant</span>
+              <span class="t">${escapeHTML(playerName(subId))}</span>${subCancelled(open, subId) ? '<span class="pf-chip bad">Ne peut plus venir</span>' : '<span class="pf-chip on">Remplaçant</span>'}
             </div>`;
           }
           // Absent sans remplaçant : sa place est libre, le joueur n'apparaît plus dans le groupe (il reste dans la bande des absents).
@@ -23163,15 +23165,24 @@ function subCantCome(subId){
     const subs = gd.substitutes || {};
     if(Object.keys(subs).some(k=>subs[k]==='sub::' + subId || subs[k]===subId) || (gd.extras||[]).indexOf('sub::' + subId) !== -1){ const g = groupById(gd.groupId); if(g) gName = g.name; }
   });
-  showConfirm("Avertir l'organisateur que tu ne peux plus venir le " + fdl(open.date) + ' ?', function(){
+  showConfirm("Tu ne peux plus venir le " + fdl(open.date) + " ? Tu seras retiré(e) des remplaçants disponibles et l'organisateur sera averti.", async function(){
+    // Retiré des disponibles et marqué « Ne peut plus venir » pour l'organisateur (sa place dans le groupe reste
+    // jusqu'à ce que l'organisateur le remplace, pour ne pas défaire les matchs déjà faits).
+    const ok = await selfAction('sub_available', { subId: subId, available: false, cancel: true });
+    if(ok){
+      open.availableSubs = (open.availableSubs || []).filter(function(x){ return x !== subId; });
+      open.subsCancelled = (open.subsCancelled || []).filter(function(x){ return x !== subId; }).concat([subId]);
+    }
     invokeSendNotification({ league_id: CURRENT_LEAGUE_ID, audience: 'admins', category: 'admin_alerts',
       title: 'Remplaçant indisponible',
-      body: ((sub && sub.name) || 'Un remplaçant') + ' ne peut plus venir le ' + fdl(open.date) + (gName ? ' (' + gName + ')' : '') + '. Il faut le retirer et trouver quelqu\'un d\'autre.',
+      body: ((sub && sub.name) || 'Un remplaçant') + ' ne peut plus venir le ' + fdl(open.date) + '. ' + (gName ? 'Marqué(e) « Ne peut plus venir » dans le ' + gName + ' : à remplacer.' : 'Retiré(e) des remplaçants disponibles.'),
       url: goUrl('league:' + CURRENT_LEAGUE_ID + ':session') });
     SUB_CANT_SENT[open.date + '|' + subId] = 1;
-    render(); showToast("L'organisateur est averti");
+    render(); showToast("C'est noté : l'organisateur est averti");
   });
 }
+// Remplaçant qui a indiqué « Je ne peux plus venir » pour la session (id brut ou « sub::id »).
+function subCancelled(open, enc){ const id = String(enc || '').replace(/^sub::/, ''); return !!(open && (open.subsCancelled || []).indexOf(id) !== -1); }
 function toggleSubAvailability(subId, onlyOn){
   const open = currentOpenSession();
   if(!open) return;
@@ -23200,6 +23211,7 @@ function toggleSubAvailability(subId, onlyOn){
   }
   if(idx===-1){
     open.availableSubs.push(subId);
+    if(open.subsCancelled) open.subsCancelled = open.subsCancelled.filter(function(x){ return x !== subId; });
     // Notifie les admins seulement quand c'est le remplaçant lui-même qui
     // s'indique disponible — soit via un vrai compte remplaçant, soit un
     // admin qui bascule sur sa propre vue « Remplaçant ».
