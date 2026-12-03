@@ -1,15 +1,19 @@
-// Edge Function Supabase : avis de paiement envoyés par le compte Stripe d'un centre.
-// Adresse : stripe-webhook?org=<organisation>. Le point de terminaison est créé dans le compte du centre
-// par stripe-key ; son secret de signature est gardé dans org_stripe_keys (sans accès public).
-// Vérifie la signature Stripe avec le secret de CE centre, puis :
+// Edge Function Supabase : avis de paiement de Stripe.
+// Deux adresses :
+//   stripe-webhook?connect=1 : point de terminaison « comptes connectés » de la plateforme Dinkeo (créé par stripe-connect),
+//     secret dans app_secrets ; l'avis porte le compte du centre (event.account), qui doit être celui du paiement ;
+//   stripe-webhook?org=<organisation> : ancien branchement par clé du centre (secret dans org_stripe_keys).
+// Vérifie la signature Stripe, puis :
 //   checkout.session.completed (payé) / async_payment_succeeded → l'inscription passe à « Payé » ;
-//   checkout.session.expired → paiement abandonné.
+//   checkout.session.expired → paiement abandonné ;
+//   account.application.deauthorized → le centre a retiré l'accès à Dinkeo dans Stripe : il n'est plus connecté.
 // Appelée par Stripe, sans compte Dinkeo : la signature remplace la connexion (verify_jwt désactivé).
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const LIVE = /^(sk|rk)_live_/.test(Deno.env.get('STRIPE_SECRET_KEY') || '');
 
 function hex(buf: ArrayBuffer) { return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join(''); }
 function same(a: string, b: string) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
@@ -27,24 +31,37 @@ export async function verify(payload: string, header: string, secret: string, no
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('ok');
-  const org = new URL(req.url).searchParams.get('org') || '';
-  if (!/^[0-9a-f-]{36}$/i.test(org)) return new Response('Centre inconnu', { status: 400 });
+  const q = new URL(req.url).searchParams;
+  const connect = q.get('connect') === '1', org = q.get('org') || '';
+  if (!connect && !/^[0-9a-f-]{36}$/i.test(org)) return new Response('Centre inconnu', { status: 400 });
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
-  const { data: k } = await admin.from('org_stripe_keys').select('webhook_secret').eq('organization_id', org).maybeSingle();
+  let secret = '';
+  if (connect) {
+    const { data: s } = await admin.from('app_secrets').select('value').eq('key', 'stripe_connect_webhook_' + (LIVE ? 'live' : 'test')).maybeSingle();
+    secret = (s && s.value) || '';
+  } else {
+    const { data: k } = await admin.from('org_stripe_keys').select('webhook_secret').eq('organization_id', org).maybeSingle();
+    secret = (k && k.webhook_secret) || '';
+  }
   const payload = await req.text();
-  if (!k || !(await verify(payload, req.headers.get('Stripe-Signature') || '', k.webhook_secret || ''))) return new Response('Signature invalide', { status: 400 });
+  if (!(await verify(payload, req.headers.get('Stripe-Signature') || '', secret))) return new Response('Signature invalide', { status: 400 });
   const ev = JSON.parse(payload);
   const obj = ev.data && ev.data.object;
+  // deno-lint-ignore no-explicit-any
+  const mine = (p: any) => connect ? !!ev.account && p.stripe_account_id === ev.account : p.organization_id === org;
   try {
     if ((ev.type === 'checkout.session.completed' && obj.payment_status === 'paid') || ev.type === 'checkout.session.async_payment_succeeded') {
       // Le paiement doit appartenir à ce centre.
-      const { data: p } = await admin.from('tournament_payments').select('team_id, organization_id, status').eq('checkout_session_id', obj.id).maybeSingle();
-      if (p && p.organization_id === org && p.status !== 'paid') {
+      const { data: p } = await admin.from('tournament_payments').select('team_id, organization_id, stripe_account_id, status').eq('checkout_session_id', obj.id).maybeSingle();
+      if (p && mine(p) && p.status !== 'paid') {
         await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', obj.id);
         if (p.team_id) await admin.from('tournament_teams').update({ paid: true, paid_at: new Date().toISOString(), paid_by: 'Carte (Stripe)' }).eq('id', p.team_id).eq('paid', false);
       }
     } else if (ev.type === 'checkout.session.expired') {
-      await admin.from('tournament_payments').update({ status: 'expired' }).eq('checkout_session_id', obj.id).eq('organization_id', org).eq('status', 'pending');
+      const { data: p } = await admin.from('tournament_payments').select('organization_id, stripe_account_id').eq('checkout_session_id', obj.id).maybeSingle();
+      if (p && mine(p)) await admin.from('tournament_payments').update({ status: 'expired' }).eq('checkout_session_id', obj.id).eq('status', 'pending');
+    } else if (connect && ev.type === 'account.application.deauthorized' && ev.account) {
+      await admin.from('org_stripe_accounts').delete().eq('stripe_account_id', ev.account);
     }
   } catch (e) {
     console.error('stripe-webhook', e);

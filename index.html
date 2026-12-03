@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 639">
+<meta name="app-build" content="Version 640">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2677,10 +2677,6 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tp-stripe .tp-st.ok b{color:var(--ball);}
 .tp-stripe .tp-st.warn{border-color:rgba(255,255,255,.18);}
 .tp-stripe .tp-st .btn{align-self:flex-start;margin-top:4px;}
-.tp-stripe .tp-steps{margin:4px 0 2px;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;line-height:1.45;color:var(--text);}
-.tp-stripe .tp-steps b{font-size:inherit;}
-.tp-stripe #tpKey{width:100%;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;}
-.tp-stripe .tp-err{color:var(--paddle);font-size:13px;font-weight:600;line-height:1.4;}
 .tp-stripe .tp-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;}
 .tp-stripe .tp-acts .btn{margin-top:0;}
 .tn-wp-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
@@ -11834,7 +11830,7 @@ function openTournPaySheet(tid){
       </div>
       <div class="tcfg-q"><span class="tcfg-qn">3</span><b>Où payer ?</b></div>
       ${tournSeg('tpWhere', [['card','<b>Par carte, dans Dinkeo</b><small>Versé directement au centre</small>'],['link','<b>Lien externe</b><small>Site ou boutique du centre</small>']], x.stripe || !x.url ? 'card' : 'link', 'tpsSync', 'tn-seg-st tn-seg-2')}
-      <div id="tpCard" style="margin:12px 0 14px;${x.stripe || !x.url ? '' : 'display:none;'}"><div id="tpStripe" class="tp-stripe" data-org="${escapeHTML(t.organization_id || '')}"><p class="small">Vérification du compte Stripe du centre…</p></div></div>
+      <div id="tpCard" style="margin:12px 0 14px;${x.stripe || !x.url ? '' : 'display:none;'}"><div id="tpStripe" class="tp-stripe" data-org="${escapeHTML(t.organization_id || '')}" data-tid="${escapeHTML(t.id)}"><p class="small">Vérification du compte Stripe du centre…</p></div></div>
       <div id="tpLink" style="margin:12px 0 0;${x.stripe || !x.url ? 'display:none;' : ''}">
       ${tournField('<span id="tpUrlLbl">' + (dual ? 'Lien de paiement (membres)' : 'Lien de paiement') + '</span>', `<input id="tfPayUrl" type="url" maxlength="400" value="${escapeHTML(x.url || '')}" placeholder="https://…" oninput="tpsSync()">`, 'La page où on paie, sur le site du Centre par exemple.')}
       <div id="tpUrlNmWrap" style="${dual ? '' : 'display:none;'}">${tournField('Lien pour les non-membres', `<input id="tfPayUrlNm" type="url" maxlength="400" value="${escapeHTML(x.url_nm || '')}" placeholder="Facultatif : si la boutique a un produit distinct" oninput="tpsSync()">`)}</div>
@@ -11888,9 +11884,9 @@ function saveTournPay(tid){
   const pay = { amount: amt, amount_nm: nm, unit: tfVal('tfPayUnit') === 'team' ? 'team' : 'player', url: url || null, url_nm: urlNm && urlNm !== url ? urlNm : null, note: tfVal('tfPayNote') || null, stripe: card };
   tcfgSave(tid, { settings: tcfgSettings(t, { pay: pay, pay_free: false }) }, 'Paiement enregistré');
 }
-// ---- Paiement par carte : compte Stripe du centre, branché avec sa propre clé ----
-// Le centre crée une clé limitée (clé restreinte) dans SON compte Stripe et la colle ici. Dinkeo n'a pas de compte Stripe :
-// la clé est vérifiée puis gardée par le serveur (jamais renvoyée à l'app), et l'argent va directement au centre.
+// ---- Paiement par carte : « Se connecter avec Stripe » (compte Stripe du centre) ----
+// L'administrateur du centre se connecte à SON compte Stripe et accepte (ou en crée un). Dinkeo ne garde que
+// l'identifiant du compte : l'argent va directement au centre, frais Stripe déduits, et Dinkeo ne reçoit rien.
 // Appel d'une fonction serveur avec la réponse JSON, même en cas d'erreur (message lisible).
 async function dkFn(name, body){
   if(SIM) return { error: 'Indisponible en simulation.' };
@@ -11902,60 +11898,63 @@ async function dkFn(name, body){
   }catch(e){ return { error: 'Connexion impossible.' }; }
 }
 function tpsIsOrgAdmin(){ return !!(CURRENT_PROFILE && (CURRENT_PROFILE.role === 'admin' || CURRENT_PROFILE.is_super_admin)); }
-var TPS_STRIPE = null; // { org, state, last4, livemode, error, form, busy, msg }
+var TPS_STRIPE = null; // { org, tid, state: none|ready|off, name, livemode, error, busy }
 function tpsStripeHTML(){
   const S = TPS_STRIPE, adm = tpsIsOrgAdmin();
   if(!S || S.loading) return `<p class="small">Vérification du compte Stripe du centre…</p>`;
+  if(S.state === 'off') return `<div class="tp-st warn"><b>Paiement par carte bientôt disponible</b><small>${escapeHTML(S.error || 'Le paiement par carte n\'est pas encore activé dans Dinkeo.')} En attendant, choisis « Lien externe ».</small></div>`;
   if(S.error) return `<div class="tp-st warn"><b>Paiement par carte indisponible pour l'instant</b><small>${escapeHTML(S.error)}</small></div>`;
-  if(S.form) return `<div class="tp-st tp-key">
-      <b>Brancher le compte Stripe du centre</b>
-      <ol class="tp-steps">
-        <li>Dans le compte Stripe <b>du centre</b>, ouvre <b>Développeurs → Clés API</b>, puis <b>Créer une clé restreinte</b>.</li>
-        <li>Nomme-la « Dinkeo ». Mets <b>Écriture</b> pour <b>Checkout Sessions</b> et pour <b>Webhook Endpoints</b>. Laisse tout le reste à « Aucun ».</li>
-        <li>Copie la clé et colle-la ici. Une clé <b>rk_test_…</b> sert aux essais (aucun vrai paiement), une clé <b>rk_live_…</b> aux vrais paiements.</li>
-      </ol>
-      <input id="tpKey" type="password" autocomplete="off" spellcheck="false" placeholder="rk_test_…" aria-label="Clé restreinte Stripe du centre">
-      ${S.msg ? `<div class="tp-err">${escapeHTML(S.msg)}</div>` : ''}
-      <div class="tp-acts"><button type="button" class="btn btn-secondary" onclick="tpsKeyForm(false)">Annuler</button><button type="button" class="btn btn-primary" onclick="tpsKeySave(this)"${S.busy ? ' disabled' : ''}>${S.busy ? 'Vérification…' : 'Vérifier et enregistrer'}</button></div>
-      <small>La clé est vérifiée auprès de Stripe, puis gardée sur le serveur de Dinkeo : elle n'est plus jamais affichée. Le centre peut la supprimer à tout moment dans Stripe.</small>
-    </div>`;
-  if(S.state === 'ready') return `<div class="tp-st ok"><b>✓ Compte Stripe du centre branché</b><small>Clé …${escapeHTML(S.last4 || '')} · ${S.livemode ? 'vrais paiements' : 'mode test : aucun vrai paiement (carte d\'essai 4242 4242 4242 4242)'}</small>
+  if(S.state === 'ready') return `<div class="tp-st ok"><b>✓ Compte Stripe du centre connecté</b><small>${S.name ? escapeHTML(S.name) + ' · ' : ''}${S.livemode ? 'vrais paiements' : 'mode test : aucun vrai paiement (carte d\'essai 4242 4242 4242 4242)'}</small>
       <small>L'argent va directement dans le compte du centre, frais Stripe déduits. Dinkeo ne reçoit rien. Une inscription payée passe à « Payé » toute seule ; les remboursements se font dans le tableau de bord Stripe du centre.</small>
-      ${adm ? `<div class="tp-acts"><button type="button" class="btn btn-secondary" onclick="tpsKeyForm(true)">Changer la clé</button><button type="button" class="btn btn-secondary tn-danger" onclick="tpsKeyRemove()">Débrancher</button></div>` : ''}</div>`;
-  return `<div class="tp-st warn"><b>Le compte Stripe du centre n'est pas encore branché</b><small>Le centre utilise son propre compte Stripe : l'argent des inscriptions ira directement dans son compte bancaire. Il suffit d'y créer une clé et de la coller ici (2 minutes).</small>
-    ${adm ? `<button type="button" class="btn btn-primary" onclick="tpsKeyForm(true)">Brancher le compte Stripe du centre</button>` : `<small>Un administrateur du centre doit faire cette étape.</small>`}</div>`;
+      ${adm ? `<div class="tp-acts"><button type="button" class="btn btn-secondary tn-danger" onclick="tpsStripeRemove()">Déconnecter</button></div>` : ''}</div>`;
+  return `<div class="tp-st warn"><b>Le compte Stripe du centre n'est pas encore connecté</b><small>Clique sur le bouton, connecte-toi au compte Stripe du centre et accepte. Pas de compte ? Tu pourras le créer au même endroit. L'argent des inscriptions ira directement dans le compte bancaire du centre.</small>
+    ${adm ? `<button type="button" class="btn btn-primary tp-connect" onclick="tpsStripeConnect(this)"${S.busy ? ' disabled' : ''}>${S.busy ? 'Ouverture de Stripe…' : 'Se connecter avec Stripe'}</button>` : `<small>Un administrateur du centre doit faire cette étape.</small>`}</div>`;
 }
 function tpsStripeDraw(){ const el = document.getElementById('tpStripe'); if(el) el.innerHTML = tpsStripeHTML(); }
 async function tpsStripeLoad(){
   const el = document.getElementById('tpStripe'); if(!el) return;
-  const org = el.getAttribute('data-org');
-  TPS_STRIPE = { org: org, loading: true }; tpsStripeDraw();
-  const r = await dkFn('stripe-key', { action: 'status', organization_id: org });
-  TPS_STRIPE = r && r.error ? { org: org, error: r.error } : { org: org, state: (r && r.state) || 'none', last4: r && r.last4, livemode: !!(r && r.livemode) };
+  const org = el.getAttribute('data-org'), tid = el.getAttribute('data-tid');
+  TPS_STRIPE = { org: org, tid: tid, loading: true }; tpsStripeDraw();
+  const r = await dkFn('stripe-connect', { action: 'status', organization_id: org });
+  TPS_STRIPE = { org: org, tid: tid, state: (r && r.state) || 'none', name: r && r.name, livemode: !!(r && r.livemode), error: r && r.error };
   tpsStripeDraw();
 }
-function tpsKeyForm(on){
-  if(!TPS_STRIPE) return;
-  TPS_STRIPE.form = !!on; TPS_STRIPE.msg = ''; TPS_STRIPE.busy = false; tpsStripeDraw();
-  if(on) setTimeout(function(){ const i = document.getElementById('tpKey'); if(i) i.focus(); }, 0);
-}
-async function tpsKeySave(btn){
+// Ouvre Stripe ; au retour, Dinkeo rouvre ce tournoi sur la fiche Paiement (voir STRIPE_BACK).
+async function tpsStripeConnect(){
   const S = TPS_STRIPE; if(!S || S.busy) return;
-  const key = tfVal('tpKey');
-  if(!key){ S.msg = 'Colle la clé restreinte du centre.'; tpsStripeDraw(); return; }
-  S.busy = true; S.msg = ''; tpsStripeDraw();
-  const r = await dkFn('stripe-key', { action: 'save', organization_id: S.org, key: key });
-  S.busy = false;
-  if(r && r.state){ TPS_STRIPE = { org: S.org, state: r.state, last4: r.last4, livemode: !!r.livemode }; tpsStripeDraw(); showToast('Compte Stripe du centre branché'); return; }
-  S.msg = (r && r.error) || 'La clé n\'a pas pu être vérifiée.'; tpsStripeDraw();
-  const i = document.getElementById('tpKey'); if(i) i.value = key;
+  S.busy = true; tpsStripeDraw();
+  const o = (location.origin && location.origin.indexOf('http') === 0) ? location.origin : 'https://dinkeo.ca';
+  const r = await dkFn('stripe-connect', { action: 'start', organization_id: S.org, return_url: o + '/?tc=' + S.tid });
+  if(r && r.url){ location.href = r.url; return; }
+  S.busy = false; tpsStripeDraw();
+  showAlert((r && r.error) || 'Stripe n\'a pas pu être ouvert.');
 }
-function tpsKeyRemove(){
+function tpsStripeRemove(){
   const S = TPS_STRIPE; if(!S) return;
-  showConfirm('Débrancher le compte Stripe du centre ? Les joueurs ne pourront plus payer par carte tant qu\'une nouvelle clé n\'est pas branchée. Les paiements déjà faits restent dans le compte du centre.', async function(){
-    const r = await dkFn('stripe-key', { action: 'remove', organization_id: S.org });
+  showConfirm('Déconnecter le compte Stripe du centre ? Les joueurs ne pourront plus payer par carte tant qu\'il n\'est pas reconnecté. Les paiements déjà faits restent dans le compte du centre.', async function(){
+    const r = await dkFn('stripe-connect', { action: 'remove', organization_id: S.org });
     if(r && r.error){ showAlert(r.error); return; }
-    TPS_STRIPE = { org: S.org, state: 'none' }; tpsStripeDraw(); showToast('Compte Stripe débranché');
+    TPS_STRIPE = { org: S.org, tid: S.tid, state: 'none' }; tpsStripeDraw(); showToast('Compte Stripe déconnecté');
+  }, { okLabel: 'Déconnecter' });
+}
+// Retour de Stripe après « Se connecter » : ?tc=<tournoi>&stripe=ok|err&msg=…
+var STRIPE_BACK = null;
+(function(){
+  try{
+    const q = new URLSearchParams(location.search), st = q.get('stripe'), tc = q.get('tc');
+    if(!st && !tc) return;
+    if(tc && /^[0-9a-f-]{36}$/i.test(tc) && (st === 'ok' || st === 'err')) STRIPE_BACK = { tid: tc, ok: st === 'ok', msg: q.get('msg') || '' };
+    q.delete('stripe'); q.delete('tc'); q.delete('msg');
+    const s = q.toString();
+    history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash);
+  }catch(e){}
+})();
+function stripeBackAfterRender(){
+  if(!STRIPE_BACK || MODAL) return;
+  const b = STRIPE_BACK; STRIPE_BACK = null;
+  loadTournaments(true).then(function(){
+    if(tournById(b.tid)){ openTourn(b.tid, 'reglages'); openTournPaySheet(b.tid); }
+    if(b.ok) showToast('Compte Stripe du centre connecté'); else showAlert('La connexion à Stripe n\'a pas abouti. ' + (b.msg || ''));
   });
 }
 // Joueur : payer son inscription par carte (page de paiement Stripe du centre), puis retour dans Dinkeo.
@@ -16019,6 +16018,7 @@ function tournAfterRender(){
   injectMyTourns();
   ensureMyTStaff();
   injectMyTStaff();
+  stripeBackAfterRender();
   if(TOURN_LINK && !MODAL){
     const id = TOURN_LINK; TOURN_LINK = null;
     try{ localStorage.removeItem('dinkeo_tourn'); }catch(e){}
