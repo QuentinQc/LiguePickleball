@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 637">
+<meta name="app-build" content="Version 638">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2674,7 +2674,7 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-wp{border:1px solid var(--line-soft);background:rgba(255,255,255,.04);color:var(--text);border-radius:999px;padding:8px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;}
 .tn-wp.on{background:var(--ball);border-color:var(--ball);color:var(--court);}
 .tn-wp-later{font-weight:500;color:var(--muted);border-style:dashed;}
-.tn-wp-later.on{border-style:solid;}
+.tn-wp.tn-wp-later.on{border-style:solid;background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.35);color:var(--text);}
 .tn-same-row{display:flex;flex-wrap:wrap;gap:8px;}
 .tn-same{display:flex;flex-direction:column;align-items:flex-start;gap:1px;max-width:100%;border:1px solid var(--line-soft);background:rgba(255,255,255,.04);color:var(--text);border-radius:12px;padding:7px 12px;font:inherit;cursor:pointer;text-align:left;}
 .tn-same b{font-size:13.5px;}
@@ -5474,7 +5474,10 @@ function dktOpen(inp){
   document.addEventListener('keydown', dktKey);
 }
 function dktKey(e){ if(e.key === 'Escape'){ e.stopPropagation(); dktClose(); } }
-function dktClose(){ const ov = document.getElementById('dkDp'); if(ov) ov.classList.remove('show'); document.removeEventListener('keydown', dktKey); if(DKT && DKT.inp && DKT.inp._dkt) try{ DKT.inp._dkt.focus(); }catch(e){} DKT = null; }
+function dktClose(){
+  // Heure touchée puis fenêtre fermée sans minutes ni OK : on garde l'heure choisie.
+  if(DKT && DKT.touched && !DKT.done){ const k = DKT; k.done = true; const v = String(k.h).padStart(2, '0') + ':' + String(k.m || 0).padStart(2, '0'); if(k.inp.value !== v){ k.inp.value = v; dktSync(k.inp); setTimeout(function(){ k.inp.dispatchEvent(new Event('input', { bubbles: true })); k.inp.dispatchEvent(new Event('change', { bubbles: true })); }, 0); } }
+  const ov = document.getElementById('dkDp'); if(ov) ov.classList.remove('show'); document.removeEventListener('keydown', dktKey); if(DKT && DKT.inp && DKT.inp._dkt) try{ DKT.inp._dkt.focus(); }catch(e){} DKT = null; }
 function dktRender(){
   const ov = document.getElementById('dkDp'); if(!ov || !DKT) return;
   const pad = function(n){ return String(n).padStart(2, '0'); };
@@ -5492,10 +5495,10 @@ function dktRender(){
     <div class="dkdp-f">${DKT.inp.value ? `<button type="button" class="dkdp-l" onclick="dktSet('')">Effacer</button>` : '<span></span>'}<button type="button" class="dkdp-l" ${DKT.h === null ? 'disabled' : ''} onclick="dktSet()">OK</button></div>
   </div>`;
 }
-function dktHour(h){ if(!DKT) return; DKT.h = h; if(DKT.m === null) DKT.m = 0; dktRender(); }
+function dktHour(h){ if(!DKT) return; DKT.h = h; DKT.touched = true; if(DKT.m === null) DKT.m = 0; dktRender(); }
 function dktMin(m){ if(!DKT || DKT.h === null) return; DKT.m = m; dktSet(); }
 function dktSet(v){
-  if(!DKT) return; const inp = DKT.inp;
+  if(!DKT) return; const inp = DKT.inp; DKT.done = true;
   inp.value = v === '' ? '' : String(DKT.h).padStart(2, '0') + ':' + String(DKT.m || 0).padStart(2, '0');
   dktSync(inp); dktClose();
   inp.dispatchEvent(new Event('input', { bubbles: true }));
@@ -14800,34 +14803,42 @@ function tournWhenPickHTML(t, d){
     const names = (TDIVS || []).filter(function(x){ return x.tournament_id === t.id && (!d || x.id !== d.id) && tournDivPeriod(t, x) === p.key; }).map(function(x){ return x.name; });
     return names.length ? `<button type="button" class="tn-same" data-key="${escapeHTML(p.key)}" onclick="tournWhenSame(this)"><b>${escapeHTML((multi ? tournDayName(p.day, true) + ' · ' : '') + p.chip)}</b><small>${escapeHTML(names.join(', '))}</small></button>` : '';
   }).join('');
-  return `<div class="tn-whenbox" id="tdWhenBox">
+  return `<div class="tn-whenbox" id="tdWhenBox" data-lastday="${escapeHTML(day)}" data-deftime="${escapeHTML(time)}">
     <div class="tn-wb-h"><span class="tn-wb-ico">${trIco('clock')}</span><b>Horaire</b><em id="tdWhenSum"></em></div>
     <input type="hidden" id="tdPeriod" value="${escapeHTML(later ? '' : tournSlotKey(day, time))}"><input type="hidden" id="tdWhenDay" value="${escapeHTML(later ? '' : day)}">
     ${multi ? `<div class="tn-wb-k">Jour</div><div class="tn-wp-row">${days.map(dayBtn).join('')}</div>` : ''}
     <div class="tn-wb-k">Heure de début</div>
-    <div class="tn-wp-row tn-wp-trow"><div class="tn-wp-time" id="tdWhenTimeWrap"${later ? ' style="display:none"' : ''}><label for="tdWhenTime" class="sr-only">Heure de début</label><input id="tdWhenTime" type="time" value="${escapeHTML(time)}" onchange="tournWhenUpd()"></div><button type="button" class="tn-wp tn-wp-later${later ? ' on' : ''}" data-day="" onclick="tournWhenDay(this)">${later ? 'Heure à choisir' : 'Plus tard'}</button></div>
+    <div class="tn-wp-row tn-wp-trow"><div class="tn-wp-time" id="tdWhenTimeWrap"><label for="tdWhenTime" class="sr-only">Heure de début</label><input id="tdWhenTime" type="time" value="${escapeHTML(later ? '' : time)}" onchange="tournWhenTime()"></div><button type="button" class="tn-wp tn-wp-later${later ? ' on' : ''}" data-day="" onclick="tournWhenDay(this)">Plus tard</button></div>
     ${same ? `<div class="tn-wb-k">Même heure qu'une autre catégorie</div><div class="tn-same-row">${same}</div>` : ''}
   </div>`;
 }
+// Jour choisi (ou « Plus tard », qui retire le jour et l'heure).
 function tournWhenDay(b){
   const box = document.getElementById('tdWhenBox'); if(!box) return;
+  const day = b.getAttribute('data-day'), ti = document.getElementById('tdWhenTime');
+  if(day){ box.setAttribute('data-lastday', day); if(ti && !ti.value){ ti.value = box.getAttribute('data-deftime') || '08:00'; dktSync(ti); } }
+  else if(ti){ if(ti.value) box.setAttribute('data-deftime', tournHm2(ti.value)); ti.value = ''; dktSync(ti); }
+  tournWhenMark(day);
+}
+// Heure choisie : sans jour choisi, on prend le dernier jour choisi (ou le premier jour).
+function tournWhenTime(){
+  const box = document.getElementById('tdWhenBox'); if(!box) return;
   const days = tournDaysOf(tournById(VIEW.tdFormTid) || {});
-  let day = b.getAttribute('data-day');
-  // « Plus tard » déjà actif : on revient au jour choisi (ou au premier jour).
-  if(!day && b.classList.contains('on')) day = (box.getAttribute('data-lastday') && days.indexOf(box.getAttribute('data-lastday')) !== -1) ? box.getAttribute('data-lastday') : days[0];
-  if(day) box.setAttribute('data-lastday', day);
-  box.querySelectorAll('.tn-wp').forEach(function(x){ x.classList.toggle('on', day ? x.getAttribute('data-day') === day : x === b); });
-  const lt = box.querySelector('.tn-wp-later'); if(lt) lt.textContent = day ? 'Plus tard' : 'Heure à choisir';
+  let day = tfVal('tdWhenDay');
+  if(tfVal('tdWhenTime') && !day){ day = box.getAttribute('data-lastday'); if(days.indexOf(day) === -1) day = days[0]; }
+  tournWhenMark(tfVal('tdWhenTime') ? day : '');
+}
+function tournWhenMark(day){
+  const box = document.getElementById('tdWhenBox'); if(!box) return;
+  box.querySelectorAll('.tn-wp').forEach(function(x){ x.classList.toggle('on', day ? x.getAttribute('data-day') === day : x.classList.contains('tn-wp-later')); });
   const inp = document.getElementById('tdWhenDay'); if(inp) inp.value = day || '';
-  const w = document.getElementById('tdWhenTimeWrap'); if(w) w.style.display = day ? '' : 'none';
   tournWhenUpd();
 }
 function tournWhenSame(b){
-  const m = /^(\d{4}-\d{2}-\d{2})\|/.exec(b.getAttribute('data-key') || ''); if(!m) return;
   const t = tournById(VIEW.tdFormTid), x = tournKeyInfo(t, b.getAttribute('data-key')); if(!x) return;
-  const ti = document.getElementById('tdWhenTime'); if(ti){ ti.value = x.start; if(typeof dktSync === 'function') try{ dktSync(ti); }catch(e){} }
-  const box = document.getElementById('tdWhenBox'), btn = box && box.querySelector('.tn-wp[data-day="' + x.day + '"]');
-  if(btn) tournWhenDay(btn); else { const inp = document.getElementById('tdWhenDay'); if(inp) inp.value = x.day; const w = document.getElementById('tdWhenTimeWrap'); if(w) w.style.display = ''; const lt = box && box.querySelector('.tn-wp-later'); if(lt){ lt.classList.remove('on'); lt.textContent = 'Plus tard'; } tournWhenUpd(); }
+  const ti = document.getElementById('tdWhenTime'); if(ti){ ti.value = x.start; dktSync(ti); }
+  const box = document.getElementById('tdWhenBox'); if(box) box.setAttribute('data-lastday', x.day);
+  tournWhenMark(x.day);
 }
 function tournWhenUpd(){
   const day = tfVal('tdWhenDay'), time = tournHm2(tfVal('tdWhenTime')), p = document.getElementById('tdPeriod');
@@ -14836,7 +14847,7 @@ function tournWhenUpd(){
   const t = tournById(VIEW.tdFormTid), sum = document.getElementById('tdWhenSum'), box = document.getElementById('tdWhenBox');
   if(box) box.querySelectorAll('.tn-same').forEach(function(x){ x.classList.toggle('on', x.getAttribute('data-key') === key || (tournKeyInfo(t, x.getAttribute('data-key')) || {}).start === time && (tournKeyInfo(t, x.getAttribute('data-key')) || {}).day === day); });
   if(!sum || !t) return;
-  if(!key){ sum.textContent = 'Heure à choisir'; sum.className = 'off'; return; }
+  if(!key){ sum.textContent = 'Pas encore d\'heure'; sum.className = 'off'; return; }
   const multi = tournDaysOf(t).length > 1;
   sum.textContent = (multi ? tournDayName(day).replace(/^./, function(c){ return c.toLowerCase(); }) + ' à ' : 'Début à ') + trHour(time);
   sum.className = '';
