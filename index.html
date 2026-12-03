@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 634">
+<meta name="app-build" content="Version 635">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2662,6 +2662,37 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-rf{display:flex;flex-direction:column;gap:10px;}
 .tn-dates-sum{margin:-2px 0 12px;padding:10px 12px;border-radius:12px;background:rgba(207,234,92,.07);border:1px solid rgba(207,234,92,.25);color:var(--ball);font-weight:600;font-size:13.5px;}
 .tn-dates .tcfg-more{margin-bottom:12px;}
+.tn-sched{margin:0 0 14px;padding:14px;border-radius:16px;background:var(--court-elevated-2);border:1px solid var(--line-soft);}
+.tn-sched-h b{display:block;font:600 15px var(--font-display);text-transform:uppercase;letter-spacing:.04em;}
+.tn-sched-h small{display:block;color:var(--muted);font-size:12.5px;margin:2px 0 10px;}
+.tn-slot-day{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line-soft);}
+.tn-slot-day:first-child{border-top:0;padding-top:0;}
+.tn-slot-dh{flex:0 0 150px;font-weight:600;font-size:14px;}
+.tn-slot-list{display:flex;flex-wrap:wrap;gap:8px;flex:1;min-width:0;}
+.tn-slot{display:inline-flex;align-items:center;border-radius:999px;background:rgba(207,234,92,.12);border:1px solid rgba(207,234,92,.35);padding:0 4px 0 4px;}
+.tn-slot-t{border:0;background:transparent;color:var(--ball);font:inherit;font-weight:700;font-size:15px;padding:7px 4px 7px 8px;cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.tn-slot-l{display:none;}
+.tn-slot-x{border:0;background:transparent;color:var(--muted);font-size:17px;line-height:1;width:26px;height:26px;border-radius:50%;cursor:pointer;}
+.tn-slot-x:hover{background:rgba(255,255,255,.08);color:var(--text);}
+.tn-slot:not(:has(.tn-slot-x)) .tn-slot-t{padding-right:10px;}
+.tn-slot-add{border:1px dashed var(--line-soft);background:transparent;color:var(--muted);border-radius:999px;padding:7px 14px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;}
+.tn-slot-add:hover{color:var(--ball);border-color:var(--ball);}
+.tn-sched-end{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line-soft);font-size:14px;}
+.tn-sched-end label{margin:0;font-weight:600;}
+.tn-sched-end input{width:auto;}
+.tn-sched-end small{color:var(--muted);}
+.tn-wpick{display:flex;flex-direction:column;gap:8px;}
+.tn-wp-day{display:flex;align-items:center;gap:10px;}
+.tn-wp-day>span{flex:0 0 64px;font-size:13px;font-weight:600;color:var(--muted);}
+.tn-wp-day>div{display:flex;flex-wrap:wrap;gap:8px;}
+.tn-wp{border:1px solid var(--line-soft);background:rgba(255,255,255,.04);color:var(--text);border-radius:999px;padding:8px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;}
+.tn-wp.on{background:var(--ball);border-color:var(--ball);color:var(--court);}
+.tn-wp-later .tn-wp{font-weight:500;color:var(--muted);}
+.tn-wp-later .tn-wp.on{color:var(--court);}
+@media (max-width:640px){
+  .tn-slot-day{flex-direction:column;align-items:stretch;gap:6px;}
+  .tn-slot-dh{flex:none;}
+}
 .tn-dates-g{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;}
 .tn-dates-g > div > .field, .tn-dates-g > .field{min-width:0;}
 .tn-dates-g input{min-width:0;width:100%;}
@@ -11337,22 +11368,21 @@ function ensureTournaments(){
 function tournById(id){ return (TOURNS || []).find(function(t){ return t.id === id; }) || null; }
 function tournDivs(tid){ const t = tournById(tid); return tournSortDivs(t, (TDIVS || []).filter(function(d){ return d.tournament_id === tid; })); }
 // Ordre des catégories : par jour puis période (matin, après-midi, soirée) ; sans période à la fin ; puis l'ordre de création.
-function tournDivWhenKey(t, d){ const p = t ? tournDivPeriod(t, d) : null; return p ? p.slice(0, 10) + ({ am: '1', pm: '2', ev: '3' }[p.slice(-2)] || '4') : '9'; }
+function tournDivWhenKey(t, d){ const p = t ? tournDivPeriod(t, d) : null; return p ? p.slice(0, 10) + tournHm2(tournPeriodStart(t, p)) : '9'; }
 function tournSortDivs(t, list){
   return (list || []).slice().sort(function(a, b){ const ka = tournDivWhenKey(t, a), kb = tournDivWhenKey(t, b); return (ka < kb ? -1 : ka > kb ? 1 : 0) || ((a.sort || 0) - (b.sort || 0)) || String(a.name).localeCompare(String(b.name)); });
 }
 // Intertitre de jour (tournoi sur plusieurs jours) : « Vendredi 15 janvier », ou « Jour à préciser ».
 function tournDayHead(t, d){
   if(!t || tournDaysOf(t).length < 2) return null;
-  const p = tournDivPeriod(t, d); if(!p) return 'Jour à préciser';
-  const x = new Date(p.slice(0, 10) + 'T12:00:00'), wd = x.toLocaleDateString('fr-CA', { weekday:'long' });
-  return wd.charAt(0).toUpperCase() + wd.slice(1) + ' ' + x.getDate() + ' ' + x.toLocaleDateString('fr-CA', { month:'long' });
+  const p = tournDivPeriod(t, d); if(!p) return 'À planifier';
+  return tournDayName(p.slice(0, 10));
 }
-// Période seule (« Matin ») quand le jour est déjà dans l'intertitre, sinon l'étiquette complète.
+// Heure de la plage (« 13 h ») : le jour est déjà dans l'intertitre.
 function tournDivWhenShort(t, d){
-  const p = tournDivPeriod(t, d); if(!p) return '';
-  if(tournDaysOf(t).length < 2) return tournPeriodLabel(t, p);
-  return { am: 'Matin', pm: 'Après-midi', ev: 'Soirée' }[p.slice(-2)] || '';
+  const p = tournDivPeriod(t, d); if(!p || tournPeriods(t).length < 2) return '';
+  const x = tournPeriods(t).find(function(y){ return y.key === p; });
+  return x ? (tournHasSlots(t) ? x.chip : (tournDaysOf(t).length < 2 ? x.label : x.chip.split(' · ')[0])) : '';
 }
 function tournTeams(tid, divId, status){
   return (TTEAMS || []).filter(function(x){ return x.tournament_id === tid && (!divId || x.division_id === divId) && (status ? x.status === status : x.status !== 'withdrawn' && x.status !== 'pair'); });
@@ -11377,22 +11407,46 @@ function tournDaysOf(t){
   for(let i = 0; i < 6; i++){ d.setUTCDate(d.getUTCDate() + 1); const k = d.toISOString().slice(0, 10); if(k > t.end_date) break; out.push(k); }
   return out;
 }
-// Périodes de jeu d'après les dates : matin, après-midi et soirée de chaque jour. Clé : « AAAA-MM-JJ|am », « |pm » ou « |ev ».
+// Plages horaires du tournoi : settings.slots = [{ day:'AAAA-MM-JJ', start:'HH:MM' }], clé « AAAA-MM-JJ|HHMM ».
+// Chaque catégorie commence dans une plage. Ancien format (sans settings.slots) : matin, après-midi et soirée de chaque jour.
+function tournHasSlots(t){ return !!(t && t.settings && Array.isArray(t.settings.slots)); }
+function tournHm2(hm){ const m = String(hm || '').match(/^(\d{1,2}):(\d{2})/); return m ? (m[1].length < 2 ? '0' : '') + m[1] + ':' + m[2] : ''; }
+function tournSlotKey(day, hm){ return day + '|' + tournHm2(hm).replace(':', ''); }
+function tournDayName(day, short){
+  const d = new Date(day + 'T12:00:00'), wd = d.toLocaleDateString('fr-CA', { weekday: short ? 'short' : 'long' }).replace('.', '');
+  return wd.charAt(0).toUpperCase() + wd.slice(1) + ' ' + d.getDate() + (short ? '' : ' ' + d.toLocaleDateString('fr-CA', { month:'long' }));
+}
 function tournPeriods(t){
-  const days = tournDaysOf(t), out = [];
+  const days = tournDaysOf(t), out = [], multi = days.length > 1;
+  if(tournHasSlots(t)){
+    const seen = {};
+    t.settings.slots.map(function(s){ return { day: s && s.day, start: tournHm2(s && s.start) }; })
+      .filter(function(s){ return s.start && days.indexOf(s.day) !== -1; })
+      .sort(function(a, b){ return (a.day + a.start) < (b.day + b.start) ? -1 : 1; })
+      .forEach(function(s){
+        const key = tournSlotKey(s.day, s.start); if(seen[key]) return; seen[key] = 1;
+        out.push({ key: key, day: s.day, part: s.start, start: s.start, chip: trHour(s.start), label: (multi ? tournDayName(s.day) + ' · ' : '') + trHour(s.start) });
+      });
+    return out;
+  }
   days.forEach(function(day){
-    const d = new Date(day + 'T12:00:00'), wd = d.toLocaleDateString('fr-CA', { weekday:'long' });
-    const lab = days.length > 1 ? wd.charAt(0).toUpperCase() + wd.slice(1) + ' ' + d.getDate() + ' ' + d.toLocaleDateString('fr-CA', { month:'long' }) + ' · ' : '';
-    out.push({ key: day + '|am', label: lab + (lab ? 'matin' : 'Matin'), day: day, part: 'am' });
-    out.push({ key: day + '|pm', label: lab + (lab ? 'après-midi' : 'Après-midi'), day: day, part: 'pm' });
-    out.push({ key: day + '|ev', label: lab + (lab ? 'soirée' : 'Soirée'), day: day, part: 'ev' });
+    const lab = multi ? tournDayName(day) + ' · ' : '';
+    [['am', 'Matin', (t && t.start_time) || '08:00'], ['pm', 'Après-midi', tournPmStart(t)], ['ev', 'Soirée', tournEvStart(t)]].forEach(function(x){
+      const st = tournHm2(x[2]) || '08:00';
+      out.push({ key: day + '|' + x[0], day: day, part: x[0], start: st, chip: x[1] + ' · ' + trHour(st), label: lab + (lab ? x[1].toLowerCase() : x[1]) });
+    });
   });
   return out;
 }
 function tournPeriodLabel(t, key){ const p = tournPeriods(t).find(function(x){ return x.key === key; }); return p ? p.label : ''; }
+// Titre complet d'une plage : « Samedi 16 janvier · 13 h » (l'heure est toujours là).
+function tournPeriodTitle(t, key){ const p = tournPeriods(t).find(function(x){ return x.key === key; }); if(!p) return ''; return tournHasSlots(t) ? p.label : p.label + ' · ' + trHour(p.start); }
 function tournPmStart(t){ const s = (t && t.settings && t.settings.pm_start) || '13:00'; return /^\d{1,2}:\d{2}$/.test(s) ? s : '13:00'; }
 function tournEvStart(t){ const s = (t && t.settings && t.settings.ev_start) || '18:00'; return /^\d{1,2}:\d{2}$/.test(s) ? s : '18:00'; }
-function tournPeriodStart(t, key){ const k = String(key || '').slice(-2); return k === 'pm' ? tournPmStart(t) : k === 'ev' ? tournEvStart(t) : ((t && t.start_time) || '08:00'); }
+function tournPeriodStart(t, key){
+  const p = tournPeriods(t).find(function(x){ return x.key === key; }); if(p) return p.start;
+  const k = String(key || '').slice(-2); return k === 'pm' ? tournPmStart(t) : k === 'ev' ? tournEvStart(t) : ((t && t.start_time) || '08:00');
+}
 // Période d'une catégorie, seulement si elle existe encore dans les dates du tournoi.
 function tournDivPeriod(t, d){ return d && d.period && tournPeriods(t).some(function(x){ return x.key === d.period; }) ? d.period : null; }
 function tournLink(id){ const o = (location.origin && location.origin.indexOf('http') === 0) ? location.origin : 'https://dinkeo.ca'; return o + '/?t=' + id; }
@@ -11532,6 +11586,13 @@ function tcfgIco(k){
     pay:'<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/>', adv:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>' };
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[k] || ''}</svg>`;
 }
+// Heures en une ligne : « 8 h à 21 h », ou « 4 plages horaires » sur plusieurs jours.
+function tournHoursTxt(t){
+  const n = tournHasSlots(t) ? tournPeriods(t).length : 0;
+  if(tournDaysOf(t).length > 1 && n) return n + ' plage' + (n > 1 ? 's' : '') + ' horaire' + (n > 1 ? 's' : '');
+  if(n > 1) return tournPeriods(t).map(function(p){ return p.chip; }).join(', ') + (t.end_time ? ' · fin vers ' + trHour(t.end_time) : '');
+  return [t.start_time, t.end_time].filter(Boolean).map(function(h){ return trHour(h); }).join(' à ');
+}
 function tournSettingsHTML(t){
   const divs = tournDivs(t.id), checks = tcfgChecks(t), done = checks.filter(function(c){ return c.ok; }).length;
   const nReg = tournTeams(t.id, null, 'registered').length, nWait = tournTeams(t.id, null, 'waitlist').length;
@@ -11539,7 +11600,7 @@ function tournSettingsHTML(t){
   const pay = tournPay(t), free = !!(t.settings && t.settings.pay_free), courts = tournCourts(t);
   const st = TOURN_ST[t.status] || TOURN_ST.draft;
   const dl = t.reg_deadline ? 'jusqu\'au ' + new Date(t.reg_deadline + 'T12:00:00').toLocaleDateString('fr-CA', { day:'numeric', month:'long' }) : '';
-  const hours = [t.start_time, t.end_time].filter(Boolean).map(function(h){ return trHour(h); }).join(' à ');
+  const hours = tournHoursTxt(t);
   const est = tournDayEstimate(t), pl = tournPeriodLast(t, est);
   if(pl){ est.finish = pl.fin; if(est.end != null && pl.st >= est.end) est.end = null; }
   const late = est.finish != null && est.end != null && est.finish > est.end;
@@ -11555,7 +11616,7 @@ function tournSettingsHTML(t){
       ${missing.length ? `<div class="tcfg-miss">${missing.map(function(c){ return `<button type="button" class="${c.soft ? 'soft' : ''}" onclick="tcfgOpen('${c.k}','${t.id}')">${escapeHTML(c.t)}${c.soft ? ' · conseillé' : ''} ›</button>`; }).join('')}</div>` : ''}
     </div>`;
   const tiles = [
-    tile('event', t.event_date && t.venue ? 'ok' : 'todo', 'Événement', escapeHTML(tournDateLabel(t)), escapeHTML([hours, t.venue || 'Lieu à préciser'].filter(Boolean).join(' · ')) + (est.matches && est.finish != null ? `<br>Fin estimée <span class="${late ? 'tn-warn-t' : 'tn-ok-t'}">${tournHm(est.finish)}</span>` : '')),
+    tile('event', t.event_date && t.venue ? 'ok' : 'todo', 'Événement', escapeHTML(tournDateLabel(t)), escapeHTML([hours, t.venue || 'Lieu à préciser'].filter(Boolean).join(' · ')) + (est.matches && est.finish != null ? `<br>Fin estimée <span class="${late ? 'tn-warn-t' : 'tn-ok-t'}">${pl && pl.day ? pl.day : ''}${tournHm(est.finish)}</span>` : '')),
     tile('cats', divs.length ? 'ok' : 'todo', 'Catégories', divs.length ? divs.length + ' catégorie' + (divs.length > 1 ? 's' : '') : 'Aucune catégorie', divs.length ? cap + ' place' + (cap > 1 ? 's' : '') + (est.matches ? ' · ' + est.matches + ' matchs prévus' : '') : 'Ajoute la première', '+ Ajouter'),
     tile('courts', courts.length ? 'ok' : 'todo', 'Terrains', courts.length ? courts.length + ' terrain' + (courts.length > 1 ? 's' : '') : 'Aucun terrain', courts.length ? escapeHTML(courts.slice(0, 5).join(', ') + (courts.length > 5 ? '…' : '')) : 'Nécessaires pour l\'horaire'),
     tile('reg', t.status === 'draft' ? '' : 'ok', 'Inscriptions', t.status === 'open' ? 'Ouvertes' + (dl ? ' ' + dl : '') : st[0], nReg + (cap ? ' / ' + cap : '') + ' équipe' + (nReg > 1 ? 's' : '') + (nWait ? ' · ' + nWait + ' en attente' : ''), t.status === 'draft' ? 'Ouvrir' : ''),
@@ -11595,28 +11656,89 @@ async function tcfgSave(tid, row, msg){
 function tcfgSettings(t, patch){ return Object.assign({}, (t && t.settings) || {}, patch); }
 function tcfgFoot(tid, saveFn){ return `<div class="tn-form-acts"><span style="flex:1"></span><button type="button" class="btn btn-secondary" onclick="tournBackToSheet();render()">Annuler</button><button type="button" class="btn btn-primary" onclick="${saveFn}('${tid}')">Enregistrer</button></div>`; }
 // ---- Événement : nom, dates, heures, lieu ----
-// Dates du tournoi : un jour ou plusieurs (premier et dernier jour), heures, et début des périodes (dans « Ajuster »).
+// Dates du tournoi (un jour ou plusieurs), puis l'horaire : les plages de chaque jour et l'heure de fin.
 function tournDatesHTML(v, t){
   const multi = !!(v.end_date && v.event_date && v.end_date > v.event_date);
+  tournSlotsInit(t, v);
   return `<div class="tn-dates">
     ${tournField('Durée', tournSeg('tfMulti', [['1','Un jour'],['2','Plusieurs jours']], multi ? '2' : '1', 'tournDaysVis'))}
     <div class="tn-dates-g">
       ${tournField(`<span id="tfDateLbl">${multi ? 'Premier jour' : 'Date'}</span>`, `<input id="tfDate" type="date" value="${escapeHTML(v.event_date || '')}" onchange="tournDaysVis()">`)}
       <div id="tfEndWrap"${multi ? '' : ' style="display:none"'}>${tournField('Dernier jour', `<input id="tfEndDate" type="date" value="${escapeHTML(v.end_date || '')}" onchange="tournDaysVis()">`)}</div>
     </div>
-    <div class="tn-dates-g">
-      ${tournField(`<span id="tfStartLbl">${multi ? 'Début chaque jour' : 'Début'}</span>`, `<input id="tfStart" type="time" value="${escapeHTML(String(v.start_time || '').slice(0, 5))}">`)}
-      ${tournField(`<span id="tfEndLbl">${multi ? 'Fin chaque jour' : 'Fin'}</span>`, `<input id="tfEnd" type="time" value="${escapeHTML(String(v.end_time || '').slice(0, 5))}">`)}
-    </div>
     <div class="tn-dates-sum" id="tfDaysTxt">${escapeHTML(tournDaysSumTxt(v))}</div>
-    <details class="tcfg-more"><summary>Périodes de la journée</summary>
-      <div class="tn-row2" style="margin-top:10px;">
-        ${tournField('Après-midi dès', `<input id="tfPm" type="time" value="${escapeHTML(tournPmStart(t))}">`)}
-        ${tournField('Soirée dès', `<input id="tfEv" type="time" value="${escapeHTML(tournEvStart(t))}">`)}
-      </div>
-      <p class="small tn-grp-s" style="margin:-4px 0 0;">Chaque jour a trois périodes : matin (dès l'heure de début), après-midi et soirée. Chaque catégorie choisit son jour et sa période.</p>
-    </details>
+    <div class="tn-sched">
+      <div class="tn-sched-h"><b>Horaire</b><small>Une plage = l'heure où des catégories commencent. Chaque catégorie choisit ensuite sa plage.</small></div>
+      <div id="tfSlots">${tournSlotsEdHTML()}</div>
+      <div class="tn-sched-end"><label for="tfEnd">Fin des matchs vers</label><input id="tfEnd" type="time" value="${escapeHTML(String(v.end_time || '').slice(0, 5))}"><small id="tfEndHint">${multi ? 'chaque jour' : ''}</small></div>
+    </div>
   </div>`;
+}
+// Brouillon des plages : un élément par jour, dans l'ordre. Chaque plage garde ses anciennes clés (orig)
+// pour que les catégories la suivent si on change son heure ou les dates du tournoi.
+var TSLOTS = [];
+function tournSlotsInit(t, v){
+  const days = tournDaysOf(v), byDay = {};
+  const add = function(day, st, key){ st = tournHm2(st); if(!st) return; const l = byDay[day] || (byDay[day] = []); let s = l.find(function(x){ return x.start === st; }); if(!s){ s = { start: st, orig: [] }; l.push(s); } if(key && s.orig.indexOf(key) === -1) s.orig.push(key); };
+  if(t && tournHasSlots(t)) tournPeriods(t).forEach(function(p){ add(p.day, p.start, p.key); });
+  else if(t) tournDivs(t.id).forEach(function(d){ const k = tournDivPeriod(t, d); if(k) add(k.slice(0, 10), tournPeriodStart(t, k), k); }); // ancien format : les périodes utilisées deviennent des plages
+  TSLOTS = days.map(function(day){
+    const l = (byDay[day] || []).sort(function(a, b){ return a.start < b.start ? -1 : 1; });
+    return { day: day, slots: l.length ? l : [{ start: tournHm2(v.start_time) || '08:00', orig: [] }] };
+  });
+}
+function tournSlotsEdHTML(){
+  if(!TSLOTS.length) return `<p class="small" style="color:var(--muted);margin:0;">Choisis d'abord la date.</p>`;
+  const multi = TSLOTS.length > 1;
+  return TSLOTS.map(function(x, i){
+    return `<div class="tn-slot-day">${multi ? `<div class="tn-slot-dh">${escapeHTML(tournDayName(x.day))}</div>` : ''}<div class="tn-slot-list">${x.slots.map(function(s, j){
+      return `<span class="tn-slot"><label class="tn-slot-l"><span>${escapeHTML((multi ? tournDayName(x.day) + ' · ' : '') + 'début de la plage')}</span><input type="time" data-dkt="1" class="dk-date-src" value="${escapeHTML(s.start)}" onchange="tournSlotSet(${i},${j},this.value);tournSlotsDraw()"></label><button type="button" class="tn-slot-t" onclick="dktOpen(this.previousElementSibling.querySelector('input'))">${escapeHTML(trHour(s.start))}</button>${x.slots.length > 1 ? `<button type="button" class="tn-slot-x" aria-label="Retirer cette plage" onclick="tournSlotDel(${i},${j})">×</button>` : ''}</span>`;
+    }).join('')}<button type="button" class="tn-slot-add" onclick="tournSlotAdd(${i})">+ Plage</button></div></div>`;
+  }).join('');
+}
+function tournSlotsDraw(){ TSLOTS.forEach(function(x){ x.slots.sort(function(a, b){ return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; }); }); const el = document.getElementById('tfSlots'); if(el) el.innerHTML = tournSlotsEdHTML(); }
+function tournSlotSet(i, j, v){ const s = TSLOTS[i] && TSLOTS[i].slots[j]; if(s && tournHm2(v)) s.start = tournHm2(v); }
+function tournSlotDel(i, j){ if(TSLOTS[i] && TSLOTS[i].slots.length > 1){ TSLOTS[i].slots.splice(j, 1); tournSlotsDraw(); } }
+function tournSlotAdd(i){
+  const x = TSLOTS[i]; if(!x) return;
+  const last = x.slots.length ? tournParseTime(x.slots[x.slots.length - 1].start) : 480;
+  const m = Math.min(22 * 60, (last == null ? 480 : last) + 240);
+  x.slots.push({ start: String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), orig: [] });
+  tournSlotsDraw();
+  const ins = document.querySelectorAll('#tfSlots .tn-slot-day')[i]; const all = ins ? ins.querySelectorAll('input') : []; if(all.length) dktOpen(all[all.length - 1]);
+}
+// Les dates changent : le jour 1 garde les plages du jour 1, etc. (déplacer le tournoi garde son horaire).
+function tournSlotsSync(ev, end){
+  const days = tournDaysOf({ event_date: ev, end_date: end });
+  const old = TSLOTS;
+  TSLOTS = days.map(function(day, i){ return { day: day, slots: old[i] ? old[i].slots : [{ start: (old[0] && old[0].slots[0] && old[0].slots[0].start) || '08:00', orig: [] }] }; });
+  tournSlotsDraw();
+}
+// Résultat : plages à enregistrer, heure de début (la plus tôt du premier jour) et nouvelle clé de chaque ancienne clé.
+function tournSlotsResult(){
+  const slots = [], map = {}, seen = {};
+  TSLOTS.forEach(function(x){ x.slots.forEach(function(s){
+    const st = tournHm2(s.start); if(!st) return;
+    const key = tournSlotKey(x.day, st);
+    if(!seen[key]){ seen[key] = 1; slots.push({ day: x.day, start: st }); }
+    s.orig.forEach(function(k){ map[k] = key; });
+  }); });
+  const first = TSLOTS[0] ? TSLOTS[0].slots.map(function(s){ return tournHm2(s.start); }).filter(Boolean).sort()[0] : null;
+  return { slots: slots, map: map, keys: Object.keys(seen), start: first || null };
+}
+// Après l'enregistrement : chaque catégorie suit sa plage ; une plage retirée la met « à planifier ».
+async function tournSlotsApply(t, res){
+  let moved = 0, lost = 0;
+  const divs = t ? tournDivs(t.id) : [];
+  for(let i = 0; i < divs.length; i++){
+    const d = divs[i]; if(!d.period) continue;
+    const np = res.map[d.period] || (res.keys.indexOf(d.period) !== -1 ? d.period : null);
+    if(np === d.period) continue;
+    const r = await sb.from('tournament_divisions').update({ period: np }).eq('id', d.id);
+    if(r && r.error) continue;
+    d.period = np; if(np) moved++; else lost++;
+  }
+  return { moved: moved, lost: lost };
 }
 function tournDaysSumTxt(v){
   if(!v.event_date) return 'Choisis la date du tournoi.';
@@ -11627,9 +11749,10 @@ function tournDaysVis(){
   const multi = tfVal('tfMulti') === '2', w = document.getElementById('tfEndWrap');
   if(w) w.style.display = multi ? '' : 'none';
   const set = function(id, txt){ const el = document.getElementById(id); if(el) el.textContent = txt; };
-  set('tfDateLbl', multi ? 'Premier jour' : 'Date'); set('tfStartLbl', multi ? 'Début chaque jour' : 'Début'); set('tfEndLbl', multi ? 'Fin chaque jour' : 'Fin');
+  set('tfDateLbl', multi ? 'Premier jour' : 'Date'); set('tfEndHint', multi ? 'chaque jour' : '');
   const r = tournDatesRead(true);
   set('tfDaysTxt', r.err || tournDaysSumTxt({ event_date: r.event_date, end_date: r.end_date }));
+  if(!r.err || !multi) tournSlotsSync(r.event_date, r.err ? null : r.end_date);
 }
 // Lecture des dates : { event_date, end_date, err }. Plusieurs jours : le dernier jour doit suivre le premier (7 jours au plus).
 function tournDatesRead(quiet){
@@ -11650,12 +11773,17 @@ function openTournEvent(tid){
     ${tcfgFoot(tid, 'saveTournEvent')}</div>`;
   setModal({ kind:'content', title:'Événement', htmlContent: html }); render();
 }
-function saveTournEvent(tid){
+async function saveTournEvent(tid){
   const t = tournById(tid); if(!t) return;
   const name = tfVal('tfName'); if(!name){ showToast('Donne un nom au tournoi', true); return; }
   const dt = tournDatesRead(); if(dt.err){ showToast(dt.err, true); return; }
-  tcfgSave(tid, { name: name, event_date: dt.event_date, end_date: dt.end_date, start_time: tfVal('tfStart') || null, end_time: tfVal('tfEnd') || null, venue: tfVal('tfVenue') || null,
-    settings: tcfgSettings(t, { pm_start: tfVal('tfPm') || '13:00', ev_start: tfVal('tfEv') || '18:00' }) }, 'Événement enregistré');
+  const sr = tournSlotsResult();
+  const ok = await tcfgSave(tid, { name: name, event_date: dt.event_date, end_date: dt.end_date, start_time: sr.start, end_time: tfVal('tfEnd') || null, venue: tfVal('tfVenue') || null,
+    settings: tcfgSettings(t, { slots: sr.slots }) }, null);
+  if(!ok) return;
+  const mv = await tournSlotsApply(t, sr);
+  await loadTournaments(true); render();
+  showToast(mv.lost ? 'Enregistré · ' + mv.lost + (mv.lost > 1 ? ' catégories sont' : ' catégorie est') + ' maintenant à planifier' : 'Événement enregistré', !!mv.lost);
 }
 // ---- Terrains : étiquettes à ajouter ou retirer ----
 var TCOURTS = null;
@@ -12147,7 +12275,7 @@ function tournPrepAllHTML(t){
   const sel = rows.filter(function(x){ return x.s.ok && TPREPSEL[x.d.id]; });
   const anyReady = rows.some(function(x){ return x.s.ok; });
   return `<div class="tn-sec-h tn-prep-bar" style="margin-top:12px;"><span>Toutes les catégories</span><span class="tn-head-r">${anyReady ? `<button type="button" class="btn btn-secondary" onclick="tournPrepSelAll('${t.id}')">${rows.filter(function(x){ return x.s.ok; }).every(function(x){ return TPREPSEL[x.d.id]; }) ? 'Tout décocher' : 'Tout cocher'}</button>` : ''}<button type="button" class="btn btn-primary" ${sel.length ? '' : 'disabled'} onclick="tournLockAll('${t.id}')">${sel.length ? 'Créer les matchs de ' + (sel.length > 1 ? 'ces ' + sel.length + ' catégories' : 'cette catégorie') : (anyReady ? 'Coche les catégories à démarrer' : 'Rien à créer')}</button></span></div>
-    <p class="small" style="color:var(--muted);margin:6px 0 10px;">${tournPeriods(t).length && tournDivs(t.id).some(function(d){ return tournDivPeriod(t, d); }) ? 'Démarre une période d\'un coup avec son bouton, ou coche des catégories une à une. ' : ''}Coche les catégories à démarrer maintenant (par exemple celles du matin) : leurs poules, rondes ou tableaux sont créés d'un coup, avec la répartition affichée dans leur page. Les autres restent à préparer pour plus tard. Les matchs des catégories démarrées entrent ensemble dans la file d'attente : chacune reçoit des terrains.</p>
+    <p class="small" style="color:var(--muted);margin:6px 0 10px;">${tournPeriods(t).length && tournDivs(t.id).some(function(d){ return tournDivPeriod(t, d); }) ? 'Démarre une plage horaire d\'un coup avec son bouton, ou coche des catégories une à une. ' : ''}Coche les catégories à démarrer maintenant (par exemple celles du matin) : leurs poules, rondes ou tableaux sont créés d'un coup, avec la répartition affichée dans leur page. Les autres restent à préparer pour plus tard. Les matchs des catégories démarrées entrent ensemble dans la file d'attente : chacune reçoit des terrains.</p>
     ${(function(){
       const groups = [], byKey = {};
       rows.forEach(function(x){ const k = tournDivPeriod(t, x.d) || ''; if(!byKey[k]){ byKey[k] = []; groups.push(k); } byKey[k].push(x); });
@@ -12156,7 +12284,7 @@ function tournPrepAllHTML(t){
       if(groups.length === 1 && groups[0] === '') return '';
       return groups.map(function(k){
         const g = byKey[k], rdy = g.filter(function(x){ return x.s.ok; }).length;
-        return `<div class="tn-per-h"><b>${k ? escapeHTML(tournPeriodLabel(t, k)) + ' · dès ' + tournPeriodStart(t, k) : 'Sans période'}</b>${k && rdy ? `<button type="button" class="btn btn-primary" onclick="tournStartPeriod('${t.id}','${k}')">Démarrer ${rdy > 1 ? 'ces ' + rdy + ' catégories' : 'cette catégorie'}</button>` : `<small>${g.length - rdy === g.length ? (g.every(function(x){ return x.s.done; }) ? 'Démarrée' : 'Rien de prêt') : ''}</small>`}</div>
+        return `<div class="tn-per-h"><b>${k ? escapeHTML(tournPeriodTitle(t, k)) : 'À planifier'}</b>${k && rdy ? `<button type="button" class="btn btn-primary" onclick="tournStartPeriod('${t.id}','${k}')">Démarrer ${rdy > 1 ? 'ces ' + rdy + ' catégories' : 'cette catégorie'}</button>` : `<small>${g.length - rdy === g.length ? (g.every(function(x){ return x.s.done; }) ? 'Démarrée' : 'Rien de prêt') : ''}</small>`}</div>
           <div class="tn-info-list">${g.map(function(x){ return tournPrepAllRow(t, x); }).join('')}</div>`;
       }).join('');
     })() || `<div class="tn-info-list">${rows.map(function(x){ return tournPrepAllRow(t, x); }).join('')}</div>`}`;
@@ -14576,7 +14704,7 @@ function tournCardsHTML(t, divs, hours, courts, regTxt){
   return card(`openTournDayInfo('${t.id}')`, 'Lieu et horaire',
       escapeHTML(t.venue || 'Lieu à préciser'),
       escapeHTML(tournDateLabel(t)) + (hours ? ' · ' + escapeHTML(hours) : '') + '<br>' + (est.courts ? est.courts + ' terrain' + (est.courts > 1 ? 's' : '') : '<b class="tn-warn-t">Aucun terrain</b>')
-        + (est.matches && est.finish != null ? ' · fin estimée <b class="' + (late ? 'tn-warn-t' : 'tn-ok-t') + '">' + tournHm(est.finish) + '</b>' : ''), late || !est.courts)
+        + (est.matches && est.finish != null ? ' · fin estimée <b class="' + (late ? 'tn-warn-t' : 'tn-ok-t') + '">' + (pl0 && pl0.day ? pl0.day : '') + tournHm(est.finish) + '</b>' : ''), late || !est.courts)
     + card(`openTournFormatsInfo('${t.id}')`, 'Formules',
       est.matches ? est.matches + ' matchs prévus' : 'Aucune catégorie',
       divs.length ? divs.length + ' catégorie' + (divs.length > 1 ? 's' : '') + (est.matches ? ' · ≈ ' + tournFmtMin(est.span) + ' sur ' + (est.courts || 1) + ' terrain' + ((est.courts || 1) > 1 ? 's' : '') : '') : 'Ajoute une catégorie pour commencer', false)
@@ -14592,7 +14720,7 @@ function openTournDayInfo(tid){
   const late = est.finish != null && est.end != null && est.finish > est.end;
   const rows = est.rows.map(function(x){ return `<tr><td><b>${escapeHTML(x.d.name)}</b><small>${x.guess ? 'si complète (' + x.n + ' équipes)' : x.reg + (x.reg > 1 ? ' équipes inscrites' : ' équipe inscrite')}</small></td><td class="num">${x.plan.pool + x.plan.bracket}</td><td class="num">${(function(){ const f = tournDivFinish(t, est, x); return f != null && x.plan.pool + x.plan.bracket ? 'vers ' + tournHm(f) : '—'; })()}</td></tr>`; }).join('');
   const html = `<div class="tn-info">
-    <div class="tn-info-big ${late ? 'warn' : ''}">${est.finish != null && est.matches ? 'Fin estimée vers ' + tournHm(est.finish) : est.matches ? '≈ ' + tournFmtMin(est.span) + ' de tournoi' : 'Pas encore de matchs prévus'}</div>
+    <div class="tn-info-big ${late ? 'warn' : ''}">${est.finish != null && est.matches ? 'Fin estimée ' + (pl && pl.day ? pl.day : '') + 'vers ' + tournHm(est.finish) : est.matches ? '≈ ' + tournFmtMin(est.span) + ' de tournoi' : 'Pas encore de matchs prévus'}</div>
     <p class="small">${est.start != null ? 'Début à ' + tournHm(est.start) + (est.end != null ? ', fin prévue à ' + tournHm(est.end) : '') + '. ' : ''}${est.matches} matchs joués en même temps sur ${est.courts || 1} terrain${(est.courts || 1) > 1 ? 's' : ''} : environ ${tournFmtMin(est.span)} de tournoi, changements de terrain compris.</p>
     ${late ? `<div class="tn-note tn-note-warn">Le tournoi risque de dépasser l'heure de fin d'environ <b>${tournFmtMin(est.finish - est.end)}</b>. Pistes : ajouter des terrains, passer des matchs à 11 points, réduire la taille des poules ou finir en 1 match au lieu de 2 de 3.</div>` : ''}
     ${!est.courts ? `<div class="tn-note tn-note-warn">Aucun terrain n'est configuré : la file d'attente ne pourra appeler aucun match.</div>` : ''}
@@ -14613,20 +14741,20 @@ function tournPeriodLast(t, est){
   const p = used[used.length - 1];
   const mins = est.rows.filter(function(x){ return tournDivPeriod(t, x.d) === p.key; }).reduce(function(s2, x){ return s2 + x.minutes; }, 0);
   const st = tournParseTime(tournPeriodStart(t, p.key));
-  return st == null ? null : { st: st, fin: st + tournSimSpan(t, est.rows.filter(function(x){ return tournDivPeriod(t, x.d) === p.key; })), label: p.label, mins: mins };
+  return st == null ? null : { st: st, fin: st + tournSimSpan(t, est.rows.filter(function(x){ return tournDivPeriod(t, x.d) === p.key; })), label: p.label, mins: mins, day: tournDaysOf(t).length > 1 ? tournDayName(p.day, true).split(' ')[0].toLowerCase() + ' ' : '' };
 }
 function tournPeriodEstimateHTML(t, est){
   const per = tournPeriods(t), courts = Math.max(1, tournCourts(t).length || 1);
   const used = per.filter(function(p){ return est.rows.some(function(x){ return tournDivPeriod(t, x.d) === p.key; }); });
   if(!used.length) return '';
-  return `<div class="tn-info-k">Par période</div><div class="tn-info-list">${used.map(function(p){
+  return `<div class="tn-info-k">Par plage horaire</div><div class="tn-info-list">${used.map(function(p){
     const mins = est.rows.filter(function(x){ return tournDivPeriod(t, x.d) === p.key; }).reduce(function(s2, x){ return s2 + x.minutes; }, 0);
     const st = tournParseTime(tournPeriodStart(t, p.key)), fin = st != null && mins >= 0 ? st + tournSimSpan(t, est.rows.filter(function(x){ return tournDivPeriod(t, x.d) === p.key; })) : null;
-    const evS = tournParseTime(tournEvStart(t)), endS = tournParseTime(t.end_time);
-    const nextStart = p.part === 'am' ? tournParseTime(tournPmStart(t)) : p.part === 'pm' ? (used.some(function(u){ return u.day === p.day && u.part === 'ev'; }) ? evS : endS) : (endS != null && evS != null && endS > evS ? endS : null);
+    const nx = used.slice(used.indexOf(p) + 1).find(function(u){ return u.day === p.day; });
+    const nextStart = nx ? tournParseTime(nx.start) : tournParseTime(t.end_time);
     const late = fin != null && nextStart != null && fin > nextStart;
     const names = est.rows.filter(function(x){ return tournDivPeriod(t, x.d) === p.key; }).map(function(x){ return x.d.name; }).join(', ');
-    return `<div class="tn-info-row" style="cursor:default;"><span><b>${escapeHTML(p.label)}</b><small>${escapeHTML(names)}</small></span><span class="tn-info-r"><b class="${late ? 'tn-warn-t' : ''}" style="font-size:16px;">${fin != null ? tournHm(st) + ' → ' + tournHm(fin) : tournFmtMin(Math.ceil(mins * 1.15 / courts))}</b><em>${late ? 'déborde' : 'fin estimée'}</em></span></div>`;
+    return `<div class="tn-info-row" style="cursor:default;"><span><b>${escapeHTML(tournPeriodTitle(t, p.key))}</b><small>${escapeHTML(names)}</small></span><span class="tn-info-r"><b class="${late ? 'tn-warn-t' : ''}" style="font-size:16px;">${fin != null ? tournHm(st) + ' → ' + tournHm(fin) : tournFmtMin(Math.ceil(mins * 1.15 / courts))}</b><em>${late ? 'déborde' : 'fin estimée'}</em></span></div>`;
   }).join('')}</div>`;
 }
 function openTournFormatsInfo(tid){
@@ -14737,6 +14865,23 @@ function tournPayBoxHTML(pay, solo, n){
   return `<div class="tn-paybox"><div class="tn-pay-t"><b>${amt ? 'Il reste à payer ' + escapeHTML(amt) : 'Il reste à payer ton inscription'}</b><span>${pay.url ? 'Le paiement se fait sur ' + escapeHTML(host || 'le site de l\'organisateur') + '.' : 'Vois avec l\'organisateur pour le paiement.'}${pay.note ? ' ' + escapeHTML(pay.note) : ''} L'organisateur confirmera dans Dinkeo quand il l'aura reçu.</span></div>
     ${pay.url ? `<a class="btn btn-primary tn-pay-go" href="${escapeHTML(pay.url)}" target="_blank" rel="noopener">Payer maintenant</a>` : ''}</div>`;
 }
+// Plage d'une catégorie : un bouton par plage, regroupés par jour, plus « À planifier ».
+function tournWhenPickHTML(t, d){
+  const per = tournPeriods(t); if(!per.length) return '';
+  const cur = d ? (tournDivPeriod(t, d) || '') : (per.length === 1 ? per[0].key : (VIEW.tdLastPer && per.some(function(p){ return p.key === VIEW.tdLastPer; }) ? VIEW.tdLastPer : ''));
+  if(per.length === 1 && (!d || cur)) return `<input type="hidden" id="tdPeriod" value="${escapeHTML(per[0].key)}">`;
+  const days = per.map(function(p){ return p.day; }).filter(function(x, i, a){ return a.indexOf(x) === i; }), multi = tournDaysOf(t).length > 1;
+  const btn = function(k, lb){ return `<button type="button" class="tn-wp${cur === k ? ' on' : ''}" data-k="${escapeHTML(k)}" onclick="tournWhenPick(this)">${escapeHTML(lb)}</button>`; };
+  return tournField('Quand', `<input type="hidden" id="tdPeriod" value="${escapeHTML(cur)}"><div class="tn-wpick">${days.map(function(day){
+      return `<div class="tn-wp-day">${multi ? `<span>${escapeHTML(tournDayName(day, true))}</span>` : ''}<div>${per.filter(function(p){ return p.day === day; }).map(function(p){ return btn(p.key, p.chip); }).join('')}</div></div>`;
+    }).join('')}<div class="tn-wp-day tn-wp-later">${multi ? '<span></span>' : ''}<div>${btn('', 'À planifier plus tard')}</div></div></div>`,
+    'L\'heure où la catégorie commence. Les plages se règlent dans Configuration › Événement. Les joueurs voient le jour et l\'heure à l\'inscription.');
+}
+function tournWhenPick(b){
+  const box = b.closest('.tn-wpick'); if(!box) return;
+  box.querySelectorAll('.tn-wp').forEach(function(x){ x.classList.toggle('on', x === b); });
+  const inp = document.getElementById('tdPeriod'); if(inp) inp.value = b.getAttribute('data-k') || '';
+}
 function openTournForm(id){
   // Tournoi existant : la configuration se fait par sujet (Événement, Terrains, Inscriptions, Paiement…).
   if(id && tournById(id)) return openTournEvent(id);
@@ -14830,7 +14975,7 @@ async function tournSave(id){
   const status = tfVal('tfStatus') || 'draft';
   const dt = tournDatesRead(); if(dt.err){ showToast(dt.err, true); return; }
   const row = {
-    name: name, event_date: dt.event_date, end_date: dt.end_date, start_time: tfVal('tfStart') || null, end_time: tfVal('tfEnd') || null,
+    name: name, event_date: dt.event_date, end_date: dt.end_date, start_time: document.getElementById('tfSlots') ? tournSlotsResult().start : (tfVal('tfStart') || null), end_time: tfVal('tfEnd') || null,
     venue: tfVal('tfVenue') || null, courts: tfVal('tfCourts').split(',').map(function(s){ return s.trim(); }).filter(Boolean).slice(0, 40),
     pool_points: parseInt(tfVal('tfPool'), 10) || 11, bracket_points: parseInt(tfVal('tfBracket'), 10) || 15, final_best_of: parseInt(tfVal('tfFinal'), 10) || 3,
     status: status, reg_open: status === 'open', reg_deadline: tfVal('tfDeadline') || null, notes: tfVal('tfNotes') || null, updated_at: new Date().toISOString()
@@ -14851,7 +14996,7 @@ async function tournSave(id){
     const pay = { amount: amt, amount_nm: amtNm, unit: tfVal('tfPayUnit') === 'player' ? 'player' : 'team', url: url || null, url_nm: (urlNm && urlNm !== url) ? urlNm : null, note: tfVal('tfPayNote') || null };
     row.settings = Object.assign({}, row.settings || (t0 && t0.settings) || {}, { pay: (pay.amount || pay.url || pay.note) ? pay : null });
   }
-  if(document.getElementById('tfPm')){ const t0 = tournById(id); row.settings = Object.assign({}, row.settings || (t0 && t0.settings) || {}, { pm_start: tfVal('tfPm') || '13:00', ev_start: tfVal('tfEv') || '18:00' }); }
+  if(document.getElementById('tfSlots')){ const t0 = tournById(id); row.settings = Object.assign({}, row.settings || (t0 && t0.settings) || {}, { slots: tournSlotsResult().slots }); }
   if(!document.getElementById('tfStatus')){ delete row.reg_open; if(!id){ row.status = 'draft'; row.reg_open = false; } }
   let res, newId = id;
   if(id) res = await sb.from('tournaments').update(row).eq('id', id);
@@ -14916,13 +15061,13 @@ function openTournDivForm(tid, divId){
     </div>
     <div class="tn-grp"><div class="tn-grp-t">${d ? 'Catégorie' : '2. Décris la catégorie'}</div>
       ${tournField('Nom', `<input id="tdName" maxlength="60" value="${escapeHTML(v.name || '')}" placeholder="Mixte 3.5">`)}
+      ${tournWhenPickHTML(t, d)}
       ${tournField('Genre', tournSeg('tdGender', [['mixte','Mixte'],['hommes','Hommes'],['femmes','Femmes'],['ouvert','Ouvert']], v.gender || 'mixte'))}
       <div class="tn-row3">
         ${tournField('Niveau', `<input id="tdLevel" maxlength="20" value="${escapeHTML(v.level || '')}" placeholder="Tous">`)}
         ${tournField('Âge', `<input id="tdAge" maxlength="20" value="${escapeHTML(v.age || '')}" placeholder="Tous">`)}
         ${tournField(`<span id="tdMaxLbl">${r.format === 'rotation' ? 'Joueurs max.' : 'Équipes max.'}</span>`, tournStepper('tdMax', v.max_teams || 12, 2, 64))}
       </div>
-      ${tournPeriods(t).length ? tournField('Période de jeu', tournSel('tdPeriod', [['', 'Pas de période (démarrée à la main)']].concat(tournPeriods(t).map(function(x){ return [x.key, escapeHTML(x.label) + ' · dès ' + tournPeriodStart(t, x.key)]; })), tournDivPeriod(t, d) || ''), 'Dans « Préparer › Toutes », les catégories sont regroupées par période et démarrent ensemble. Les joueurs voient la période à l\'inscription.') : ''}
       ${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}
     </div>
     <div class="tn-form-acts">
@@ -15077,7 +15222,7 @@ async function tournDivSave(tid, divId){
   row.placement = row.placement && tournBronzeAllowed(row);
   row.bronze_match = tournBronzeAllowed(row) && !row.placement && tfVal('tdBronze') === '1';
   if(document.getElementById('tdCourts')){ let cs = []; try{ cs = JSON.parse(tfVal('tdCourts') || '[]'); }catch(e){} row.courts = cs.length ? cs : null; }
-  if(document.getElementById('tdPeriod')){ const pk = tfVal('tdPeriod'); row.period = pk && tournPeriods(tournById(tid)).some(function(x){ return x.key === pk; }) ? pk : null; }
+  if(document.getElementById('tdPeriod')){ const pk = tfVal('tdPeriod'); row.period = pk && tournPeriods(tournById(tid)).some(function(x){ return x.key === pk; }) ? pk : null; if(row.period) VIEW.tdLastPer = row.period; }
   let r;
   if(divId) r = await sb.from('tournament_divisions').update(row).eq('id', divId);
   else { row.tournament_id = tid; row.sort = tournDivs(tid).length; r = await sb.from('tournament_divisions').insert(row); }
@@ -15374,12 +15519,10 @@ function trTeamPicked(R){ return trPicked(R).filter(function(d){ return d.format
 function trSteps(R){ return trTeamPicked(R).length ? ['cats', 'partners', 'review'] : ['cats', 'review']; }
 function trFirst(){ const n = (CURRENT_PROFILE && CURRENT_PROFILE.display_name) || ''; return String(n).trim().split(/\s+/)[0] || ''; }
 function trHour(hm){ const m = String(hm || '').match(/^(\d{1,2}):(\d{2})/); if(!m) return ''; const h = parseInt(m[1], 10); return h + ' h' + (m[2] !== '00' ? ' ' + m[2] : ''); }
-// « Matin · 8 h » : période de la catégorie avec son heure de début.
+// « Samedi 16 janvier · 13 h » : plage de la catégorie (jour et heure de début).
 function trWhen(p, d){
   if(!d || !d.period) return '';
-  const lb = tournPeriodLabel(p, d.period); if(!lb) return '';
-  const h = trHour(tournPeriodStart(p, d.period));
-  return lb + (h ? ' · ' + h : '');
+  return tournPeriodTitle(p, d.period);
 }
 function trDeadline(p){
   if(!p.reg_deadline) return '';
@@ -15428,12 +15571,12 @@ function trCatsHTML(R, p){
   const mines = trMines(p), mineIds = mines.map(function(m){ return m.division_id; });
   let lastHead = null;
   const cards = tournSortDivs(p, p.divisions || []).map(function(d){
-    const head = tournDayHead(p, d), hd = head && head !== lastHead ? `<div class="tr-day">${escapeHTML(head)}</div>` : '';
+    const head = (function(x){ return x === 'À planifier' ? 'Horaire à venir' : x; })(tournDayHead(p, d)), hd = head && head !== lastHead ? `<div class="tr-day">${escapeHTML(head)}</div>` : '';
     lastHead = head;
     const mine = mineIds.indexOf(d.id) !== -1, on = !!R.sel[d.id], full = d.count >= d.max, left = Math.max(0, d.max - d.count);
     const pct = d.max ? Math.min(100, Math.round(100 * d.count / d.max)) : 0;
     const meta = [TOURN_GENDER[d.gender] || '', d.level ? 'Niveau ' + d.level : '', d.age || ''].filter(Boolean).join(' · ');
-    const tags = [trWhen(p, d), TOURN_FMT_SHORT[d.format || 'pools_ko'], d.format === 'rotation' ? 'Inscription individuelle' : 'En équipe de deux'].filter(Boolean);
+    const tags = [tournDaysOf(p).length > 1 && d.period && tournPeriods(p).some(function(x){ return x.key === d.period; }) ? 'Dès ' + trHour(tournPeriodStart(p, d.period)) : trWhen(p, d), TOURN_FMT_SHORT[d.format || 'pools_ko'], d.format === 'rotation' ? 'Inscription individuelle' : 'En équipe de deux'].filter(Boolean);
     return hd + `<button type="button" class="tr-cat${on ? ' on' : ''}${full ? ' full' : ''}${mine ? ' mine' : ''}" ${mine ? 'disabled' : ''} aria-pressed="${on}" onclick="trToggle('${d.id}')">
       <span class="tr-ck" aria-hidden="true">${mine || on ? '✓' : ''}</span>
       <span class="tr-cat-b"><b>${escapeHTML(d.name)}</b>${meta ? `<small>${escapeHTML(meta)}</small>` : ''}<span class="tr-tags">${tags.map(function(x){ return `<i>${escapeHTML(x)}</i>`; }).join('')}</span></span>
