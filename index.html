@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 638">
+<meta name="app-build" content="Version 639">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2670,6 +2670,13 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-wb-ico{display:inline-flex;width:18px;height:18px;color:var(--ball);}
 .tn-wb-ico svg{width:18px;height:18px;}
 .tn-wb-k{margin:12px 0 6px;font-size:12.5px;font-weight:600;color:var(--muted);}
+.tp-stripe .tp-st{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:14px;border:1px solid var(--line-soft);background:rgba(255,255,255,.04);}
+.tp-stripe .tp-st b{font-size:14.5px;}
+.tp-stripe .tp-st small{color:var(--muted);font-size:13px;line-height:1.4;}
+.tp-stripe .tp-st.ok{border-color:rgba(207,234,92,.45);background:rgba(207,234,92,.07);}
+.tp-stripe .tp-st.ok b{color:var(--ball);}
+.tp-stripe .tp-st.warn{border-color:rgba(255,255,255,.18);}
+.tp-stripe .tp-st .btn{align-self:flex-start;margin-top:4px;}
 .tn-wp-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
 .tn-wp{border:1px solid var(--line-soft);background:rgba(255,255,255,.04);color:var(--text);border-radius:999px;padding:8px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;}
 .tn-wp.on{background:var(--ball);border-color:var(--ball);color:var(--court);}
@@ -11601,7 +11608,7 @@ function tournSettingsHTML(t){
     tile('cats', divs.length ? 'ok' : 'todo', 'Catégories', divs.length ? divs.length + ' catégorie' + (divs.length > 1 ? 's' : '') : 'Aucune catégorie', divs.length ? cap + ' place' + (cap > 1 ? 's' : '') + (est.matches ? ' · ' + est.matches + ' matchs prévus' : '') : 'Ajoute la première', '+ Ajouter'),
     tile('courts', courts.length ? 'ok' : 'todo', 'Terrains', courts.length ? courts.length + ' terrain' + (courts.length > 1 ? 's' : '') : 'Aucun terrain', courts.length ? escapeHTML(courts.slice(0, 5).join(', ') + (courts.length > 5 ? '…' : '')) : 'Nécessaires pour l\'horaire'),
     tile('reg', t.status === 'draft' ? '' : 'ok', 'Inscriptions', t.status === 'open' ? 'Ouvertes' + (dl ? ' ' + dl : '') : st[0], nReg + (cap ? ' / ' + cap : '') + ' équipe' + (nReg > 1 ? 's' : '') + (nWait ? ' · ' + nWait + ' en attente' : ''), t.status === 'draft' ? 'Ouvrir' : ''),
-    tile('pay', pay || free ? 'ok' : 'todo', 'Paiement', free ? 'Gratuit' : pay ? escapeHTML(tournPayRangeTxt(pay) || 'Lien de paiement') : 'Pas encore configuré', free ? 'Aucun paiement demandé' : pay ? escapeHTML(pay.url ? 'Payé sur ' + tournPayHost(pay.url) : 'Sans lien de paiement') : 'Prix, tarifs membre et lien', pay || free ? '' : 'Configurer'),
+    tile('pay', pay || free ? 'ok' : 'todo', 'Paiement', free ? 'Gratuit' : pay ? escapeHTML(tournPayRangeTxt(pay) || 'Lien de paiement') : 'Pas encore configuré', free ? 'Aucun paiement demandé' : pay ? escapeHTML(pay.stripe ? 'Par carte, versé au centre (Stripe)' : pay.url ? 'Payé sur ' + tournPayHost(pay.url) : 'Sans lien de paiement') : 'Prix, tarifs membre et lien', pay || free ? '' : 'Configurer'),
     tile('adv', '', 'Avancé', tournTestOn(t) ? 'Mode test actif' : 'Mode test, suppression', '', '')
   ].join('');
   let lastHead = null;
@@ -11820,20 +11827,25 @@ function openTournPaySheet(tid){
         <div id="tpNmWrap" style="${dual ? '' : 'display:none;'}">${tournField('Prix non-membre ($)', `<input id="tfPayAmtNm" inputmode="decimal" maxlength="8" value="${money(x.amount_nm)}" placeholder="Ex. 50" oninput="tpsSync()">`)}</div>
       </div>
       <div class="tcfg-q"><span class="tcfg-qn">3</span><b>Où payer ?</b></div>
+      ${tournSeg('tpWhere', [['card','<b>Par carte, dans Dinkeo</b><small>Versé directement au centre</small>'],['link','<b>Lien externe</b><small>Site ou boutique du centre</small>']], x.stripe || !x.url ? 'card' : 'link', 'tpsSync', 'tn-seg-st tn-seg-2')}
+      <div id="tpCard" style="margin:12px 0 14px;${x.stripe || !x.url ? '' : 'display:none;'}"><div id="tpStripe" class="tp-stripe" data-org="${escapeHTML(t.organization_id || '')}"><p class="small">Vérification du compte Stripe du centre…</p></div></div>
+      <div id="tpLink" style="margin:12px 0 0;${x.stripe || !x.url ? 'display:none;' : ''}">
       ${tournField('<span id="tpUrlLbl">' + (dual ? 'Lien de paiement (membres)' : 'Lien de paiement') + '</span>', `<input id="tfPayUrl" type="url" maxlength="400" value="${escapeHTML(x.url || '')}" placeholder="https://…" oninput="tpsSync()">`, 'La page où on paie, sur le site du Centre par exemple.')}
       <div id="tpUrlNmWrap" style="${dual ? '' : 'display:none;'}">${tournField('Lien pour les non-membres', `<input id="tfPayUrlNm" type="url" maxlength="400" value="${escapeHTML(x.url_nm || '')}" placeholder="Facultatif : si la boutique a un produit distinct" oninput="tpsSync()">`)}</div>
-      ${tournField('Consigne', `<textarea id="tfPayNote" rows="2" maxlength="300" placeholder="Indique les deux noms dans la note du paiement." oninput="tpsSync()">${escapeHTML(x.note || '')}</textarea>`, 'Dinkeo ne reçoit pas l\'argent : coche « Paiement reçu » dans Inscrits quand il arrive.')}
+      </div>
+      ${tournField('Consigne', `<textarea id="tfPayNote" rows="2" maxlength="300" placeholder="Indique les deux noms dans la note du paiement." oninput="tpsSync()">${escapeHTML(x.note || '')}</textarea>`, 'Facultatif. Le joueur la voit à côté du bouton de paiement.')}
       <div class="tcfg-preview" id="tpPreview"></div>
     </div>
     ${tcfgFoot(tid, 'saveTournPay')}</div>`;
   setModal({ kind:'content', title:'Paiement', htmlContent: html }); render();
-  setTimeout(tpsSync, 0);
+  setTimeout(function(){ tpsSync(); tpsStripeLoad(); }, 0);
 }
 // Affiche ou cache les champs selon les réponses, et met l'aperçu à jour.
 function tpsSync(){
   const paid = tfVal('tpPaid') === '1', dual = tfVal('tpDual') === '1', unit = tfVal('tfPayUnit') === 'team' ? 'team' : 'player';
   const show = function(id, on){ const el = document.getElementById(id); if(el) el.style.display = on ? '' : 'none'; };
-  show('tpBody', paid); show('tpNmWrap', dual); show('tpUrlNmWrap', dual);
+  const card = tfVal('tpWhere') !== 'link';
+  show('tpBody', paid); show('tpNmWrap', dual); show('tpUrlNmWrap', dual); show('tpCard', card); show('tpLink', !card);
   const lb = document.getElementById('tpAmtLbl'); if(lb) lb.textContent = dual ? 'Prix membre' : 'Prix';
   const ul = document.getElementById('tpUrlLbl'); if(ul) ul.textContent = dual ? 'Lien de paiement (membres)' : 'Lien de paiement';
   const pv = document.getElementById('tpPreview'); if(!pv) return;
@@ -11851,7 +11863,7 @@ function tpsSync(){
     lines.push(['Équipe (inscrite par un membre)', tournMoney(tournPrice(pay, true))]);
     lines.push(['Équipe (inscrite par un non-membre)', tournMoney(tournPrice(pay, false))]);
   } else lines.push([unit === 'player' ? 'Une équipe de deux' : 'Une équipe', tournMoney(unit === 'player' ? pay.amount * 2 : pay.amount)]);
-  pv.innerHTML = `<span class="tn-k">Aperçu pour les joueurs</span><div class="tcfg-pv-chip">${escapeHTML(tournPayRangeTxt(pay))}</div>${lines.map(function(l){ return `<div class="tcfg-pv-row"><span>${escapeHTML(l[0])}</span><b>${escapeHTML(l[1])}</b></div>`; }).join('')}<p>${pay.url ? 'Bouton « Payer » vers ' + escapeHTML(tournPayHost(pay.url)) + (pay.url_nm ? ' (et un lien distinct pour les non-membres)' : '') + '.' : 'Pas de lien : les joueurs verront seulement le montant et ta consigne.'}</p>`;
+  pv.innerHTML = `<span class="tn-k">Aperçu pour les joueurs</span><div class="tcfg-pv-chip">${escapeHTML(tournPayRangeTxt(pay))}</div>${lines.map(function(l){ return `<div class="tcfg-pv-row"><span>${escapeHTML(l[0])}</span><b>${escapeHTML(l[1])}</b></div>`; }).join('')}<p>${card ? 'Bouton « Payer par carte » : le joueur paie dans Dinkeo et l\'argent va directement au centre. L\'inscription passe à « Payé » toute seule.' : pay.url ? 'Bouton « Payer » vers ' + escapeHTML(tournPayHost(pay.url)) + (pay.url_nm ? ' (et un lien distinct pour les non-membres)' : '') + '.' : 'Pas de lien : les joueurs verront seulement le montant et ta consigne.'}</p>`;
 }
 function saveTournPay(tid){
   const t = tournById(tid); if(!t) return;
@@ -11859,15 +11871,65 @@ function saveTournPay(tid){
   const money = function(fid){ const v = Math.round((parseFloat(tfVal(fid).replace(',', '.').replace(/[^0-9.]/g, '')) || 0) * 100) / 100; return v > 0 ? v : null; };
   const link = function(fid){ let u = tfVal(fid); if(u && !/^https?:\/\//i.test(u)) u = 'https://' + u; return u; };
   const bad = function(u){ return u && !/^https?:\/\/[^\s\/]+\.[^\s]+$/i.test(u); };
-  const dual = tfVal('tpDual') === '1', url = link('tfPayUrl'), urlNm = dual ? link('tfPayUrlNm') : '';
+  const dual = tfVal('tpDual') === '1', card = tfVal('tpWhere') !== 'link', url = card ? '' : link('tfPayUrl'), urlNm = dual && !card ? link('tfPayUrlNm') : '';
   if(bad(url) || bad(urlNm)){ showToast('Un lien de paiement ne semble pas valide', true); return; }
   let amt = money('tfPayAmt'), nm = dual ? money('tfPayAmtNm') : null;
   if(!amt && nm){ amt = nm; nm = null; }
   if(nm === amt) nm = null;
+  if(card && !amt){ showToast('Entre le prix : il sera payé par carte', true); return; }
   if(!amt && !url){ showToast('Entre au moins un prix ou un lien', true); return; }
   if(dual && amt && !nm){ showToast('Entre le prix non-membre, ou choisis « Un prix pour tous »', true); return; }
-  const pay = { amount: amt, amount_nm: nm, unit: tfVal('tfPayUnit') === 'team' ? 'team' : 'player', url: url || null, url_nm: urlNm && urlNm !== url ? urlNm : null, note: tfVal('tfPayNote') || null };
+  const pay = { amount: amt, amount_nm: nm, unit: tfVal('tfPayUnit') === 'team' ? 'team' : 'player', url: url || null, url_nm: urlNm && urlNm !== url ? urlNm : null, note: tfVal('tfPayNote') || null, stripe: card };
   tcfgSave(tid, { settings: tcfgSettings(t, { pay: pay, pay_free: false }) }, 'Paiement enregistré');
+}
+// ---- Paiement par carte : compte Stripe du centre (Stripe Connect) ----
+// Le centre relie son propre compte Stripe ; l'argent des inscriptions va directement chez lui (Dinkeo ne reçoit rien).
+// Appel d'une fonction serveur avec la réponse JSON, même en cas d'erreur (message lisible).
+async function dkFn(name, body){
+  if(SIM) return { error: 'Indisponible en simulation.' };
+  try{
+    const ss = await sb.auth.getSession(), tok = ss && ss.data && ss.data.session ? ss.data.session.access_token : SUPABASE_ANON_KEY;
+    const r = await fetch(SUPABASE_URL + '/functions/v1/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, apikey: SUPABASE_ANON_KEY }, body: JSON.stringify(body || {}) });
+    let j = null; try{ j = await r.json(); }catch(e){}
+    return j || { error: 'Réponse invalide du serveur (' + r.status + ').' };
+  }catch(e){ return { error: 'Connexion impossible.' }; }
+}
+function tpsIsOrgAdmin(){ return !!(CURRENT_PROFILE && (CURRENT_PROFILE.role === 'admin' || CURRENT_PROFILE.is_super_admin)); }
+var TPS_STRIPE = null; // { org, state, name, error }
+function tpsStripeHTML(){
+  const S = TPS_STRIPE, adm = tpsIsOrgAdmin();
+  if(!S || S.loading) return `<p class="small">Vérification du compte Stripe du centre…</p>`;
+  if(S.error) return `<div class="tp-st warn"><b>Paiement par carte pas encore disponible</b><small>${escapeHTML(S.error)}</small></div>`;
+  if(S.state === 'ready') return `<div class="tp-st ok"><b>✓ Compte Stripe du centre connecté${S.name ? ' · ' + escapeHTML(S.name) : ''}</b><small>L'argent va directement dans le compte du centre, frais Stripe déduits. Dinkeo ne reçoit rien. Une inscription payée passe à « Payé » toute seule ; les remboursements se font dans le tableau de bord Stripe du centre.</small></div>`;
+  const pending = S.state === 'pending';
+  return `<div class="tp-st warn"><b>${pending ? 'Inscription Stripe à terminer' : 'Le centre n\'a pas encore relié son compte Stripe'}</b><small>${pending ? 'Stripe attend encore quelques renseignements (entreprise, compte bancaire) avant d\'accepter les paiements.' : 'Le centre se connecte à son propre compte Stripe (ou en crée un). L\'argent des inscriptions ira directement dans son compte bancaire.'}</small>
+    ${adm ? `<button type="button" class="btn btn-primary" onclick="tpsStripeConnect(this)">${pending ? 'Terminer sur Stripe' : 'Connecter le compte Stripe du centre'}</button>` : `<small>Un administrateur du centre doit faire cette étape.</small>`}</div>`;
+}
+function tpsStripeDraw(){ const el = document.getElementById('tpStripe'); if(el) el.innerHTML = tpsStripeHTML(); }
+async function tpsStripeLoad(){
+  const el = document.getElementById('tpStripe'); if(!el) return;
+  const org = el.getAttribute('data-org');
+  TPS_STRIPE = { org: org, loading: true }; tpsStripeDraw();
+  const r = await dkFn('stripe-connect', { action: 'status', organization_id: org });
+  TPS_STRIPE = r && r.error ? { org: org, error: r.error } : { org: org, state: (r && r.state) || 'none', name: (r && r.name) || '' };
+  tpsStripeDraw();
+}
+async function tpsStripeConnect(btn){
+  if(!TPS_STRIPE || !TPS_STRIPE.org) return;
+  if(btn){ btn.disabled = true; btn.textContent = 'Ouverture de Stripe…'; }
+  const r = await dkFn('stripe-connect', { action: 'link', organization_id: TPS_STRIPE.org, return_url: location.origin + location.pathname });
+  if(r && r.url){ location.href = r.url; return; }
+  if(btn){ btn.disabled = false; btn.textContent = 'Réessayer'; }
+  showAlert('Stripe : ' + ((r && r.error) || 'erreur inconnue'));
+}
+// Joueur : payer son inscription par carte (page de paiement Stripe du centre), puis retour dans Dinkeo.
+async function trPayCard(teamId, btn){
+  const tid = (TREG && TREG.id) || (TOURN_PUB && TOURN_PUB.id);
+  if(btn){ btn.disabled = true; btn.textContent = 'Ouverture du paiement…'; }
+  const r = await dkFn('stripe-checkout', { action: 'pay', team_id: teamId, return_url: tournLink(tid) });
+  if(r && r.url){ location.href = r.url; return; }
+  if(btn){ btn.disabled = false; btn.textContent = 'Payer par carte'; }
+  showAlert((r && r.error) || 'Le paiement n\'a pas pu être ouvert.');
 }
 // ---- Avancé : mode test, suppression ----
 function openTournAdvanced(tid){
@@ -14744,7 +14806,7 @@ function tournPay(t){
   const amount = parseFloat(x.amount), nm = parseFloat(x.amount_nm), url = okUrl(x.url), urlNm = okUrl(x.url_nm);
   if(!(amount > 0) && !(nm > 0) && !url && !x.note) return null;
   const a = amount > 0 ? amount : 0, b = nm > 0 ? nm : 0;
-  return { amount: a || b, amount_nm: b, unit: x.unit === 'player' ? 'player' : 'team', url: url || urlNm, url_nm: urlNm, note: String(x.note || ''),
+  return { amount: a || b, amount_nm: b, unit: x.unit === 'player' ? 'player' : 'team', url: url || urlNm, url_nm: urlNm, note: String(x.note || ''), stripe: !!x.stripe,
     dual: !!(a && b && a !== b) || !!(urlNm && url && urlNm !== url) };
 }
 // Prix et lien pour un membre (true) ou un non-membre (false) : un seul tarif, comme avant.
@@ -15365,7 +15427,7 @@ function tournTeamPanelHTML(id){
       <button type="button" class="jp-pill ${x.partner_confirmed ? 'ok' : 'w'}" onclick="tournTeamPatch('${x.id}', { partner_confirmed: ${x.partner_confirmed ? 'false' : 'true'} })">${x.partner_confirmed ? 'Partenaire confirmé' : 'Partenaire : en attente (confirmer)'}</button>
       <button type="button" class="jp-pill ${x.paid ? 'ok' : 'w'}" onclick="tournPayToggle('${x.id}', true)">${x.paid ? 'Payé' : 'À payer'}</button>
     </div>
-    ${x.paid ? `<div class="tn-paid"><span>${x.paid_at ? 'Payé le ' + escapeHTML(tournPaidWhen(x.paid_at)) : 'Payé'}${x.paid_by ? ' · confirmé par ' + escapeHTML(x.paid_by) : ''}</span><button type="button" class="tn-linkbtn" onclick="tournPayCopy('${x.id}')">Copier le message pour les joueurs</button></div>` : ''}
+    ${x.paid ? `<div class="tn-paid"><span>${x.paid_at ? 'Payé le ' + escapeHTML(tournPaidWhen(x.paid_at)) : 'Payé'}${x.paid_by === 'Carte (Stripe)' ? ' · par carte (Stripe)' : x.paid_by ? ' · confirmé par ' + escapeHTML(x.paid_by) : ''}</span><button type="button" class="tn-linkbtn" onclick="tournPayCopy('${x.id}')">Copier le message pour les joueurs</button></div>` : ''}
     <p class="small" style="color:var(--muted);">${x.status === 'waitlist' ? 'Sur la liste d\'attente' : 'Inscrite'} depuis le ${escapeHTML(new Date(x.created_at).toLocaleDateString('fr-CA', { day:'numeric', month:'long' }))}${t ? ' · ' + escapeHTML(t.name) : ''}.</p>
     <div class="tn-form-acts">
       ${x.status === 'waitlist' ? `<button type="button" class="btn btn-primary" onclick="tournPromote('${x.id}')">Donner la place</button>` : ''}
@@ -15431,11 +15493,12 @@ function tournExportCSV(tid){
 }
 
 // ---- Côté joueur : lien public, inscription, invitations du partenaire ----
-var TOURN_LINK = null, TOURN_PUB = null, TOURN_PUB_FOR = null, TREG = null;
+var TOURN_LINK = null, TOURN_PUB = null, TOURN_PUB_FOR = null, TREG = null, TOURN_PAYE = null;
 var MY_TOURNS = [], MY_TOURNS_AT = 0, MY_TOURNS_LOADING = false;
 (function(){
   try{
-    const q = new URLSearchParams(location.search), t = q.get('t');
+    const q = new URLSearchParams(location.search), t = q.get('t'), pd = q.get('paye');
+    if(pd && /^[0-9a-f-]{36}$/i.test(pd)){ TOURN_PAYE = pd; q.delete('paye'); }
     if(t && /^[0-9a-f-]{36}$/i.test(t)){
       TOURN_LINK = t;
       try{ localStorage.setItem('dinkeo_tourn', t); }catch(e){}
@@ -15472,12 +15535,16 @@ function tournLoginCardHTML(){
 // Étapes : Catégories → Partenaires (s'il y a au moins une catégorie en équipe) → Confirmation, puis un écran
 // de réussite avec les prochaines étapes (partenaire, paiement, calendrier, notifications).
 // Un joueur déjà inscrit voit le suivi de chacune de ses inscriptions.
+function tournRegMineView(){ if(!TREG) return; const id = TREG.id; MODAL = null; openTournRegister(id); }
 function tournRegMore(){ if(!TREG) return; const id = TREG.id; MODAL = null; openTournRegister(id, true); }
 function openTournRegister(id, more){
   TREG = { id: id, data: null, sel: {}, order: [], step: 'cats', busy: false, done: null, more: !!more, err: '', member: null };
   setModal({ kind:'content', title:'Inscription', htmlContent: function(){ return tournRegHTML(); }, treg: true });
   render();
-  sb.rpc('tournament_public', { p_id: id }).then(function(r){
+  // Retour de la page de paiement Stripe : on confirme le paiement avant d'afficher le suivi.
+  const paye = TOURN_PAYE; TOURN_PAYE = null;
+  (paye ? dkFn('stripe-checkout', { action: 'sync', team_id: paye }).then(function(r){ showToast(r && r.paid ? 'Paiement reçu. Merci !' : 'Paiement en cours de confirmation : il apparaîtra sous peu.', !(r && r.paid)); }) : Promise.resolve())
+  .then(function(){ return sb.rpc('tournament_public', { p_id: id }); }).then(function(r){
     if(!TREG || TREG.id !== id) return;
     TREG.data = (r && !r.error && r.data) ? r.data : { ok:false, error: (r && r.error && r.error.message) || 'Tournoi introuvable.' };
     if(TREG.data.ok && TREG.member === null) TREG.member = trMemberPref(TREG.data);
@@ -15735,7 +15802,7 @@ function trDoneHTML(R, p){
     const payers = []; reg.forEach(function(x){ trPayers(pay0, x.solo, x.m1, x.m2).forEach(function(m){ payers.push(m); }); });
     const groups = pay0.amount ? trPayGroups(pay0, payers) : [];
     const total = groups.reduce(function(s, g){ return s + g.amount; }, 0), detail = trPayDetail(pay0, groups);
-    steps.push({ t: 'Paie l\'inscription' + (total ? ' : ' + escapeHTML(tournMoney(total)) : ''), s: (detail ? escapeHTML(detail) + '. ' : '') + (pay0.url ? 'Le paiement se fait sur ' + escapeHTML(tournPayHost(pay0.url) || 'le site de l\'organisateur') + '.' : 'Vois avec l\'organisateur.') + (pay0.note ? ' ' + escapeHTML(pay0.note) : ''), b: trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]) });
+    steps.push({ t: 'Paie l\'inscription' + (total ? ' : ' + escapeHTML(tournMoney(total)) : ''), s: (detail ? escapeHTML(detail) + '. ' : '') + (p.stripe ? 'Paiement par carte, versé directement au centre.' : pay0.url ? 'Le paiement se fait sur ' + escapeHTML(tournPayHost(pay0.url) || 'le site de l\'organisateur') + '.' : 'Vois avec l\'organisateur.') + (pay0.note ? ' ' + escapeHTML(pay0.note) : ''), b: p.stripe ? `<button type="button" class="btn btn-primary" onclick="tournRegMineView()">Payer par carte</button>` : trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]) });
   }
   if(p.event_date) steps.push({ t: 'Garde la date', s: escapeHTML(tournDateLabel(p)) + (p.venue ? ' · ' + escapeHTML(p.venue) : '') + '.', b: `<button type="button" class="btn btn-secondary" onclick="tournIcs()">Ajouter à mon calendrier</button>` });
   if(typeof PUSH_SUBSCRIBED !== 'undefined' && !PUSH_SUBSCRIBED) steps.push({ t: 'Active les notifications', s: 'Le jour du tournoi, ton téléphone sonne quand ton match est appelé et t\'indique ton terrain.', b: `<button type="button" class="btn btn-secondary" onclick="togglePushNotifications()">Activer</button>` });
@@ -15767,7 +15834,8 @@ function trMinesHTML(p, mines){
     if(pay0) st.push({ on: !!m.paid, w: !m.paid, t: m.paid ? 'Payé' : 'À payer' + (due ? ' · ' + tournMoney(due) : '') });
     const acts = [];
     if(!solo && !m.partner_confirmed && iAmP1) acts.push(`<button type="button" class="btn btn-secondary" onclick="trShare('${p.id}')">Relancer ${escapeHTML(String(m.p2_name || '').split(' ')[0])}</button>`);
-    if(pay0 && pay0.url && !m.paid && !wait && iAmP1) acts.push(trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]));
+    if(p.stripe && pay0 && pay0.amount && !m.paid && !wait && iAmP1) acts.push(`<button type="button" class="btn btn-primary" onclick="trPayCard('${m.id}', this)">Payer par carte${due ? ' · ' + escapeHTML(tournMoney(due)) : ''}</button>`);
+    else if(pay0 && pay0.url && !m.paid && !wait && iAmP1) acts.push(trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]));
     const detail = dual ? trPayDetail(pay0, groups) : '';
     return `<section class="tr-mine"><div class="tr-mine-h"><b>${escapeHTML(d.name || '')}</b>${trWhen(p, d) ? `<span>${escapeHTML(trWhen(p, d))}</span>` : ''}</div>
       <p class="small" style="margin:4px 0 0;color:var(--muted);">${solo ? 'Nouveau partenaire à chaque ronde' : 'Avec ' + escapeHTML(iAmP1 ? m.p2_name : m.p1_name)}</p>
