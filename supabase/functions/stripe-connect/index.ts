@@ -67,6 +67,8 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === 'link') {
+      // Point de terminaison Stripe (avis de paiement) : créé automatiquement la première fois.
+      await fetch(SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/stripe-webhook?setup=1').catch(() => null);
       let acctId = row && row.stripe_account_id;
       if (!acctId) {
         const { data: org } = await admin.from('organizations').select('name').eq('id', orgId).maybeSingle();
