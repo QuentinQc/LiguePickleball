@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 631">
+<meta name="app-build" content="Version 632">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2194,6 +2194,35 @@ body.desk .rp-grid > .card{margin:0;}
 .wl-who b{font-size:16px;}
 .wl-who small{display:block;color:var(--muted);font-size:12px;margin-top:2px;}
 .wl-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+.wl-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;}
+.wl-head .btn{width:auto;}
+.wl-list{display:flex;flex-direction:column;gap:10px;}
+.wl-row{align-items:flex-start;}
+.wl-row .wl-acts{flex:1 1 100%;margin-top:0;}
+.wl-row .wl-acts .btn{flex:0 1 auto;min-width:0;width:auto;padding:9px 14px;}
+.wl-row .wl-acts .btn-ghost-danger{margin-left:auto;}
+.wl-ord{display:flex;flex-direction:column;align-items:center;gap:4px;flex:none;}
+.wl-ord button{background:none;border:1px solid var(--line-soft);color:var(--muted);border-radius:8px;width:34px;height:24px;font-size:11px;line-height:1;cursor:pointer;}
+.wl-ord button:hover:not(:disabled){color:var(--ball);border-color:var(--ball);}
+.wl-ord button:disabled{opacity:.3;cursor:default;}
+.wl-note{margin:6px 0 0;font-size:13px;color:var(--text);background:rgba(255,255,255,.04);border-left:3px solid var(--ball);padding:6px 10px;border-radius:6px;white-space:pre-wrap;word-break:break-word;}
+.wl-hist{margin-top:8px;font-size:12px;color:var(--muted);}
+.wl-hist summary{cursor:pointer;color:var(--muted);}
+.wl-hist ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;}
+.wl-hist li span{display:inline-block;min-width:92px;color:var(--text);opacity:.8;}
+.wl-donebox{margin-top:16px;border-top:1px solid var(--line-soft);padding-top:12px;}
+.wl-donebox>summary{cursor:pointer;font:600 15px var(--font-display);color:var(--muted);letter-spacing:.02em;margin-bottom:10px;}
+.wl-done{opacity:.85;}
+.wl-done .wl-acts{flex:0 0 auto;}
+.wl-add input:not([type=checkbox]){width:100%;box-sizing:border-box;}
+.wl-lbl{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px;}
+.wl-cand{width:100%;text-align:left;background:none;border:0;color:inherit;font:inherit;cursor:pointer;}
+.wl-plus{color:var(--ball);font:600 20px var(--font-display);margin-left:auto;}
+@media (max-width:640px){
+  .wl-row{gap:10px;padding:12px;}
+  .wl-row .wl-acts{gap:6px;}
+  .wl-row .wl-acts .btn,.wl-row .wl-acts .btn-ghost-danger{padding:8px 11px;font-size:14px;}
+}
 .wl-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;flex:1 1 280px;}
 .wl-acts .btn{width:auto;padding:9px 14px;font-size:14px;}
 .wo-card{border:1px solid var(--ball) !important;background:rgba(207,234,92,.08) !important;}
@@ -10541,63 +10570,377 @@ function adminLeagueCardHTML(lg){
 }
 
 
-// ==================== Liste d'attente (ligue complète) ====================
-// Les personnes qui ont signalé leur intérêt pour une ligue complète, par ordre d'arrivée.
-// L'organisateur offre une place (la personne a 48 h pour l'accepter dans l'app), l'ajoute
-// comme remplaçant en attendant (elle garde son rang) ou la retire de la liste.
-function waitlistFor(leagueId){
-  return (ALL_JOIN_REQUESTS || []).filter(function(r){ return r.status === 'pending' && r.kind === 'interest' && r.league_id === leagueId; })
-    .sort(function(a, b){ return String(a.created_at).localeCompare(String(b.created_at)); });
+// ==================== Liste d'attente (par ligue) ====================
+// Table league_waitlist : tout le monde, qu'il vienne de l'app (ligue complète), des remplaçants
+// ou d'un ajout à la main (avec ou sans compte). Rien n'est effacé : une personne traitée
+// (placée, a refusé, retirée) passe dans « Traités » avec son historique.
+let WAITLIST = [], WAITLIST_AT = 0;
+async function loadWaitlist(){
+  try{
+    const r = await sb.from('league_waitlist').select('*').order('rank', { ascending:true });
+    WAITLIST = r.error ? [] : (r.data || []);
+    WAITLIST_AT = Date.now();
+  }catch(e){ WAITLIST = []; }
 }
-function waitlistOfferState(r){
-  if(!r.offered_at) return null;
-  const left = new Date(r.offer_expires_at).getTime() - Date.now();
-  if(left <= 0) return { expired: true, label: 'Offre expirée sans réponse' };
-  const h = Math.max(1, Math.round(left / 3600000));
-  return { expired: false, label: 'Place offerte · réponse attendue d\'ici ' + h + ' h' };
+function wlActive(e){ return e.status === 'waiting' || e.status === 'offered'; }
+function wlSort(a, b){ return (Number(a.rank) || 0) - (Number(b.rank) || 0) || String(a.created_at).localeCompare(String(b.created_at)); }
+function waitlistFor(leagueId){
+  return (WAITLIST || []).filter(function(e){ return e.league_id === leagueId && wlActive(e); }).sort(wlSort);
+}
+function wlDoneFor(leagueId){
+  return (WAITLIST || []).filter(function(e){ return e.league_id === leagueId && !wlActive(e); })
+    .sort(function(a, b){ return String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)); });
+}
+function wlById(id){ return (WAITLIST || []).find(function(e){ return e.id === id; }) || null; }
+function wlJR(e){ return e && e.join_request_id ? ((ALL_JOIN_REQUESTS || []).find(function(r){ return r.id === e.join_request_id; }) || null) : null; }
+function wlLastOffer(e){ const h = (e.history || []).slice().reverse().find(function(x){ return /^Place offerte/.test(x.what || ''); }); return h ? h.at : null; }
+function waitlistOfferState(e){
+  if(e.status !== 'offered') return null;
+  const r = wlJR(e);
+  if(r && r.offer_expires_at){
+    const left = new Date(r.offer_expires_at).getTime() - Date.now();
+    if(left <= 0) return { expired: true, app: true, label: 'Offre expirée sans réponse' };
+    const h = Math.max(1, Math.round(left / 3600000));
+    return { expired: false, app: true, label: 'Place offerte · réponse dans l\'app d\'ici ' + h + ' h' };
+  }
+  const at = wlLastOffer(e);
+  return { expired: false, app: false, label: 'Place offerte' + (at ? ' le ' + fdl(String(at).slice(0, 10)) : '') + ' · en attente de sa réponse' };
+}
+function wlName(e){ return e.name || e.contact || '—'; }
+function wlMe(){ return (CURRENT_PROFILE && (CURRENT_PROFILE.display_name || CURRENT_PROFILE.email)) || null; }
+function wlNow(){ return new Date().toISOString().replace(/\.\d+Z$/, 'Z'); }
+function wlLeagueName(id){ const l = (LEAGUES || []).find(function(x){ return x.id === id; }); return l ? (l.schedule_label || l.name) : 'Autre ligue'; }
+// Remplaçant de la ligue affichée qui correspond à l'entrée (id noté, compte relié, sinon même nom).
+function wlSubFor(e){
+  const pool = DATA.substitutePool || [];
+  if(e.league_id !== CURRENT_LEAGUE_ID) return null;
+  let s = e.sub_id ? pool.find(function(x){ return x.id === e.sub_id; }) : null;
+  if(!s && e.profile_id){
+    const lk = (LEAGUE_PLAYER_LINKS || []).find(function(l){ return l.profile_id === e.profile_id && l.substitute_id; });
+    if(lk) s = pool.find(function(x){ return x.id === lk.substitute_id; });
+  }
+  if(!s){ const n = normPersonName(e.name); s = pool.find(function(x){ return normPersonName(x.name) === n; }); }
+  return s || null;
+}
+function wlPlayerFor(e){
+  if(e.league_id !== CURRENT_LEAGUE_ID) return null;
+  const pl = DATA.players || [];
+  if(e.profile_id){
+    const lk = (LEAGUE_PLAYER_LINKS || []).find(function(l){ return l.profile_id === e.profile_id && l.player_id; });
+    if(lk){ const p = pl.find(function(x){ return x.id === lk.player_id; }); if(p) return p; }
+  }
+  const n = normPersonName(e.name);
+  return pl.find(function(x){ return normPersonName(x.name) === n; }) || null;
+}
+// Présence d'un remplaçant dans la ligue : soirs où il s'est dit disponible et soirs où il a joué.
+function wlSubAttendance(subId){
+  const enc = 'sub::' + subId, today = fmtDate(new Date());
+  let n = 0, dispo = 0, played = 0;
+  (DATA.sessions || []).forEach(function(s){
+    if(!s.date || String(s.date) > today) return;
+    n++;
+    if((s.availableSubs || []).indexOf(subId) !== -1) dispo++;
+    if((s.groupsData || []).some(function(gd){ return Object.keys(gd.substitutes || {}).some(function(k){ return gd.substitutes[k] === enc; }) || (gd.extras || []).indexOf(enc) !== -1; })) played++;
+  });
+  return { n: n, dispo: dispo, played: played };
+}
+// La même personne sur la liste d'une autre ligue (même compte, sinon même nom).
+function wlElsewhere(e){
+  const n = normPersonName(e.name);
+  return (WAITLIST || []).filter(function(x){
+    return x.league_id !== e.league_id && wlActive(x) && ((e.profile_id && x.profile_id === e.profile_id) || normPersonName(x.name) === n);
+  }).map(function(x){ return wlLeagueName(x.league_id) + ' (rang ' + (waitlistFor(x.league_id).indexOf(x) + 1) + ')'; });
+}
+function wlSourceLabel(e){
+  if(e.source === 'app') return 'Inscrit(e) dans l\'app';
+  if(e.source === 'sub') return 'Ajouté(e) depuis les remplaçants' + (e.created_by_name ? ' par ' + e.created_by_name : '');
+  return 'Ajouté(e) à la main' + (e.created_by_name ? ' par ' + e.created_by_name : '');
+}
+var WL_DONE_LABEL = { placed: 'Placé(e) dans la ligue', declined: 'A refusé', removed: 'Retiré(e)' };
+function wlHistoryHTML(e){
+  const h = (e.history || []).slice().reverse();
+  if(!h.length) return '';
+  return `<details class="wl-hist"><summary>Historique (${h.length})</summary><ul>${h.map(function(x){
+    const d = x.at ? new Date(x.at) : null;
+    const when = d && !isNaN(d) ? d.toLocaleDateString('fr-CA', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    return `<li><span>${escapeHTML(when)}</span>${escapeHTML(x.what || '')}${x.by ? ` <i>· ${escapeHTML(x.by)}</i>` : ''}</li>`;
+  }).join('')}</ul></details>`;
+}
+function wlRowHTML(e, k, n){
+  const st = waitlistOfferState(e), sub = wlSubFor(e), pl = wlPlayerFor(e), els = wlElsewhere(e);
+  const tags = [`<span class="pf-chip">${escapeHTML(wlSourceLabel(e))}</span>`];
+  if(st) tags.push(`<span class="pf-chip ${st.expired ? 'warn' : 'on'}">${escapeHTML(st.label)}</span>`);
+  if(pl) tags.push(`<span class="pf-chip on">Déjà joueur(se) régulier(ère) ici</span>`);
+  else if(sub){
+    const a = wlSubAttendance(sub.id);
+    tags.push(`<span class="pf-chip acc">Remplaçant(e) ici${a.n ? ` · dispo ${a.dispo} fois sur ${a.n}, a joué ${a.played} fois` : ''}</span>`);
+  }
+  if(els.length) tags.push(`<span class="pf-chip acc">Aussi sur la liste : ${escapeHTML(els.join(', '))}</span>`);
+  const sub2 = [];
+  if(e.contact) sub2.push(escapeHTML(e.contact));
+  sub2.push('sur la liste depuis le ' + escapeHTML(fdl(String(e.created_at).slice(0, 10))));
+  let acts = '';
+  if(e.status === 'offered' && !(st && st.app)){
+    acts += `<button type="button" class="btn btn-primary" onclick="wlAnswer('${e.id}', true)">Acceptée</button><button type="button" class="btn btn-secondary" onclick="wlAnswer('${e.id}', false)">Refusée</button>`;
+  } else if(!pl && !(st && st.app && !st.expired)){
+    acts += `<button type="button" class="btn btn-primary" onclick="wlOffer('${e.id}')">${st && st.expired ? 'Offrir de nouveau' : 'Offrir une place'}</button>`;
+  }
+  if(!sub && !pl && e.join_request_id && e.profile_id) acts += `<button type="button" class="btn btn-secondary" onclick="waitlistAddAsSub('${e.join_request_id}')">Remplaçant en attendant</button>`;
+  acts += `<button type="button" class="btn btn-secondary" onclick="wlEditNote('${e.id}')">Note</button>`;
+  acts += `<button type="button" class="btn-ghost-danger" onclick="wlRemove('${e.id}')">Retirer</button>`;
+  return `<div class="pf-list wl-row" id="wl-${e.id}">
+      <div class="wl-ord"><button type="button" aria-label="Monter" ${k === 0 ? 'disabled' : ''} onclick="wlMove('${e.id}', -1)">▲</button><span class="wl-rk">${k + 1}</span><button type="button" aria-label="Descendre" ${k === n - 1 ? 'disabled' : ''} onclick="wlMove('${e.id}', 1)">▼</button></div>
+      <div class="wl-who"><b>${escapeHTML(wlName(e))}</b><small>${sub2.join(' · ')}</small>
+        ${e.note ? `<p class="wl-note">${escapeHTML(e.note)}</p>` : ''}
+        <div class="wl-tags">${tags.join('')}</div>${wlHistoryHTML(e)}</div>
+      <div class="wl-acts">${acts}</div>
+    </div>`;
+}
+function wlDoneRowHTML(e){
+  const last = (e.history || [])[(e.history || []).length - 1];
+  return `<div class="pf-list wl-row wl-done">
+      <div class="wl-who"><b>${escapeHTML(wlName(e))}</b><small>${escapeHTML(WL_DONE_LABEL[e.status] || e.status)}${last && last.at ? ' le ' + escapeHTML(fdl(String(last.at).slice(0, 10))) : ''} · ${escapeHTML(wlSourceLabel(e))}</small>
+        ${e.note ? `<p class="wl-note">${escapeHTML(e.note)}</p>` : ''}${wlHistoryHTML(e)}</div>
+      ${e.status === 'placed' ? '' : `<div class="wl-acts"><button type="button" class="btn btn-secondary" onclick="wlRestore('${e.id}')">Remettre sur la liste</button></div>`}
+    </div>`;
 }
 function adminWaitlistHTML(){
-  const list = waitlistFor(CURRENT_LEAGUE_ID);
-  if(!list.length) return `<div class="card"><p class="empty">Personne en liste d'attente.</p><p class="small" style="margin:6px 0 0;">Quand la ligue est affichée « complète » (Réglages › Visibilité et lieu), les joueurs qui la trouvent dans la recherche peuvent s'inscrire sur cette liste.</p></div>`;
-  const otherLeagues = function(pid){ return Array.from(new Set((ALL_PROFILE_PLAYERS || []).filter(function(pp){ return pp.profile_id === pid && pp.league_id !== CURRENT_LEAGUE_ID; }).map(function(pp){ const l = (LEAGUES || []).find(function(x){ return x.id === pp.league_id; }); return l ? (l.schedule_label || l.name) : null; }).filter(Boolean))); };
-  const rows = list.map(function(r, k){
-    const st = waitlistOfferState(r), ol = otherLeagues(r.profile_id);
-    // Ajoutée à la main entre-temps ? Le compte relié dans cette ligue fait foi.
-    const here = (ALL_PROFILE_PLAYERS || []).find(function(pp){ return pp.profile_id === r.profile_id && pp.league_id === CURRENT_LEAGUE_ID; });
-    const isSub = !!(r.sub_id || (here && here.substitute_id)), isPlayer = !!(here && here.player_id);
-    const tags = [];
-    if(st) tags.push(`<span class="pf-chip ${st.expired ? 'warn' : 'on'}">${st.label}</span>`);
-    if(isPlayer) tags.push(`<span class="pf-chip on">Déjà joueur(se) régulier(ère) ici · tu peux la retirer de la liste</span>`);
-    else if(isSub) tags.push(`<span class="pf-chip acc">Déjà remplaçant(e) dans cette ligue</span>`);
-    if(ol.length) tags.push(`<span class="pf-chip acc">Déjà dans : ${escapeHTML(ol.join(', '))}</span>`);
-    const offerBtn = (isPlayer || (st && !st.expired)) ? '' : `<button type="button" class="btn btn-primary" onclick="waitlistOffer('${r.id}')">${st && st.expired ? 'Offrir de nouveau' : 'Offrir une place'}</button>`;
-    return `<div class="pf-list wl-row">
-      <span class="wl-rk">${k + 1}</span>
-      <div class="wl-who"><b>${escapeHTML(r.display_name || r.email || '—')}</b><small>${escapeHTML(r.email || '')}${r.email ? ' · ' : ''}inscrit(e) le ${escapeHTML(fdl(String(r.created_at).slice(0,10)))}</small>${tags.length ? `<div class="wl-tags">${tags.join('')}</div>` : ''}</div>
-      <div class="wl-acts">${offerBtn}${(isSub || isPlayer) ? '' : `<button type="button" class="btn btn-secondary" onclick="waitlistAddAsSub('${r.id}')">Remplaçant en attendant</button>`}<button type="button" class="btn-ghost-danger" onclick="rejectJoinRequest('${r.id}')">Retirer</button></div>
-    </div>`;
-  }).join('');
-  return `<div class="card"><h3 style="margin:0;">Liste d'attente <span class="small">(${list.length})</span></h3>
-    <p class="small" style="margin:6px 0 12px;">Par ordre d'arrivée. « Offrir une place » prévient la personne : elle a 48 h pour l'accepter dans l'app, puis elle arrive dans les joueurs en attente d'un groupe.</p>
-    <div style="display:flex;flex-direction:column;gap:10px;">${rows}</div></div>`;
+  if(!WAITLIST_AT){ loadWaitlist().then(function(){ render(); }); }
+  const list = waitlistFor(CURRENT_LEAGUE_ID), done = wlDoneFor(CURRENT_LEAGUE_ID);
+  const head = `<div class="wl-head"><h3 style="margin:0;">Liste d'attente <span class="small">(${list.length})</span></h3><button type="button" class="btn btn-primary" onclick="openWaitlistAdd()">+ Ajouter</button></div>
+    <p class="small" style="margin:6px 0 12px;">Par ordre d'arrivée ; ▲ ▼ pour changer l'ordre. « Offrir une place » : si la personne s'est inscrite dans l'app, elle a 48 h pour répondre dans l'app ; sinon, tu notes sa réponse (Acceptée ou Refusée).</p>`;
+  const body = list.length ? `<div class="wl-list">${list.map(function(e, k){ return wlRowHTML(e, k, list.length); }).join('')}</div>`
+    : `<p class="empty">Personne en liste d'attente.</p><p class="small" style="margin:6px 0 0;">Ajoute quelqu'un avec « + Ajouter » (un remplaçant, un membre ou une personne sans compte). Quand la ligue est affichée « complète » (Réglages › Visibilité et lieu), les joueurs qui la trouvent dans la recherche peuvent aussi s'inscrire.</p>`;
+  const doneHTML = done.length ? `<details class="wl-donebox"><summary>Traités (${done.length})</summary><div class="wl-list">${done.map(wlDoneRowHTML).join('')}</div></details>` : '';
+  return `<div class="card">${head}${body}${doneHTML}</div>`;
 }
 // Ouvre la liste d'attente : directement si une seule ligue en a une, sinon on choisit la ligue.
 async function openWaitlistsFor(orgId){
   const ls = LEAGUES.filter(function(l){ return l.organization_id === orgId && waitlistFor(l.id).length && (!isOrganizerOnly() || ORGANIZER_LEAGUES.indexOf(l.id) !== -1); });
-  const go = async function(l){ await openAdminLeague(l.id, 'joueurs'); VIEW.playersSubTab = 'attente'; render(); };
+  const go = async function(l){ await openAdminLeague(l.id, 'joueurs'); VIEW.playersSubTab = 'attente'; VIEW.jpF = 'attente'; render(); };
   if(ls.length === 1) return go(ls[0]);
   if(!ls.length) return;
   showChoice('Quelle liste d\'attente ouvrir ?', ls.map(function(l){ return l.name + ' (' + waitlistFor(l.id).length + ')'; }), function(i){ if(ls[i]) go(ls[i]); });
 }
+// Enregistre une modification d'une entrée (avec une ligne d'historique) puis recharge la liste.
+async function wlUpdate(id, patch, what){
+  const e = wlById(id); if(!e) return false;
+  const p = Object.assign({ updated_at: new Date().toISOString() }, patch || {});
+  if(what) p.history = (e.history || []).concat([{ at: wlNow(), what: what, by: wlMe() }]);
+  const { error } = await sb.from('league_waitlist').update(p).eq('id', id);
+  if(error){ showAlert('La liste d\'attente n\'a pas pu être mise à jour : ' + error.message); return false; }
+  Object.assign(e, p);
+  return true;
+}
+async function wlMove(id, dir){
+  const e = wlById(id); if(!e) return;
+  const list = waitlistFor(e.league_id), i = list.indexOf(e), j = i + dir;
+  if(i < 0 || j < 0 || j >= list.length) return;
+  const o = list[j], ra = Number(e.rank), rb = Number(o.rank);
+  // Rangs égaux (rare) : on décale un peu pour garder un ordre stable.
+  const na = ra === rb ? rb + dir * 0.001 : rb, nb = ra;
+  const ok1 = await wlUpdate(e.id, { rank: na }, dir < 0 ? 'Montée au rang ' + (j + 1) : 'Descendue au rang ' + (j + 1));
+  if(!ok1) return;
+  await wlUpdate(o.id, { rank: nb });
+  render();
+}
+function wlEditNote(id){
+  const e = wlById(id); if(!e) return;
+  showPrompt('Note sur ' + wlName(e) + ' (visible par les organisateurs seulement)', e.note || '', async function(v){
+    v = String(v || '').trim().slice(0, 500);
+    if(await wlUpdate(id, { note: v || null })){ render(); showToast('Note enregistrée'); }
+  });
+}
+function wlOffer(id){
+  const e = wlById(id); if(!e) return;
+  const r = wlJR(e);
+  if(r){ waitlistOffer(r.id); return; }
+  const lg = wlLeagueName(e.league_id);
+  showConfirm('Offrir une place dans ' + lg + ' à ' + wlName(e) + ' ? Contacte la personne' + (e.contact ? ' (' + e.contact + ')' : '') + ', puis note sa réponse ici : Acceptée ou Refusée.' + (e.profile_id ? ' Elle reçoit aussi une notification.' : ''), async function(){
+    if(!(await wlUpdate(id, { status: 'offered' }, 'Place offerte'))) return;
+    if(e.profile_id) invokeSendNotification({ profile_id: e.profile_id, url: goUrl('accueil'), title: 'Une place s\'est libérée !',
+      body: 'Une place est disponible dans ' + lg + '. L\'organisateur va communiquer avec toi.' });
+    render(); showToast('Place offerte à ' + wlName(e));
+  });
+}
+function wlAnswer(id, accepted){
+  const e = wlById(id); if(!e) return;
+  if(!accepted){
+    showChoice(wlName(e) + ' a refusé la place. Que faire ?', ['Retirer de la liste (dans « Traités »)', 'Garder sur la liste, au même rang'], function(i){
+      if(i === 0) showPrompt('Raison (facultatif)', '', async function(v){
+        v = String(v || '').trim();
+        if(await wlUpdate(id, { status: 'declined' }, 'A refusé la place' + (v ? ' : ' + v : ''))){ render(); showToast('Noté : place refusée'); }
+      });
+      else if(i === 1) (async function(){ if(await wlUpdate(id, { status: 'waiting' }, 'A refusé cette place, reste sur la liste')){ render(); showToast('Reste sur la liste'); } })();
+    });
+    return;
+  }
+  const sub = wlSubFor(e), pl = wlPlayerFor(e);
+  const how = pl ? 'Elle est déjà joueuse régulière ici : la liste est simplement mise à jour.' : sub ? 'Sa fiche de remplaçant(e) devient joueur(se) régulier(ère), en attente d\'un groupe (sa cote la suit).' : 'Elle est ajoutée aux joueurs réguliers, en attente d\'un groupe.';
+  showConfirm(wlName(e) + ' a accepté la place ? ' + how, async function(){
+    if(!pl){
+      if(e.league_id !== CURRENT_LEAGUE_ID){ showAlert('Ouvre la ligue ' + wlLeagueName(e.league_id) + ' pour placer cette personne.'); return; }
+      if(sub){ if(!(await wlSubToPlayer(sub.id))) return; }
+      else {
+        const pid = await addNamedEntryToLeague(e.league_id, e.name, 'joueur', (e.contact && e.contact.indexOf('@') !== -1) ? e.contact : null, null, undefined, e.profile_id);
+        if(!pid) return;
+        if(e.profile_id) await sb.from('profile_players').insert({ profile_id: e.profile_id, league_id: e.league_id, player_id: pid });
+        const loaded = await loadData(CURRENT_LEAGUE_ID); if(loaded){ DATA = loaded; migrateData(); }
+      }
+    }
+    if(!(await wlUpdate(id, { status: 'placed' }, 'A accepté la place : devenu(e) joueur(se) régulier(ère)'))) return;
+    if(e.profile_id) invokeSendNotification({ profile_id: e.profile_id, url: goUrl('accueil'), title: 'Bienvenue dans ' + wlLeagueName(e.league_id),
+      body: 'Ta place est confirmée. L\'organisateur va te placer dans un groupe.' });
+    await loadAllProfiles(); render(); showToast(wlName(e) + ' est maintenant joueur(se) régulier(ère)');
+  });
+}
+// Remplaçant -> joueur régulier (même logique que la fiche, sans confirmation de plus).
+async function wlSubToPlayer(subId){
+  const s = (DATA.substitutePool || []).find(function(x){ return x.id === subId; }); if(!s) return false;
+  const np = { id: uid('p'), name: s.name, groupId: null, rating: typeof s.rating === 'number' ? s.rating : RATING_DEFAULT, ratingGames: typeof s.ratingGames === 'number' ? s.ratingGames : 0, order: 0, status: 'new' };
+  if(s.email) np.email = s.email;
+  if(s.orgMemberId) np.orgMemberId = s.orgMemberId;
+  DATA.players = DATA.players || []; DATA.players.push(np);
+  DATA.substitutePool = (DATA.substitutePool || []).filter(function(x){ return x.id !== subId; });
+  const link = (LEAGUE_PLAYER_LINKS || []).find(function(l){ return l.substitute_id === subId; });
+  if(link) await sb.from('profile_players').update({ substitute_id: null, player_id: np.id }).eq('profile_id', link.profile_id).eq('league_id', CURRENT_LEAGUE_ID);
+  saveData();
+  return true;
+}
+function wlRemove(id){
+  const e = wlById(id); if(!e) return;
+  showPrompt('Retirer ' + wlName(e) + ' de la liste ? Elle reste visible dans « Traités ». Raison (facultatif) :', '', async function(v){
+    v = String(v || '').trim();
+    const r = wlJR(e);
+    if(!(await wlUpdate(id, { status: 'removed' }, 'Retiré(e) de la liste' + (v ? ' : ' + v : '')))) return;
+    if(r){ await sb.rpc('reject_join_request', { p_request_id: r.id }); await loadAllProfiles(); }
+    await loadWaitlist(); render(); showToast(wlName(e) + ' retiré(e) de la liste');
+  });
+}
+function wlRestore(id){
+  const e = wlById(id); if(!e) return;
+  showConfirm('Remettre ' + wlName(e) + ' sur la liste d\'attente, à son rang d\'arrivée ?', async function(){
+    if(await wlUpdate(id, { status: 'waiting' }, 'Remis(e) sur la liste')){ render(); showToast(wlName(e) + ' est de retour sur la liste'); }
+  });
+}
+// Ajout à la main : un remplaçant de la ligue, un membre de l'organisation ou une personne sans compte.
+async function wlInsert(row){
+  const lid = row.league_id || CURRENT_LEAGUE_ID;
+  const dup = waitlistFor(lid).find(function(x){ return (row.profile_id && x.profile_id === row.profile_id) || (row.sub_id && x.sub_id === row.sub_id) || normPersonName(x.name) === normPersonName(row.name); });
+  if(dup){ showAlert(wlName(dup) + ' est déjà sur la liste d\'attente (rang ' + (waitlistFor(lid).indexOf(dup) + 1) + ').'); return null; }
+  const me = wlMe();
+  const what = row.source === 'sub' ? 'Ajouté(e) à la liste (remplaçant(e) de la ligue)' : 'Ajouté(e) à la liste à la main';
+  const ins = Object.assign({ league_id: lid, organization_id: leagueOrgId(lid), created_by_name: me,
+    history: [{ at: wlNow(), what: what, by: me }].concat(row.note ? [{ at: wlNow(), what: 'Note : ' + row.note, by: me }] : []) }, row);
+  ins.rank = Date.now() / 1000;
+  const { data, error } = await sb.from('league_waitlist').insert(ins).select().single();
+  if(error){ showAlert('Ajout impossible : ' + error.message); return null; }
+  WAITLIST.push(data);
+  return data;
+}
+let WL_ADD_CANDS = [];
+async function openWaitlistAdd(){
+  try{ await Promise.all([loadAllProfilePlayers(), loadOrgRoster(), loadOrgMembers()]); }catch(e){}
+  const onList = waitlistFor(CURRENT_LEAGUE_ID);
+  const listed = function(c){ return onList.some(function(x){ return (c.profile_id && x.profile_id === c.profile_id) || (c.sub_id && x.sub_id === c.sub_id) || normPersonName(x.name) === normPersonName(c.name); }); };
+  const cands = [];
+  (DATA.substitutePool || []).forEach(function(s){
+    const lk = (LEAGUE_PLAYER_LINKS || []).find(function(l){ return l.substitute_id === s.id; });
+    const a = wlSubAttendance(s.id);
+    cands.push({ kind: 'sub', name: s.name, sub_id: s.id, profile_id: lk ? lk.profile_id : null, contact: s.email || null, meta: 'Remplaçant(e) ici' + (a.n ? ' · dispo ' + a.dispo + '/' + a.n + ', a joué ' + a.played + ' fois' : '') });
+  });
+  const inLeague = new Set((DATA.players || []).concat(DATA.substitutePool || []).map(function(x){ return normPersonName(x.name); }));
+  try{
+    organizationRosterEntries().forEach(function(en){
+      if(inLeague.has(normPersonName(en.name))) return;
+      const ls = (en.rows || []).map(function(r){ return r.leagueLabel; }).filter(function(v, i, a){ return a.indexOf(v) === i; });
+      cands.push({ kind: 'org', name: en.name, sub_id: null, profile_id: en.profileId || null, contact: en.email || null, meta: 'Membre' + (ls.length ? ' · ' + ls.join(', ') : '') + (en.profileId ? '' : ' · sans compte') });
+    });
+  }catch(e){}
+  WL_ADD_CANDS = cands.filter(function(c){ return !listed(c); }).sort(function(a, b){ return (a.kind === 'sub' ? 0 : 1) - (b.kind === 'sub' ? 0 : 1) || a.name.localeCompare(b.name); });
+  const html = `<div class="wl-add">
+    <label class="wl-lbl" for="wlAddNote">Note (facultatif)</label>
+    <input id="wlAddNote" maxlength="500" placeholder="Ex. : préfère le lundi, joue niveau 3.5">
+    <div class="addtab-bar" style="margin-top:12px;">
+      <button type="button" class="addtab active" data-t="org" onclick="wlAddTab('org')">Remplaçant ou membre</button>
+      <button type="button" class="addtab" data-t="new" onclick="wlAddTab('new')">Personne sans compte</button>
+    </div>
+    <div id="wladd-org">
+      <input type="search" class="orgpick-search" placeholder="Rechercher un nom…" oninput="wlAddFilter(this.value)">
+      <div class="orgpick-list">${WL_ADD_CANDS.map(function(c, i){
+        return `<button type="button" class="orgpick-row wl-cand" data-name="${escapeHTML(normSearch(c.name))}" onclick="wlAddPick(${i})">
+          ${avatarHTML('orgpick-avatar', partnerInitials(c.name), null)}
+          <span class="orgpick-main"><span class="orgpick-name">${escapeHTML(c.name)}</span><span class="orgpick-meta">${escapeHTML(c.meta)}</span></span>
+          <span class="wl-plus">+</span></button>`;
+      }).join('') || '<div class="orgpick-empty">Personne à proposer.</div>'}
+      <div class="orgpick-noresult" style="display:none;">Aucun résultat</div></div>
+    </div>
+    <div id="wladd-new" style="display:none;">
+      <label class="wl-lbl" for="wlAddName">Nom</label><input id="wlAddName" maxlength="80" placeholder="Prénom et nom">
+      <label class="wl-lbl" for="wlAddContact">Courriel ou téléphone</label><input id="wlAddContact" maxlength="120" placeholder="Pour la joindre quand une place se libère">
+      <div class="orgpick-footer"><button type="button" class="btn btn-primary orgpick-go" onclick="wlAddFree()">Ajouter à la liste</button></div>
+    </div></div>`;
+  showContentModal('Ajouter à la liste d\'attente', html);
+}
+function wlAddTab(t){
+  document.querySelectorAll('.wl-add .addtab').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-t') === t); });
+  const a = document.getElementById('wladd-org'), b = document.getElementById('wladd-new');
+  if(a) a.style.display = t === 'org' ? '' : 'none';
+  if(b) b.style.display = t === 'new' ? '' : 'none';
+}
+function wlAddFilter(q){
+  q = normSearch(q); let n = 0;
+  document.querySelectorAll('.wl-cand').forEach(function(r){ const on = !q || r.getAttribute('data-name').indexOf(q) !== -1; r.style.display = on ? '' : 'none'; if(on) n++; });
+  const nr = document.querySelector('.wl-add .orgpick-noresult'); if(nr) nr.style.display = n ? 'none' : '';
+}
+function wlAddNoteVal(){ const el = document.getElementById('wlAddNote'); return el ? String(el.value || '').trim().slice(0, 500) : ''; }
+async function wlAddPick(i){
+  const c = WL_ADD_CANDS[i]; if(!c) return;
+  const note = wlAddNoteVal();
+  const row = await wlInsert({ name: c.name.slice(0, 80), profile_id: c.profile_id, sub_id: c.sub_id, contact: c.contact ? String(c.contact).slice(0, 120) : null, note: note || null, source: c.kind === 'sub' ? 'sub' : 'manual' });
+  if(!row) return;
+  closeModal(); VIEW.jpF = 'attente'; VIEW.playersSubTab = 'attente'; render();
+  showToast(c.name + ' ajouté(e) à la liste (rang ' + waitlistFor(CURRENT_LEAGUE_ID).length + ')');
+}
+async function wlAddFree(){
+  const n = document.getElementById('wlAddName'), c = document.getElementById('wlAddContact');
+  const name = n ? String(n.value || '').trim() : '', contact = c ? String(c.value || '').trim() : '';
+  if(!name){ if(n) n.focus(); showToast('Indique un nom'); return; }
+  const note = wlAddNoteVal();
+  const row = await wlInsert({ name: name.slice(0, 80), contact: contact ? contact.slice(0, 120) : null, note: note || null, source: 'manual' });
+  if(!row) return;
+  closeModal(); VIEW.jpF = 'attente'; VIEW.playersSubTab = 'attente'; render();
+  showToast(name + ' ajouté(e) à la liste (rang ' + waitlistFor(CURRENT_LEAGUE_ID).length + ')');
+}
+// Depuis la fiche d'un remplaçant.
+function wlEntryForSub(subId){
+  return waitlistFor(CURRENT_LEAGUE_ID).find(function(e){ const s = wlSubFor(e); return s && s.id === subId; }) || null;
+}
+function wlSubRowHTML(subId){
+  const e = wlEntryForSub(subId);
+  if(e) return `<button type="button" class="pf-row" onclick="closeModal();wlOpenTab()"><span class="t">Liste d'attente<small>Rang ${waitlistFor(CURRENT_LEAGUE_ID).indexOf(e) + 1} sur ${waitlistFor(CURRENT_LEAGUE_ID).length}${e.note ? ' · ' + escapeHTML(e.note) : ''}</small></span><span class="ch">›</span></button>`;
+  return `<button type="button" class="pf-row" onclick="wlAddSub('${subId}')"><span class="t">Mettre sur la liste d'attente<small>Pour une place de joueur(se) régulier(ère)</small></span><span class="ch">›</span></button>`;
+}
+function wlOpenTab(){ VIEW.jpF = 'attente'; VIEW.playersSubTab = 'attente'; render(); }
+function wlAddSub(subId){
+  const s = (DATA.substitutePool || []).find(function(x){ return x.id === subId; }); if(!s) return;
+  showPrompt('Mettre ' + s.name + ' sur la liste d\'attente (à la fin). Note (facultatif) :', '', async function(v){
+    v = String(v || '').trim().slice(0, 500);
+    const lk = (LEAGUE_PLAYER_LINKS || []).find(function(l){ return l.substitute_id === subId; });
+    const row = await wlInsert({ name: s.name.slice(0, 80), sub_id: subId, profile_id: lk ? lk.profile_id : null, contact: s.email || null, note: v || null, source: 'sub' });
+    if(!row) return;
+    render(); showToast(s.name + ' est sur la liste d\'attente (rang ' + waitlistFor(CURRENT_LEAGUE_ID).length + ')');
+  });
+}
 function waitlistOffer(reqId){
   const r = (ALL_JOIN_REQUESTS || []).find(function(x){ return x.id === reqId; }); if(!r) return;
   const lg = (LEAGUES || []).find(function(l){ return l.id === r.league_id; }) || {};
-  showConfirm('Offrir une place dans ' + (lg.name || 'la ligue') + ' à ' + (r.display_name || r.email) + ' ? La personne est prévenue et a 48 h pour accepter.', async function(){
+  showConfirm('Offrir une place dans ' + (lg.name || 'la ligue') + ' à ' + (r.display_name || r.email) + ' ? La personne est prévenue et a 48 h pour accepter dans l\'app.', async function(){
     const { error } = await sb.rpc('waitlist_offer', { p_request_id: reqId });
     if(error){ showAlert("L'offre n'a pas pu être envoyée : " + error.message); return; }
     invokeSendNotification({ profile_id: r.profile_id, url: goUrl('accueil'), title: 'Une place s\'est libérée !',
       body: 'Une place est disponible dans ' + (lg.name || 'la ligue') + '. Ouvre Dinkeo pour l\'accepter d\'ici 48 h.' });
-    await loadAllProfiles(); render();
+    await loadAllProfiles(); await loadWaitlist(); render();
     showToast('Place offerte à ' + (r.display_name || r.email));
   });
 }
@@ -10612,6 +10955,7 @@ function waitlistAddAsSub(reqId){
     invokeSendNotification({ profile_id: r.profile_id, url: goUrl('accueil'), title: 'Tu es remplaçant(e) dans ' + (lg.name || 'la ligue'),
       body: 'En attendant une place, tu peux indiquer ta disponibilité à chaque session. Tu gardes ton rang dans la liste d\'attente.' });
     await refreshAfterAccountChange(r.profile_id, r.league_id);
+    await loadWaitlist(); render();
     showToast((r.display_name || r.email) + ' ajouté(e) comme remplaçant(e)');
   });
 }
@@ -15770,7 +16114,7 @@ function jpDeskHTML(){
   const nG = rec ? 0 : (DATA.players||[]).filter(function(p){ return !p.groupId && !p.injured; }).length;
   const f = VIEW.jpF || 'all';
   const chip = function(k, l, n, cls){ return `<button type="button" class="${f === k ? 'on' : ''}${cls ? ' ' + cls : ''}" onclick="jpSetF('${k}')">${l} ${n}</button>`; };
-  const chips = chip('all', 'Tous', nP + nS) + chip('reg', 'Réguliers', nP) + chip('sub', 'Remplaçants', nS) + (nW || f === 'attente' ? chip('attente', "Liste d'attente", nW, 'w') : '');
+  const chips = chip('all', 'Tous', nP + nS) + chip('reg', 'Réguliers', nP) + chip('sub', 'Remplaçants', nS) + chip('attente', "Liste d'attente", nW, 'w');
   return `<div class="jp-head"><h2>Joueurs <small>· ${nP} régulier${nP > 1 ? 's' : ''}, ${nS} remplaçant${nS > 1 ? 's' : ''}</small></h2>
       <div class="row"><button class="btn btn-secondary" onclick="openOrgSheet('membres')">Membres de l'organisation</button><button class="btn btn-primary" onclick="openAddToLeagueModal()">+ Ajouter</button></div></div>
     ${f === 'attente' ? '' : `<input type="search" class="jp-search" placeholder="Rechercher un nom…" value="${escapeHTML(VIEW.jpQ || '')}" oninput="VIEW.jpQ=this.value;jpRefresh()">`}
@@ -16099,7 +16443,7 @@ function adminPlayersSectionHTML(){
   let sub = (isMlp && VIEW.playersSubTab==='reguliers') ? 'tous' : (VIEW.playersSubTab || 'tous');
   if(!isMlp && sub === 'prospects') sub = 'tous';
   const nWait = isMlp ? 0 : waitlistFor(CURRENT_LEAGUE_ID).length;
-  const subTabs = isMlp ? [['tous','Joueurs'],['remplacants','Remplaçants'],['prospects','Prospects']] : [['tous','Tous'],['reguliers','Réguliers'],['remplacants','Remplaçants']].concat(nWait || sub === 'attente' ? [['attente',"Liste d'attente"]] : []);
+  const subTabs = isMlp ? [['tous','Joueurs'],['remplacants','Remplaçants'],['prospects','Prospects']] : [['tous','Tous'],['reguliers','Réguliers'],['remplacants','Remplaçants']].concat([['attente',"Liste d'attente"]]);
   const nPlayers = (DATA.players||[]).length, nSubs = (DATA.substitutePool||[]).length, nProspects = (DATA.prospects||[]).length;
   const counts = { tous: isMlp ? nPlayers : nPlayers + nSubs, reguliers: nPlayers, remplacants: nSubs, prospects: nProspects, attente: nWait };
   if(!isMlp && isDesk() && document.body.classList.contains('desk')){ if(VIEW.playersSubTab === 'attente'){ VIEW.jpF = 'attente'; VIEW.playersSubTab = null; } return jpDeskHTML(); }
@@ -17565,6 +17909,7 @@ function substituteDetailModalHTML(subId){
     if(profile && profile.bio) html += `<p class="pf-bio">« ${escapeHTML(profile.bio)} »</p>`;
     html += `<div class="pf-list">
       <button type="button" class="pf-row" onclick="closeModal();editSubstituteInPool('${subId}')"><span class="t">Notes<small>${s.notes ? escapeHTML(s.notes) : 'Aucune note'}</small></span><span class="ch">›</span></button>
+      ${wlSubRowHTML(subId)}
       <button type="button" class="pf-row" onclick="convertSubstituteToPlayer('${subId}')"><span class="t">${gw(s,'Convertir en joueur régulier','Convertir en joueuse régulière','Convertir en joueur régulier')}</span><span class="ch">›</span></button>
     </div>
     <div class="pf-list pf-danger"><button type="button" class="pf-row" onclick="closeModal();removeSubstituteFromPool('${subId}')">Retirer de la ligue</button></div>`;
@@ -17624,6 +17969,7 @@ function convertSubstituteToPlayer(subId){
   const s = (DATA.substitutePool||[]).find(x=>x.id===subId);
   if(!s) return;
   showConfirm(`Convertir ${s.name} en joueur régulier ? Il/elle rejoindra la liste des Réguliers, en attente d'assignation à un groupe.`, async ()=>{
+    const wle = wlEntryForSub(subId);
     closeModal();
     const newPlayer = { id: uid('p'), name: s.name, groupId: null, rating: typeof s.rating === 'number' ? s.rating : RATING_DEFAULT, ratingGames: typeof s.ratingGames === 'number' ? s.ratingGames : 0, order: 0, status: 'new' };
     DATA.players = DATA.players || [];
@@ -17635,6 +17981,7 @@ function convertSubstituteToPlayer(subId){
       await loadAllProfiles();
       if(CURRENT_PROFILE && CURRENT_PROFILE.id === link.profile_id){ ADMIN_VIEWING_AS = null; await refreshMyOwnLinks(); }
     }
+    if(wle) await wlUpdate(wle.id, { status: 'placed', sub_id: null }, 'Devenu(e) joueur(se) régulier(ère) (depuis sa fiche de remplaçant)');
     saveAndRender();
     openPlayerDetailModal(newPlayer.id);
   });
@@ -18115,6 +18462,7 @@ async function loadAllProfiles(){
     const oc = await sb.from('org_join_codes').select('*');
     ORG_JOIN_CODES = oc.error ? [] : (oc.data || []);
   }catch(e){ ALL_JOIN_REQUESTS = []; ALL_JOIN_CODES = []; }
+  await loadWaitlist();
 }
 async function loadAllProfilePlayers(){
   const { data, error } = await sb.from('profile_players').select('*');
