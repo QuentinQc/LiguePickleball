@@ -1,6 +1,6 @@
-// Edge Function Supabase : payer une inscription de tournoi par carte, directement au centre (Stripe Connect).
-// La page de paiement Stripe est créée DANS le compte Stripe du centre (« charge directe ») :
-// l'argent et les frais Stripe sont chez le centre ; Dinkeo ne prélève rien et ne reçoit rien.
+// Edge Function Supabase : payer une inscription de tournoi par carte, directement au centre.
+// La page de paiement Stripe est créée avec la clé du centre (org_stripe_keys), donc dans SON compte Stripe :
+// l'argent et les frais Stripe sont chez le centre ; Dinkeo n'a pas de compte Stripe et ne reçoit rien.
 // POST { action: 'pay', team_id, return_url } → { url } : page de paiement Stripe.
 // POST { action: 'sync', team_id } → { paid } : relit chez Stripe les paiements en attente de l'équipe
 //   (filet de sécurité si l'avis automatique de Stripe n'est pas encore arrivé).
@@ -11,7 +11,6 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const STRIPE_KEY = Deno.env.get('STRIPE_SECRET_KEY') || '';
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } }); }
@@ -25,10 +24,10 @@ function enc(obj: Record<string, unknown>, prefix = '', out: string[] = []) {
   }
   return out.join('&');
 }
-async function stripe(method: string, path: string, params: Record<string, unknown> | null, account: string) {
+async function stripe(method: string, path: string, params: Record<string, unknown> | null, key: string) {
   const r = await fetch('https://api.stripe.com/v1' + path, {
     method,
-    headers: { Authorization: 'Bearer ' + STRIPE_KEY, 'Content-Type': 'application/x-www-form-urlencoded', 'Stripe-Account': account },
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/x-www-form-urlencoded' },
     body: method === 'GET' ? undefined : enc(params || {}),
   });
   const data = await r.json();
@@ -71,7 +70,6 @@ async function markPaid(admin: any, sessionId: string) {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
-    if (!STRIPE_KEY) return json({ error: 'Le paiement par carte n\'est pas encore configuré.' }, 503);
     const body = await req.json().catch(() => ({}));
     const teamId = String(body.team_id || '');
     const user = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: req.headers.get('Authorization') || '' } } });
@@ -83,9 +81,11 @@ Deno.serve(async (req) => {
     if (!team || (team.p1_profile !== uid && team.p2_profile !== uid)) return json({ error: 'Inscription introuvable.' }, 404);
 
     if (body.action === 'sync') {
-      const { data: pend } = await admin.from('tournament_payments').select('checkout_session_id, stripe_account_id').eq('team_id', teamId).eq('status', 'pending');
+      const { data: pend } = await admin.from('tournament_payments').select('checkout_session_id, organization_id').eq('team_id', teamId).eq('status', 'pending');
       for (const p of pend || []) {
-        const s = await stripe('GET', '/checkout/sessions/' + p.checkout_session_id, null, p.stripe_account_id);
+        const { data: k } = await admin.from('org_stripe_keys').select('secret_key').eq('organization_id', p.organization_id).maybeSingle();
+        if (!k) continue;
+        const s = await stripe('GET', '/checkout/sessions/' + p.checkout_session_id, null, k.secret_key);
         if (s.payment_status === 'paid') await markPaid(admin, p.checkout_session_id);
         else if (s.status === 'expired') await admin.from('tournament_payments').update({ status: 'expired' }).eq('checkout_session_id', p.checkout_session_id);
       }
@@ -99,8 +99,8 @@ Deno.serve(async (req) => {
     const { data: t } = await admin.from('tournaments').select('id, name, organization_id, settings').eq('id', team.tournament_id).maybeSingle();
     const pay = t && t.settings && t.settings.pay;
     if (!t || !pay || !pay.stripe) return json({ error: 'Ce tournoi n\'accepte pas le paiement par carte.' }, 409);
-    const { data: acct } = await admin.from('org_stripe_accounts').select('stripe_account_id, charges_enabled').eq('organization_id', t.organization_id).maybeSingle();
-    if (!acct || !acct.charges_enabled) return json({ error: 'Le compte Stripe du centre n\'est pas encore prêt.' }, 409);
+    const { data: acct } = await admin.from('org_stripe_keys').select('secret_key, key_last4, webhook_secret').eq('organization_id', t.organization_id).maybeSingle();
+    if (!acct || !acct.webhook_secret) return json({ error: 'Le compte Stripe du centre n\'est pas encore branché.' }, 409);
     const lines = teamLines(pay, team);
     if (!lines.length) return json({ error: 'Aucun montant à payer.' }, 409);
     const { data: div } = await admin.from('tournament_divisions').select('name').eq('id', team.division_id).maybeSingle();
@@ -119,9 +119,9 @@ Deno.serve(async (req) => {
       client_reference_id: teamId,
       metadata: { team_id: teamId, tournament_id: t.id },
       payment_intent_data: { description: what, metadata: { team_id: teamId, tournament_id: t.id } },
-    }, acct.stripe_account_id);
+    }, acct.secret_key);
     const cents = lines.reduce((s, l) => s + l.cents * l.qty, 0);
-    const { error } = await admin.from('tournament_payments').insert({ tournament_id: t.id, team_id: teamId, organization_id: t.organization_id, stripe_account_id: acct.stripe_account_id, checkout_session_id: session.id, amount_cents: cents, payer_profile: uid });
+    const { error } = await admin.from('tournament_payments').insert({ tournament_id: t.id, team_id: teamId, organization_id: t.organization_id, stripe_account_id: 'cle …' + acct.key_last4, checkout_session_id: session.id, amount_cents: cents, payer_profile: uid });
     if (error) return json({ error: 'Enregistrement impossible : ' + error.message }, 500);
     return json({ url: session.url });
   } catch (e) {
