@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 633">
+<meta name="app-build" content="Version 634">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -8748,7 +8748,7 @@ function renderInner(){
   try{ const nv = document.querySelector('#lgSheetBody .lg-nav'); if(nv) document.getElementById('lgSheetBody').style.setProperty('--lgnav-h', nv.offsetHeight + 'px'); }catch(e){}
   applyQuickView();
   modernizeSubtabs();
-  if(SESSION_USER && SESSION_USER.role !== 'admin'){ ensureMyOffers(); injectMyOffers(); }
+  // Liste d'attente : tout est géré par les organisateurs, rien à faire côté joueur.
   tournAfterRender();
   if(PENDING_GO) setTimeout(applyPendingGo, 0);
   afterRenderNav();
@@ -10597,13 +10597,6 @@ function wlJR(e){ return e && e.join_request_id ? ((ALL_JOIN_REQUESTS || []).fin
 function wlLastOffer(e){ const h = (e.history || []).slice().reverse().find(function(x){ return /^Place offerte/.test(x.what || ''); }); return h ? h.at : null; }
 function waitlistOfferState(e){
   if(e.status !== 'offered') return null;
-  const r = wlJR(e);
-  if(r && r.offer_expires_at){
-    const left = new Date(r.offer_expires_at).getTime() - Date.now();
-    if(left <= 0) return { expired: true, app: true, label: 'Offre expirée sans réponse' };
-    const h = Math.max(1, Math.round(left / 3600000));
-    return { expired: false, app: true, label: 'Place offerte · réponse dans l\'app d\'ici ' + h + ' h' };
-  }
   const at = wlLastOffer(e);
   return { expired: false, app: false, label: 'Place offerte' + (at ? ' le ' + fdl(String(at).slice(0, 10)) : '') + ' · en attente de sa réponse' };
 }
@@ -10653,7 +10646,7 @@ function wlElsewhere(e){
   }).map(function(x){ return wlLeagueName(x.league_id) + ' (rang ' + (waitlistFor(x.league_id).indexOf(x) + 1) + ')'; });
 }
 function wlSourceLabel(e){
-  if(e.source === 'app') return 'Inscrit(e) dans l\'app';
+  if(e.source === 'app') return 'Intérêt signalé dans l\'app';
   if(e.source === 'sub') return 'Ajouté(e) depuis les remplaçants' + (e.created_by_name ? ' par ' + e.created_by_name : '');
   return 'Ajouté(e) à la main' + (e.created_by_name ? ' par ' + e.created_by_name : '');
 }
@@ -10671,7 +10664,7 @@ function wlHistoryHTML(e){
 function wlLine(e){
   const sub = wlSubFor(e), bits = [];
   if(sub){ const a = wlSubAttendance(sub.id); bits.push('Remplaçant(e)' + (a.n ? ' · dispo ' + a.dispo + '/' + a.n + ', a joué ' + a.played : '')); }
-  else if(e.source === 'app') bits.push('Inscrit(e) dans l\'app');
+  else if(e.source === 'app') bits.push('Intérêt signalé dans l\'app');
   else bits.push(e.profile_id ? 'Membre' : 'Sans compte');
   bits.push('depuis le ' + fdl(String(e.created_at).slice(0, 10)).replace(/^\S+ /, ''));
   return bits.join(' · ');
@@ -10694,7 +10687,7 @@ function adminWaitlistHTML(desk){
   const list = waitlistFor(CURRENT_LEAGUE_ID), done = wlDoneFor(CURRENT_LEAGUE_ID);
   const head = `<div class="wl-head"><div><h3 style="margin:0;">Liste d'attente <span class="small">(${list.length})</span></h3><p class="small" style="margin:2px 0 0;">Par ordre d'arrivée. Touche une personne pour ses options.</p></div>${desk ? '' : '<button type="button" class="btn btn-primary" onclick="openWaitlistAdd()">+ Ajouter</button>'}</div>`;
   const body = list.length ? `<div class="pf-list">${list.map(function(e, k){ return wlRowHTML(e, k); }).join('')}</div>`
-    : `<div class="pf-list wl-empty"><p>Personne en liste d'attente.</p><small>Ajoute un remplaçant, un membre ou une personne sans compte. Quand la ligue est affichée « complète », les joueurs peuvent aussi s'inscrire dans l'app.</small></div>`;
+    : `<div class="pf-list wl-empty"><p>Personne en liste d'attente.</p><small>Ajoute un remplaçant, un membre ou une personne sans compte. Toute la liste est gérée par les organisateurs : les joueurs n'ont rien à faire.</small></div>`;
   const doneHTML = done.length ? `<details class="wl-donebox"><summary>Traités (${done.length})</summary><div class="pf-list">${done.map(wlDoneRowHTML).join('')}</div></details>` : '';
   return `<div class="wl-wrap">${head}${body}${doneHTML}</div>`;
 }
@@ -10784,13 +10777,9 @@ function wlEditNote(id){
 }
 function wlOffer(id){
   const e = wlById(id); if(!e) return;
-  const r = wlJR(e);
-  if(r){ waitlistOffer(r.id); return; }
   const lg = wlLeagueName(e.league_id);
-  showConfirm('Offrir une place dans ' + lg + ' à ' + wlName(e) + ' ? Contacte la personne' + (e.contact ? ' (' + e.contact + ')' : '') + ', puis note sa réponse ici : Acceptée ou Refusée.' + (e.profile_id ? ' Elle reçoit aussi une notification.' : ''), async function(){
+  showConfirm('Offrir une place dans ' + lg + ' à ' + wlName(e) + ' ? Communique avec la personne' + (e.contact ? ' (' + e.contact + ')' : '') + ', puis note sa réponse ici : « A accepté » ou « A refusé ».', async function(){
     if(!(await wlUpdate(id, { status: 'offered' }, 'Place offerte'))) return;
-    if(e.profile_id) invokeSendNotification({ profile_id: e.profile_id, url: goUrl('accueil'), title: 'Une place s\'est libérée !',
-      body: 'Une place est disponible dans ' + lg + '. L\'organisateur va communiquer avec toi.' });
     openWaitlistEntry(id); showToast('Place offerte à ' + wlName(e));
   });
 }
@@ -10800,7 +10789,7 @@ function wlAnswer(id, accepted){
     showChoice(wlName(e) + ' a refusé la place. Que faire ?', ['Retirer de la liste (dans « Traités »)', 'Garder sur la liste, au même rang'], function(i){
       if(i === 0) showPrompt('Raison (facultatif)', '', async function(v){
         v = String(v || '').trim();
-        if(await wlUpdate(id, { status: 'declined' }, 'A refusé la place' + (v ? ' : ' + v : ''))){ render(); showToast('Noté : place refusée'); }
+        if(await wlUpdate(id, { status: 'declined' }, 'A refusé la place' + (v ? ' : ' + v : ''))){ if(wlJR(e)) await sb.rpc('reject_join_request', { p_request_id: e.join_request_id }); render(); showToast('Noté : place refusée'); }
       });
       else if(i === 1) (async function(){ if(await wlUpdate(id, { status: 'waiting' }, 'A refusé cette place, reste sur la liste')){ openWaitlistEntry(id); showToast('Reste sur la liste'); } })();
     });
@@ -10820,6 +10809,7 @@ function wlAnswer(id, accepted){
       }
     }
     if(!(await wlUpdate(id, { status: 'placed' }, 'A accepté la place : devenu(e) joueur(se) régulier(ère)'))) return;
+    if(wlJR(e)){ await sb.rpc('reject_join_request', { p_request_id: e.join_request_id }); }
     if(e.profile_id) invokeSendNotification({ profile_id: e.profile_id, url: goUrl('accueil'), title: 'Bienvenue dans ' + wlLeagueName(e.league_id),
       body: 'Ta place est confirmée. L\'organisateur va te placer dans un groupe.' });
     await loadAllProfiles(); render(); showToast(wlName(e) + ' est maintenant joueur(se) régulier(ère)');
@@ -23041,7 +23031,7 @@ function openLeagueListingModal(){
     <div class="field"><label>Description (facultatif)</label><textarea id="lsDesc" rows="3" maxlength="300" placeholder="ex: Niveau 3.0 à 3.5, places limitées">${escapeHTML(l.public_description||'')}</textarea></div>
     <div class="card">
       ${visSwitchPlain('lsListed', 'Visible dans la recherche', 'Désactivé : la ligue n\'apparaît plus, seuls les codes et invitations fonctionnent.', l.listed !== false)}
-      ${visSwitchPlain('lsFull', 'Complet', 'Les joueurs peuvent seulement signaler leur intérêt. Tu les vois dans Organisation › Comptes › Liste d\'intérêt.', !!l.is_full)}
+      ${visSwitchPlain('lsFull', 'Complet', 'La ligue reste visible, sans bouton pour la rejoindre. La liste d\'attente se gère dans la ligue › Joueurs › Liste d\'attente.', !!l.is_full)}
     </div>`;
   showFormModal('Recherche de ligues', html, saveLeagueListing);
 }
@@ -24260,8 +24250,9 @@ function leagueSearchCardHTML(l){
   let action;
   if(l.my_status === 'member') action = '<span class="tag tag-up">Tu en fais partie</span>';
   else if(l.my_status === 'pending') action = '<span class="tag tag-yellow">Demande envoyée</span>';
-  else if(l.my_status === 'interest') action = '<span class="tag tag-yellow">Intérêt signalé</span>';
-  else action = `<button class="btn ${l.is_full?'btn-secondary':'btn-primary'}" style="width:auto;" onclick="requestJoinLeague('${l.league_id}',${l.is_full?'true':'false'})">${l.is_full ? 'Signaler mon intérêt' : 'Demander à rejoindre'}</button>`;
+  else if(l.my_status === 'interest') action = '<span class="tag tag-yellow">Sur la liste d\'attente</span>';
+  else if(l.is_full) action = '';
+  else action = `<button class="btn btn-primary" style="width:auto;" onclick="requestJoinLeague('${l.league_id}',false)">Demander à rejoindre</button>`;
   return `<div class="card ls-card" data-s="${escapeHTML(hay)}" data-city="${escapeHTML(l.city||'')}" style="margin-bottom:10px;">
     <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px;">
       <div style="min-width:0;"><div style="font-weight:700;font-size:17px;">${escapeHTML(l.league_name||'')}</div><div class="small">${escapeHTML(l.organization_name||'')}${l.schedule_label ? ' · ' + escapeHTML(l.schedule_label) : ''}</div></div>
@@ -24269,8 +24260,8 @@ function leagueSearchCardHTML(l){
     </div>
     ${where ? `<div class="small" style="margin-top:6px;">${escapeHTML(where)}</div>` : ''}
     ${l.description ? `<p class="small" style="margin:6px 0 0;">${escapeHTML(l.description)}</p>` : ''}
-    ${l.is_full ? `<div class="small" style="margin-top:6px;color:var(--paddle);">Complet pour l'instant : tu peux signaler ton intérêt.</div>` : ''}
-    <div style="margin-top:10px;">${action}</div>
+    ${l.is_full ? `<div class="small" style="margin-top:6px;color:var(--paddle);">Complet pour l'instant. Pour être sur la liste d'attente, communique avec l'organisateur de la ligue.</div>` : ''}
+    ${action ? `<div style="margin-top:10px;">${action}</div>` : ''}
   </div>`;
 }
 function leagueSearchApply(){
