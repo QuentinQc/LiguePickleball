@@ -13,7 +13,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const LIVE = /^(sk|rk)_live_/.test(Deno.env.get('STRIPE_SECRET_KEY') || '');
+const LIVE = /^(sk|rk)_live_/.test((Deno.env.get('STRIPE_SECRET_KEY') || '').trim());
 
 function hex(buf: ArrayBuffer) { return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join(''); }
 function same(a: string, b: string) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
