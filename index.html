@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 651">
+<meta name="app-build" content="Version 652">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2888,8 +2888,14 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tdpg-stat b{font-family:var(--font-display);font-size:24px;line-height:1;}
 .tdpg-stat span{font-size:12.5px;color:var(--muted);margin-top:3px;}
 .tdpg-danger{display:flex;justify-content:flex-end;margin-top:14px;padding-top:10px;border-top:1px solid var(--line-soft);}
-.tdpg-del{font:500 13px var(--font-body);color:var(--muted);background:none;border:0;padding:4px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
-.tdpg-del:hover{color:var(--paddle);}
+.tdpg-del{font:600 13px var(--font-body);color:#ff8a7a;background:none;border:0;padding:4px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
+.tdpg-del:hover{color:#ffb0a5;}
+.tdpg-plan{margin-top:12px;}
+.tdpg-plan-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:6px;}
+.tdpg-plan-h b{font-size:13px;font-weight:600;color:var(--text);}
+.tdpg-plan-h span{font-size:12px;color:var(--muted);}
+.tdpg-plan .court-plan{max-height:420px;}
+.tdpg-plan g[data-cn]{cursor:pointer;}
 @media (max-width:640px){
   .tdpg-sum{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}
   .tdpg-k{padding:7px 9px;}
@@ -7615,8 +7621,8 @@ function courtPlanSVG(highlightId, src){
   let h = '';
   courts.forEach(function(c){
     const r = L[c.id]; if(!r) return;
-    const on = c.id === highlightId, cx = r.x + r.w / 2, cy = r.y + r.h / 2, vert = r.h > r.w;
-    h += `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="10" fill="${on ? '#CFEA5C' : '#1f5a50'}" stroke="${on ? '#CFEA5C' : '#2d6e62'}" stroke-width="${on ? 8 : 3}" ${on ? '' : 'opacity=".55"'}/>`;
+    const on = Array.isArray(highlightId) ? highlightId.indexOf(c.id) !== -1 : c.id === highlightId, cx = r.x + r.w / 2, cy = r.y + r.h / 2, vert = r.h > r.w;
+    h += `<g data-cn="${escapeHTML(c.name || '')}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="10" fill="${on ? '#CFEA5C' : '#1f5a50'}" stroke="${on ? '#CFEA5C' : '#2d6e62'}" stroke-width="${on ? 8 : 3}" ${on ? '' : 'opacity=".55"'}/>`;
     h += vert ? `<line x1="${r.x}" y1="${cy}" x2="${r.x + r.w}" y2="${cy}" stroke="${on ? '#16413A' : '#ffffff'}" stroke-opacity=".35" stroke-width="3" stroke-dasharray="8 6"/>`
               : `<line x1="${cx}" y1="${r.y}" x2="${cx}" y2="${r.y + r.h}" stroke="${on ? '#16413A' : '#ffffff'}" stroke-opacity=".35" stroke-width="3" stroke-dasharray="8 6"/>`;
     const words = String(c.name).split(' '), lines = [];
@@ -7627,6 +7633,7 @@ function courtPlanSVG(highlightId, src){
     const fs = Math.max(18, Math.min(on ? 60 : 52, Math.floor((along - 24) / (0.6 * longest)), Math.floor((across - 20) / (lines.length * 1.25))));
     const rot = vert ? ` transform="rotate(-90 ${cx} ${cy})"` : '';
     lines.forEach(function(t, i){ h += `<text x="${cx}" y="${cy + (i - (lines.length - 1) / 2) * (fs + 4) + fs / 3}"${rot} text-anchor="middle" font-size="${fs}" font-weight="${on ? 800 : 600}" fill="${on ? '#16413A' : '#e8f1ee'}" font-family="Inter, Arial, sans-serif">${escapeHTML(t)}</text>`; });
+    h += '</g>';
   });
   // Entrée du centre : DATA.courtEntrance = { x, y, dir } (dir : côté d'où l'on arrive, la flèche pointe vers l'intérieur).
   const E = S.entrance;
@@ -15316,7 +15323,8 @@ function tournDivPageHTML(t){
       <div class="tdpg-danger"><button type="button" class="tdpg-del" onclick="tournDivDelete('${d.id}')">Supprimer cette catégorie…</button></div>`),
     sec('when', 'Horaire et terrains', `
       ${tournWhenPickHTML(t, d)}
-      ${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}`),
+      ${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}
+      <div id="tdpgPlan" class="tdpg-plan" onclick="tdpgPlanPick(event)"></div>`),
     sec('reg', 'Inscriptions', `
       <div class="tn-row2">
         ${tournField(`<span id="tdMaxLbl">${r.format === 'rotation' ? 'Joueurs max.' : 'Équipes max.'}</span>`, tournStepper('tdMax', v.max_teams || 12, 2, 64))}
@@ -15374,7 +15382,7 @@ function tdpgAfter(){
   pg.setAttribute('data-ready', '1');
   try{ tournDivFmt(tfVal('tdFormat') || 'pools_ko'); }catch(e){}
   try{ tournWhenUpd(); }catch(e){}
-  tdpgSecVis(); tdpgSummary(); tdpgStatePaint();
+  tdpgSecVis(); tdpgSummary(); tdpgStatePaint(); tdpgPlanPaint();
   if(!TDPG.last || TDPG.div !== pg.getAttribute('data-div')){ TDPG.div = pg.getAttribute('data-div'); try{ TDPG.last = JSON.stringify(tournDivRowFromForm(tournById(VIEW.tdFormTid))); }catch(e){ TDPG.last = null; } }
 }
 // Un thème sans aucun réglage pour la formule choisie est caché (et retiré du sommaire).
@@ -15447,6 +15455,22 @@ function tdpgSummary(){
     + cell(fin != null ? tournHm(fin) : '—', fin != null ? (late ? 'fin estimée · déborde sur ' + escapeHTML(late) : 'fin estimée' + (p ? ' · départ ' + escapeHTML(trHour(tournPeriodStart(t, p.key))) : '')) : 'choisis l\'heure de début', late ? 'warn' : '')
     + (garanti ? cell(garanti, 'matchs garantis par ' + (tmp.format === 'rotation' ? 'joueur' : 'équipe')) : '');
 }
+// Plan de la salle (lieu de l'organisation) : terrains de la catégorie en vert ; toucher un terrain le coche ou le décoche.
+function tdpgPlanPaint(){
+  const box = document.getElementById('tdpgPlan'), t = tournById(VIEW.tdFormTid); if(!box || !t) return;
+  const v = orgVenue(t.organization_id);
+  if(!v || !v.layout || !Object.keys(v.layout).length){ box.innerHTML = ''; return; }
+  const all = tournCourts(t), pick = (function(){ try{ return JSON.parse(tfVal('tdCourts') || '[]'); }catch(e){ return []; } })();
+  const names = (pick.length ? pick : all).map(dupNorm);
+  const ids = (v.courts || []).filter(function(c){ return names.indexOf(dupNorm(c.name || '')) !== -1; }).map(function(c){ return c.id; });
+  box.innerHTML = `<div class="tdpg-plan-h"><b>Plan de la salle</b><span>${pick.length ? 'En vert : les terrains de cette catégorie' : 'En vert : les terrains du tournoi'}</span></div>${courtPlanSVG(ids, { courts: v.courts || [], layout: v.layout, entrance: v.entrance || null })}`;
+}
+function tdpgPlanPick(ev){
+  const g = ev.target.closest && ev.target.closest('g[data-cn]'); if(!g) return;
+  const n = dupNorm(g.getAttribute('data-cn'));
+  const btn = Array.prototype.slice.call(document.querySelectorAll('.tdpg .tn-multi button[data-v]')).find(function(b){ return dupNorm(b.getAttribute('data-v')) === n; });
+  if(btn) btn.click();
+}
 function tdpgStatePaint(){
   const el = document.getElementById('tdpgState'); if(!el) return;
   el.className = 'tdpg-state ' + TDPG.state;
@@ -15456,7 +15480,7 @@ function tdpgStatePaint(){
 function tdpgQueue(ev){
   if(ev && ev.type === 'click' && !(ev.target.closest && ev.target.closest('button'))) return;
   setTimeout(function(){
-    tdpgSecVis(); tdpgSummary();
+    tdpgSecVis(); tdpgSummary(); tdpgPlanPaint();
     TDPG.state = 'wait'; tdpgStatePaint();
     clearTimeout(TDPG.timer);
     TDPG.timer = setTimeout(tdpgSave, ev && ev.type === 'input' ? 900 : 500);
