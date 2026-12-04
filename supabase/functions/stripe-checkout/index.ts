@@ -14,7 +14,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const PLATFORM_KEY = Deno.env.get('STRIPE_SECRET_KEY') || '';
+const PLATFORM_KEY = (Deno.env.get('STRIPE_SECRET_KEY') || '').trim();
 const LIVE = /^(sk|rk)_live_/.test(PLATFORM_KEY);
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
