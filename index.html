@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 640">
+<meta name="app-build" content="Version 641">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3594,7 +3594,9 @@ function getCachedDataLocally(leagueId){
 // à déployer à côté de index.html) et enregistre l'abonnement dans Supabase
 // (table push_subscriptions). L'envoi effectif se fait depuis une Edge
 // Function ('send-session-notification'), qui seule connaît la clé privée.
-const VAPID_PUBLIC_KEY = 'BMAFcCaP-dVfBJGhp6_-nP85-4DlHCXaRywtQjqwqOp-w274ann8iAQmIF3E5dd0pC4NJVbC7zmOpUJEHUnfo9g';
+// Clé changée le 4 décembre 2026 (l'ancienne clé privée a été perdue) : les appareils abonnés avec
+// l'ancienne clé sont réabonnés tout seuls à l'ouverture de l'app (voir pushKeyMatches).
+const VAPID_PUBLIC_KEY = 'BBbK0E8x_SC3MtNjTReDaNEBhe3_sxT6paGbdFf-ThI-iRQgnrDIS1WqyJEjIFXNSbyLp0pW13sGMo8U87U0NwQ';
 const PUSH_SUPPORTED = (typeof window !== 'undefined') && ('serviceWorker' in navigator) && (typeof window.PushManager !== 'undefined');
 let PUSH_SUBSCRIBED = false;
 let PUSH_STATUS_CHECKED = false;
@@ -3637,13 +3639,33 @@ async function refreshPushSubscriptionStatus(){
   if(!PUSH_SUPPORTED){ PUSH_SUBSCRIBED = false; return; }
   try{
     const reg = await navigator.serviceWorker.getRegistration();
-    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    let sub = reg ? await reg.pushManager.getSubscription() : null;
+    // Abonnement fait avec une ancienne clé publique : il ne reçoit plus rien. On le remplace
+    // sans redemander la permission (déjà accordée), et on retire l'ancien de Supabase.
+    if(sub && !pushKeyMatches(sub) && notifPermission() === 'granted'){
+      const old = sub.endpoint;
+      try{ await sub.unsubscribe(); }catch(e){}
+      try{ await sb.from('push_subscriptions').delete().eq('endpoint', old); }catch(e){}
+      try{ sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) }); }
+      catch(e){ console.error('Réabonnement push impossible', e); sub = null; }
+    }
     PUSH_SUBSCRIBED = !!sub;
     // Réenregistre l'abonnement de cet appareil pour le compte connecté : l'app peut se
     // croire abonnée alors que Supabase ne l'a plus (autre compte, abonnement renouvelé
     // par le navigateur, ligne retirée) — et rien n'arriverait.
     if(sub && CURRENT_PROFILE && notifPermission() === 'granted') savePushSubscription(sub);
   }catch(e){ PUSH_SUBSCRIBED = false; }
+}
+// L'abonnement a-t-il été fait avec la clé publique actuelle ? (inconnu : on le garde tel quel)
+function pushKeyMatches(sub){
+  try{
+    const k = sub && sub.options && sub.options.applicationServerKey;
+    if(!k) return true;
+    const a = new Uint8Array(k), b = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+    if(a.length !== b.length) return false;
+    for(let i = 0; i < a.length; i++) if(a[i] !== b[i]) return false;
+    return true;
+  }catch(e){ return true; }
 }
 function savePushSubscription(sub){
   const json = sub.toJSON();
