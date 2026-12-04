@@ -1,0 +1,479 @@
+// Edge Function Supabase : envoie une notification push à un groupe de
+// destinataires liés à une ligue (league_id — tous, joueurs seulement,
+// remplaçants seulement, ou admins de cette ligue), à plusieurs ligues d'une
+// organisation (organization_id + league_ids, avec le même choix joueurs / remplaçants),
+// ou à un seul compte (profile_id) — via leurs abonnements dans push_subscriptions.
+// Les organisateurs de ligue (league_organizers) peuvent envoyer pour leurs ligues
+// et sont les seuls à recevoir les alertes « admins » de leurs ligues (les admins de
+// l'organisation seulement si la ligue n'a aucun organisateur).
+// Tournois : tournament_team_id + kind (registered, partner_accepted, partner_declined,
+// withdrawn, promoted, paid) — messages rédigés ici, destinataires tirés de l'équipe.
+// Matchs de tournoi : match_id + kind (called : match appelé sur un terrain ; prepare :
+// « Prépare-toi », envoyé une seule fois par match grâce à prep_notified_at).
+// Une inscription individuelle (formule « partenaires qui changent ») n'a pas de joueur 2.
+// Chaque envoi est aussi gardé 14 jours dans l'historique de la cloche (notif_inbox),
+// et peut créer une annonce d'accueil (welcome: true, admins et organisateurs seulement).
+//
+// Secrets : VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT. SUPABASE_URL,
+// SUPABASE_ANON_KEY et SUPABASE_SERVICE_ROLE_KEY sont fournis par la plateforme.
+
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import webpush from 'npm:web-push@3';
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
+const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
+const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const VAPID_PUBLIC_KEY = Deno.env.get('VAPID_PUBLIC_KEY')!;
+const VAPID_PRIVATE_KEY = Deno.env.get('VAPID_PRIVATE_KEY')!;
+const VAPID_SUBJECT = Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@example.com';
+
+webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+
+// Abonnement à retirer : disparu (410 / 404), ou fait avec l'ancienne clé publique (changée le 4 décembre 2026)
+// et refusé pour cette raison par Apple, Windows, Google ou Mozilla. Seuls les abonnements créés avant ce
+// changement sont visés : une erreur de configuration de clé ne peut jamais effacer les abonnements récents.
+const KEY_CHANGED_AT = Date.parse('2026-12-04T14:46:00Z');
+function staleSub(e: unknown, s: { created_at?: string }) {
+  const err = (e || {}) as { statusCode?: number; body?: unknown; headers?: unknown };
+  const c = err.statusCode;
+  if (c === 410 || c === 404) return true;
+  if (c !== 400 && c !== 401 && c !== 403) return false;
+  const at = s && s.created_at ? Date.parse(s.created_at) : NaN;
+  if (!(at < KEY_CHANGED_AT)) return false;
+  const txt = String(err.body || '') + ' ' + JSON.stringify(err.headers || {});
+  return /mismatch|does not match|do(es)? not correspond/i.test(txt);
+}
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+// Joueurs seulement / remplaçants seulement, selon audience.
+function byRole(links: { profile_id: string; substitute_id: string | null }[], audience: unknown) {
+  if (audience === 'players') return links.filter((l) => !l.substitute_id);
+  if (audience === 'substitutes') return links.filter((l) => !!l.substitute_id);
+  return links;
+}
+
+// Nom d'une équipe, ou d'un joueur inscrit seul.
+// deno-lint-ignore no-explicit-any
+function teamLabel(x: any) { return x ? (x.p2_name ? `${x.p1_name || '?'} et ${x.p2_name}` : `${x.p1_name || '?'}`) : '?'; }
+
+// ---- Tournois : avis liés à une équipe inscrite. Le serveur rédige les messages lui-même
+// et vérifie que l'appelant est un membre de l'équipe ou un administrateur du tournoi.
+// deno-lint-ignore no-explicit-any
+async function deliver(supabase: any, ids: string[], title: string, body: string, url: string, category: string | null) {
+  ids = [...new Set(ids.filter(Boolean))];
+  if (!ids.length) return 0;
+  let inboxIds = ids.slice(), pushIds = ids.slice();
+  if (category) {
+    const { data: prefRows } = await supabase.from('notification_prefs').select('*').in('profile_id', ids);
+    const prefs = new Map<string, Record<string, unknown>>((prefRows || []).map((p: Record<string, unknown>) => [p.profile_id as string, p]));
+    const hour = parseInt(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', hour: 'numeric', hour12: false }).format(new Date()), 10) % 24;
+    inboxIds = ids.filter((id) => { const p = prefs.get(id); return !(p && p[category] === false); });
+    pushIds = inboxIds.filter((id) => {
+      const p = prefs.get(id);
+      if (!p || !p.quiet_enabled) return true;
+      const st = (p.quiet_start as number) ?? 22, en = (p.quiet_end as number) ?? 7;
+      return !(st <= en ? (hour >= st && hour < en) : (hour >= st || hour < en));
+    });
+  }
+  if (inboxIds.length) {
+    const { error } = await supabase.from('notif_inbox').insert(inboxIds.map((id) => ({ profile_id: id, title, body, url, kind: category || 'tournament' })));
+    if (error) console.error('historique', error.message);
+  }
+  if (!pushIds.length) return 0;
+  const { data: subs } = await supabase.from('push_subscriptions').select('*').in('profile_id', pushIds);
+  const payload = JSON.stringify({ title, body, url });
+  let sent = 0; const stale: string[] = [];
+  await Promise.all((subs || []).map(async (s: { id: string; endpoint: string; p256dh: string; auth: string; created_at?: string }) => {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86400, urgency: 'high' });
+      sent++;
+    } catch (e) {
+      const code = (e as { statusCode?: number })?.statusCode;
+      if (staleSub(e, s)) stale.push(s.id); else console.error('Erreur envoi push', e);
+    }
+  }));
+  if (stale.length) await supabase.from('push_subscriptions').delete().in('id', stale);
+  return sent;
+}
+
+// deno-lint-ignore no-explicit-any
+async function tournamentNotify(supabase: any, uid: string, teamId: string, kind: string) {
+  const { data: tt } = await supabase.from('tournament_teams').select('*').eq('id', teamId).maybeSingle();
+  if (!tt) return json({ error: 'Équipe introuvable' }, 404);
+  const { data: t } = await supabase.from('tournaments').select('id, name, organization_id').eq('id', tt.tournament_id).maybeSingle();
+  if (!t) return json({ error: 'Tournoi introuvable' }, 404);
+  const { data: d } = await supabase.from('tournament_divisions').select('name').eq('id', tt.division_id).maybeSingle();
+  const admins = new Set<string>();
+  const { data: a1 } = await supabase.from('profiles').select('id').eq('role', 'admin').eq('organization_id', t.organization_id);
+  (a1 || []).forEach((r: { id: string }) => admins.add(r.id));
+  const { data: a2 } = await supabase.from('organization_admins').select('profile_id').eq('organization_id', t.organization_id);
+  (a2 || []).forEach((r: { profile_id: string }) => admins.add(r.profile_id));
+  const { data: a3 } = await supabase.from('tournament_organizers').select('profile_id').eq('tournament_id', t.id);
+  (a3 || []).forEach((r: { profile_id: string }) => admins.add(r.profile_id));
+  const { data: meP } = await supabase.from('profiles').select('is_super_admin').eq('id', uid).maybeSingle();
+  const isMember = tt.p1_profile === uid || tt.p2_profile === uid;
+  const isAdmin = admins.has(uid) || !!(meP && meP.is_super_admin);
+  if (!isMember && !isAdmin) return json({ error: 'Non autorisé' }, 403);
+  const div = (d && d.name) || 'division';
+  const solo = !tt.p2_name;
+  const team = teamLabel(tt);
+  const url = '/?go=' + encodeURIComponent('tournoi:' + t.id);
+  const out: [string[], string, string, string | null][] = [];
+  const toAdmins = [...admins].filter((id) => id !== uid);
+  if (kind === 'registered' && isMember) {
+    out.push([toAdmins, 'Nouvelle inscription au tournoi', `${team} · ${div} (${t.name})${tt.status === 'waitlist' ? " · liste d'attente" : ''}`, 'admin_alerts']);
+    if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ouvre Dinkeo pour confirmer.`, null]);
+  } else if (kind === 'partner_accepted' && isMember) {
+    out.push([[tt.p1_profile], 'Partenaire confirmé', `${tt.p2_name} a confirmé votre inscription à ${t.name} (${div}).`, null]);
+  } else if (kind === 'partner_declined' && isMember) {
+    out.push([[tt.p1_profile], 'Partenaire non disponible', `${tt.p2_name} ne peut pas jouer à ${t.name}. Ton inscription est retirée : tu peux t'inscrire de nouveau avec un autre partenaire.`, null]);
+    out.push([toAdmins, 'Équipe retirée du tournoi', `${team} · ${div} (${t.name}) : le partenaire a refusé.`, 'admin_alerts']);
+  } else if (kind === 'withdrawn' && isMember) {
+    out.push([toAdmins, solo ? 'Joueur retiré du tournoi' : 'Équipe retirée du tournoi', `${team} · ${div} (${t.name})`, 'admin_alerts']);
+  } else if (kind === 'promoted' && isAdmin) {
+    out.push([[tt.p1_profile, tt.p2_profile].filter((x) => x && x !== uid), 'Place confirmée au tournoi', solo ? `Une place s'est libérée : tu es inscrit(e) à ${t.name} (${div}).` : `Une place s'est libérée : ${team}, vous êtes inscrits à ${t.name} (${div}).`, null]);
+  } else if (kind === 'paid' && isAdmin) {
+    // Confirmation de paiement : l'app ne reçoit aucun paiement, l'organisateur confirme l'avoir reçu.
+    if (!tt.paid) return json({ error: 'Paiement non confirmé' }, 400);
+    out.push([[tt.p1_profile, tt.p2_profile].filter((x) => x && x !== uid), 'Paiement reçu', solo ? `Ton paiement pour ${t.name} (${div}) a bien été reçu. Merci et bon tournoi !` : `Le paiement de ${team} pour ${t.name} (${div}) a bien été reçu. Merci et bon tournoi !`, null]);
+  } else return json({ error: 'Avis inconnu' }, 400);
+  let sent = 0;
+  for (const m of out) sent += await deliver(supabase, m[0], m[1], m[2], url, m[3]);
+  console.log('tournoi', JSON.stringify({ team: teamId, kind, envois: sent }));
+  return json({ sent });
+}
+
+// Comptes des joueurs d'un côté du match : l'équipe, ou les joueurs inscrits seuls d'une paire de ronde.
+// deno-lint-ignore no-explicit-any
+async function sideProfiles(supabase: any, team: any): Promise<string[]> {
+  if (!team) return [];
+  const ids = [team.p1_profile, team.p2_profile].filter(Boolean);
+  if (Array.isArray(team.members) && team.members.length) {
+    const { data: solos } = await supabase.from('tournament_teams').select('p1_profile').in('id', team.members);
+    (solos || []).forEach((x: { p1_profile: string | null }) => { if (x.p1_profile) ids.push(x.p1_profile); });
+  }
+  return [...new Set(ids)];
+}
+
+// Match appelé sur un terrain (called) ou bientôt appelé (prepare) : les joueurs des deux équipes sont
+// prévenus. Seule l'équipe du tournoi peut le demander. « Prépare-toi » ne part qu'une fois par match.
+// deno-lint-ignore no-explicit-any
+async function tournamentCallNotify(supabase: any, uid: string, matchId: string, kind: string) {
+  const { data: m } = await supabase.from('tournament_matches').select('*').eq('id', matchId).maybeSingle();
+  if (!m) return json({ error: 'Match introuvable' }, 404);
+  const { data: t } = await supabase.from('tournaments').select('id, name, organization_id').eq('id', m.tournament_id).maybeSingle();
+  if (!t) return json({ error: 'Tournoi introuvable' }, 404);
+  const admins = new Set<string>();
+  const { data: a1 } = await supabase.from('profiles').select('id').eq('role', 'admin').eq('organization_id', t.organization_id);
+  (a1 || []).forEach((r: { id: string }) => admins.add(r.id));
+  const { data: a2 } = await supabase.from('organization_admins').select('profile_id').eq('organization_id', t.organization_id);
+  (a2 || []).forEach((r: { profile_id: string }) => admins.add(r.profile_id));
+  const { data: a3 } = await supabase.from('tournament_organizers').select('profile_id').eq('tournament_id', t.id);
+  (a3 || []).forEach((r: { profile_id: string }) => admins.add(r.profile_id));
+  const { data: me } = await supabase.from('profiles').select('is_super_admin').eq('id', uid).maybeSingle();
+  if (!admins.has(uid) && !(me && me.is_super_admin)) return json({ error: 'Non autorisé' }, 403);
+  if (kind === 'prepare') {
+    // Une seule fois par match, et seulement s'il attend encore d'être appelé.
+    if (m.status !== 'pending' || !m.team_a || !m.team_b) return json({ sent: 0, skipped: 'statut' });
+    const { data: claimed } = await supabase.from('tournament_matches').update({ prep_notified_at: new Date().toISOString() })
+      .eq('id', matchId).is('prep_notified_at', null).select('id');
+    if (!claimed || !claimed.length) return json({ sent: 0, skipped: 'déjà envoyé' });
+  }
+  const { data: teams } = await supabase.from('tournament_teams').select('*').in('id', [m.team_a, m.team_b].filter(Boolean));
+  const { data: d } = await supabase.from('tournament_divisions').select('name').eq('id', m.division_id).maybeSingle();
+  const tA = (teams || []).find((x: { id: string }) => x.id === m.team_a), tB = (teams || []).find((x: { id: string }) => x.id === m.team_b);
+  const where = m.court ? `terrain ${m.court}` : 'un terrain';
+  const url = '/?go=' + encodeURIComponent('tournoi:' + t.id);
+  let sent = 0;
+  // deno-lint-ignore no-explicit-any
+  for (const [mine, other] of [[tA, tB], [tB, tA]] as any[]) {
+    if (!mine) continue;
+    const ids = kind === 'prepare' ? await sideProfiles(supabase, mine) : [mine.p1_profile, mine.p2_profile].filter(Boolean);
+    if (kind === 'prepare') {
+      sent += await deliver(supabase, ids, 'Prépare-toi : tu joues bientôt',
+        `${(d && d.name) || t.name} · contre ${teamLabel(other)}. Tu es dans les prochains à embarquer : reste près des terrains.`, url, null);
+    } else {
+      sent += await deliver(supabase, ids, 'Ton match est appelé : ' + where,
+        `${(d && d.name) || t.name} · contre ${teamLabel(other)}. Présente-toi au ${where}.`, url, null);
+    }
+  }
+  console.log(kind === 'prepare' ? 'tournoi prépare-toi' : 'tournoi appel', JSON.stringify({ match: matchId, envois: sent }));
+  return json({ sent });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+
+  try {
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader) return json({ error: 'Non authentifié' }, 401);
+
+    const supabaseAuth = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: userData, error: userError } = await supabaseAuth.auth.getUser();
+    if (userError || !userData?.user) return json({ error: 'Non authentifié' }, 401);
+
+    const { league_id, league_ids, profile_id, organization_id, profile_ids, audience, category, title, body, url, welcome, inbox, tournament_team_id, kind, match_id } = await req.json();
+    if (match_id && (kind === 'called' || kind === 'prepare')) return await tournamentCallNotify(createClient(SUPABASE_URL, SERVICE_ROLE_KEY), userData.user.id, String(match_id), String(kind));
+    if (tournament_team_id) return await tournamentNotify(createClient(SUPABASE_URL, SERVICE_ROLE_KEY), userData.user.id, String(tournament_team_id), String(kind || ''));
+    if (!league_id && !profile_id && !organization_id) return json({ error: 'league_id, profile_id ou organization_id requis' }, 400);
+
+    const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+
+    let orgId: string | null = null;
+    let targetProfileIds: string[] = [];
+    let scopedLeagues: string[] = [];
+
+    const orgMode = !!(organization_id && !league_id && !profile_id && audience !== 'admins');
+    if (audience === 'admins' && organization_id && !league_id) {
+      orgId = organization_id;
+    } else if (orgMode) {
+      orgId = organization_id;
+      const { data: orgLeagues } = await supabase.from('leagues').select('id').eq('organization_id', orgId);
+      let leagueIds = (orgLeagues || []).map((l: { id: string }) => l.id);
+      // Ligues choisies : seulement celles de cette organisation.
+      if (Array.isArray(league_ids) && league_ids.length) {
+        const want = new Set(league_ids.map(String));
+        leagueIds = leagueIds.filter((id) => want.has(id));
+        if (!leagueIds.length) return json({ error: 'Ligue introuvable' }, 404);
+        scopedLeagues = leagueIds;
+      }
+      let linked: string[] = [];
+      if (leagueIds.length) {
+        const { data: links } = await supabase.from('profile_players').select('profile_id, substitute_id').in('league_id', leagueIds);
+        linked = [...new Set(byRole(links || [], audience).map((l) => l.profile_id))];
+      }
+      if (Array.isArray(profile_ids) && profile_ids.length) {
+        const wanted = new Set(profile_ids.map(String));
+        linked = linked.filter((id) => wanted.has(id));
+      }
+      targetProfileIds = linked;
+    } else if (profile_id) {
+      if (league_id) {
+        const { data: league, error: leagueError } = await supabase
+          .from('leagues').select('organization_id').eq('id', league_id).single();
+        if (leagueError || !league) return json({ error: 'Ligue introuvable' }, 404);
+        orgId = league.organization_id;
+        const { data: targetLinks } = await supabase
+          .from('profile_players').select('id')
+          .eq('league_id', league_id).eq('profile_id', profile_id).limit(1);
+        if (!targetLinks || !targetLinks.length) return json({ error: 'Ce compte ne fait pas partie de cette ligue' }, 403);
+      } else {
+        const { data: targetProfile, error: targetError } = await supabase
+          .from('profiles').select('id, organization_id').eq('id', profile_id).single();
+        if (targetError || !targetProfile) return json({ error: 'Profil introuvable' }, 404);
+        orgId = targetProfile.organization_id;
+      }
+      targetProfileIds = [profile_id];
+    } else {
+      const { data: league, error: leagueError } = await supabase
+        .from('leagues').select('organization_id').eq('id', league_id).single();
+      if (leagueError || !league) return json({ error: 'Ligue introuvable' }, 404);
+      orgId = league.organization_id;
+    }
+    if (league_id) scopedLeagues = [league_id];
+
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles').select('role, organization_id').eq('id', userData.user.id).single();
+    if (profileError || !profile) return json({ error: 'Non autorisé' }, 403);
+
+    // Organisateur de toutes les ligues visées ?
+    let organizerOk = false;
+    if (scopedLeagues.length) {
+      const { data: los } = await supabase.from('league_organizers').select('league_id')
+        .eq('profile_id', userData.user.id).in('league_id', scopedLeagues);
+      organizerOk = new Set((los || []).map((r: { league_id: string }) => r.league_id)).size === new Set(scopedLeagues).size;
+    }
+
+    let authorized = false;
+    if (audience === 'admins') {
+      if (!league_id && !organization_id) return json({ error: 'league_id ou organization_id requis pour audience=admins' }, 400);
+      if (profile.role === 'admin') {
+        authorized = profile.organization_id === orgId;
+        if (!authorized && orgId) {
+          const { data: adminLink } = await supabase
+            .from('organization_admins').select('organization_id')
+            .eq('profile_id', userData.user.id).eq('organization_id', orgId)
+            .maybeSingle();
+          authorized = !!adminLink;
+        }
+      }
+      if (!authorized && organizerOk) authorized = true;
+      if (!authorized && league_id) {
+        const { data: myLink } = await supabase
+          .from('profile_players').select('id')
+          .eq('league_id', league_id).eq('profile_id', userData.user.id).maybeSingle();
+        authorized = !!myLink;
+      }
+      if (!authorized && !league_id) {
+        if (profile.organization_id === orgId) {
+          const { data: orgLeagues } = await supabase.from('leagues').select('id').eq('organization_id', orgId);
+          const ids = (orgLeagues || []).map((l: { id: string }) => l.id);
+          const { data: links } = ids.length
+            ? await supabase.from('profile_players').select('id').eq('profile_id', userData.user.id).in('league_id', ids).limit(1)
+            : { data: [] };
+          authorized = !links || !links.length;
+        }
+      }
+      if (!authorized && league_id) {
+        const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        const { data: myReq } = await supabase
+          .from('join_requests').select('id')
+          .eq('league_id', league_id).eq('profile_id', userData.user.id)
+          .eq('status', 'pending').gte('created_at', since).maybeSingle();
+        authorized = !!myReq;
+      }
+    } else if (profile_id && profile_id === userData.user.id && !league_id) {
+      // Notification de test vers ses propres appareils.
+      authorized = true;
+    } else if (organizerOk) {
+      authorized = true;
+    } else {
+      if (profile.role !== 'admin') return json({ error: 'Non autorisé' }, 403);
+      authorized = profile.organization_id === orgId;
+      if (!authorized && orgId) {
+        const { data: adminLink } = await supabase
+          .from('organization_admins').select('organization_id')
+          .eq('profile_id', userData.user.id).eq('organization_id', orgId)
+          .maybeSingle();
+        authorized = !!adminLink;
+      }
+    }
+    if (!authorized) return json({ error: 'Non autorisé' }, 403);
+
+    if (!profile_id && !orgMode) {
+      if (audience === 'admins') {
+        // Alertes : seulement les organisateurs de la ligue (ou des ligues de l'organisation pour une
+        // alerte d'organisation). Ligue sans organisateur : les admins de l'organisation, pour que
+        // l'alerte ne se perde pas.
+        const ids = new Set<string>();
+        let leagueIds: string[] = [];
+        if (league_id) leagueIds = [league_id];
+        else {
+          const { data: orgLeagues } = await supabase.from('leagues').select('id').eq('organization_id', orgId);
+          leagueIds = (orgLeagues || []).map((l: { id: string }) => l.id);
+        }
+        if (leagueIds.length) {
+          const { data: los } = await supabase.from('league_organizers').select('profile_id').in('league_id', leagueIds);
+          (los || []).forEach((r: { profile_id: string }) => ids.add(r.profile_id));
+        }
+        if (!ids.size) {
+          const { data: primaryAdmins, error: paError } = await supabase
+            .from('profiles').select('id').eq('role', 'admin').eq('organization_id', orgId);
+          if (paError) throw paError;
+          const { data: secondaryLinks, error: saError } = await supabase
+            .from('organization_admins').select('profile_id').eq('organization_id', orgId);
+          if (saError) throw saError;
+          (primaryAdmins || []).forEach((a: { id: string }) => ids.add(a.id));
+          (secondaryLinks || []).forEach((a: { profile_id: string }) => ids.add(a.profile_id));
+        }
+        targetProfileIds = [...ids];
+      } else {
+        const { data: links, error: linksError } = await supabase
+          .from('profile_players').select('profile_id, substitute_id').eq('league_id', league_id);
+        if (linksError) throw linksError;
+        targetProfileIds = [...new Set(byRole(links || [], audience).map((l) => l.profile_id))];
+      }
+    }
+    const allTargets = targetProfileIds.slice();
+    const finalTitle = title || 'Nouvelle session';
+    const finalBody = body || 'Une nouvelle session a été publiée.';
+    const finalUrl = url || '/';
+    // Préférences (pas de ligne = tout activé). Historique : seul le type désactivé est exclu ;
+    // les heures calmes ne bloquent que le téléphone.
+    let inboxIds = targetProfileIds.slice();
+    const CATS = ['league_sessions', 'league_results', 'league_announce', 'admin_alerts'];
+    if (category && CATS.includes(category) && targetProfileIds.length) {
+      const { data: prefRows } = await supabase
+        .from('notification_prefs').select('*').in('profile_id', targetProfileIds);
+      const prefs = new Map<string, Record<string, unknown>>(
+        (prefRows || []).map((p: Record<string, unknown>) => [p.profile_id as string, p]));
+      const hour = parseInt(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', hour: 'numeric', hour12: false }).format(new Date()), 10) % 24;
+      inboxIds = targetProfileIds.filter((id) => { const p = prefs.get(id); return !(p && p[category] === false); });
+      targetProfileIds = inboxIds.filter((id) => {
+        const p = prefs.get(id);
+        if (!p) return true;
+        if (p.quiet_enabled) {
+          const st = (p.quiet_start as number) ?? 22, en = (p.quiet_end as number) ?? 7;
+          const quiet = st <= en ? (hour >= st && hour < en) : (hour >= st || hour < en);
+          if (quiet) return false;
+        }
+        return true;
+      });
+    }
+    // Historique de la cloche (14 jours) — pas pour la notification de test.
+    if (inbox !== false && inboxIds.length) {
+      const rows = inboxIds.map((id) => ({ profile_id: id, title: finalTitle, body: finalBody, url: finalUrl, kind: category || audience || null }));
+      const { error: inboxError } = await supabase.from('notif_inbox').insert(rows);
+      if (inboxError) console.error('historique', inboxError.message);
+      await supabase.from('notif_inbox').delete().lt('created_at', new Date(Date.now() - 14 * 86400000).toISOString());
+    }
+    // Annonce d'accueil : affichée à l'ouverture de l'app pour tous les destinataires (14 jours).
+    if (welcome === true && (profile.role === 'admin' || organizerOk) && allTargets.length) {
+      const { data: me } = await supabase.from('profiles').select('display_name, email').eq('id', userData.user.id).single();
+      const author = (me && (me.display_name || String(me.email || '').split('@')[0])) || null;
+      const { error: wErr } = await supabase.from('welcome_announcements').insert({
+        organization_id: orgId, title: finalTitle, body: finalBody, author_name: author,
+        created_by: userData.user.id, target_profiles: allTargets,
+      });
+      if (wErr) console.error('annonce accueil', wErr.message);
+      await supabase.from('welcome_announcements').delete().lt('expires_at', new Date().toISOString());
+    }
+    if (targetProfileIds.length === 0) {
+      console.log('envoi', JSON.stringify({ league_id, league_ids: league_ids || null, profile_id: profile_id || null, audience: audience || 'tous', category: category || null, organisateur: organizerOk, destinataires: 0, historique: inboxIds.length }));
+      return json({ sent: 0, total: 0, recipients: allTargets.length });
+    }
+
+    const { data: subs, error: subsError } = await supabase
+      .from('push_subscriptions').select('*').in('profile_id', targetProfileIds);
+    if (subsError) throw subsError;
+
+    const payload = JSON.stringify({ title: finalTitle, body: finalBody, url: finalUrl });
+
+    let sent = 0;
+    const staleIds: string[] = [];
+    const failures: string[] = [];
+
+    await Promise.all((subs || []).map(async (s: { id: string; endpoint: string; p256dh: string; auth: string; created_at?: string }) => {
+      try {
+        await webpush.sendNotification(
+          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+          payload,
+          { TTL: 86400, urgency: 'high' },
+        );
+        sent++;
+      } catch (e) {
+        const statusCode = (e as { statusCode?: number })?.statusCode;
+        const host = (() => { try { return new URL(s.endpoint).host; } catch { return '?'; } })();
+        failures.push(host + ' ' + (statusCode || '?') + ' ' + String((e as { body?: string })?.body || (e as Error)?.message || '').slice(0, 120));
+        if (staleSub(e, s)) {
+          staleIds.push(s.id);
+        } else {
+          console.error('Erreur envoi push', e);
+        }
+      }
+    }));
+
+    if (staleIds.length) {
+      await supabase.from('push_subscriptions').delete().in('id', staleIds);
+    }
+
+    console.log('envoi', JSON.stringify({ league_id, league_ids: league_ids || null, profile_id: profile_id || null, audience: audience || 'tous', category: category || null, organisateur: organizerOk, destinataires: targetProfileIds.length, historique: inboxIds.length, appareils: (subs || []).length, envoyes: sent, echecs: failures, retires: staleIds.length }));
+    return json({ sent, total: (subs || []).length, recipients: allTargets.length });
+  } catch (e) {
+    console.error(e);
+    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+  }
+});

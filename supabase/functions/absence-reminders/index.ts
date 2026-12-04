@@ -5,6 +5,7 @@
 // (absenceReminderHour, heure du Québec) est passée, les joueurs de la ligue qui n'ont pas
 // déjà indiqué d'absence reçoivent un rappel (push + cloche). Un seul envoi par session,
 // noté dans league_reminders_sent. { dry: true } calcule sans rien envoyer.
+// { resend: { profile_ids, title, body, url } } renvoie un avis précis à quelques comptes (10 au plus).
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3';
@@ -12,6 +13,21 @@ import webpush from 'npm:web-push@3';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 webpush.setVapidDetails(Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@example.com', Deno.env.get('VAPID_PUBLIC_KEY')!, Deno.env.get('VAPID_PRIVATE_KEY')!);
+
+// Abonnement à retirer : disparu (410 / 404), ou fait avec l'ancienne clé publique (changée le 4 décembre 2026)
+// et refusé pour cette raison par Apple, Windows, Google ou Mozilla. Seuls les abonnements créés avant ce
+// changement sont visés : une erreur de configuration de clé ne peut jamais effacer les abonnements récents.
+const KEY_CHANGED_AT = Date.parse('2026-12-04T14:46:00Z');
+function staleSub(e: unknown, s: { created_at?: string }) {
+  const err = (e || {}) as { statusCode?: number; body?: unknown; headers?: unknown };
+  const c = err.statusCode;
+  if (c === 410 || c === 404) return true;
+  if (c !== 400 && c !== 401 && c !== 403) return false;
+  const at = s && s.created_at ? Date.parse(s.created_at) : NaN;
+  if (!(at < KEY_CHANGED_AT)) return false;
+  const txt = String(err.body || '') + ' ' + JSON.stringify(err.headers || {});
+  return /mismatch|does not match|do(es)? not correspond/i.test(txt);
+}
 
 const TZ = 'America/Toronto';
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
@@ -65,8 +81,22 @@ Deno.serve(async (req) => {
     const key = req.headers.get('x-cron-key') || '';
     const { data: ok } = await supabase.rpc('reminder_key_ok', { k: key });
     if (ok !== true) return json({ error: 'Non autorisé' }, 401);
-    let body: { dry?: boolean; league_id?: string; date?: string; hour?: number; days?: number } = {};
+    let body: { dry?: boolean; league_id?: string; date?: string; hour?: number; days?: number; resend?: { profile_ids: string[]; title: string; body: string; url?: string } } = {};
     try { body = await req.json(); } catch (_) { body = {}; }
+    // Renvoi ponctuel d'un avis à quelques comptes (même clé que le rappel automatique) : cloche + téléphone.
+    if (body.resend && Array.isArray(body.resend.profile_ids) && body.resend.profile_ids.length && body.resend.profile_ids.length <= 10 && body.resend.title && body.resend.body) {
+      const r = body.resend, url = r.url || '/';
+      await supabase.from('notif_inbox').insert(r.profile_ids.map((id) => ({ profile_id: id, title: r.title, body: r.body, url, kind: 'league_sessions' })));
+      const { data: subs } = await supabase.from('push_subscriptions').select('*').in('profile_id', r.profile_ids);
+      let sent = 0; const stale: string[] = [];
+      await Promise.all((subs || []).map(async (s: { id: string; endpoint: string; p256dh: string; auth: string; created_at?: string }) => {
+        try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: r.title, body: r.body, url }), { TTL: 86400, urgency: 'high' }); sent++; }
+        catch (e) { const c = (e as { statusCode?: number })?.statusCode; if (staleSub(e, s)) stale.push(s.id); else console.error('Erreur envoi push', e); }
+      }));
+      if (stale.length) await supabase.from('push_subscriptions').delete().in('id', stale);
+      console.log('renvoi', JSON.stringify({ comptes: r.profile_ids.length, appareils: (subs || []).length, envoyes: sent }));
+      return json({ resend: true, devices: (subs || []).length, sent });
+    }
     const dry = body.dry === true;
     const now = localNow();
     if (dry && body.date) now.date = body.date;
@@ -127,9 +157,9 @@ Deno.serve(async (req) => {
       if (pushIds.length) {
         const { data: subs } = await supabase.from('push_subscriptions').select('*').in('profile_id', pushIds);
         const payload = JSON.stringify({ title, body: msg, url });
-        await Promise.all((subs || []).map(async (s: { id: string; endpoint: string; p256dh: string; auth: string }) => {
+        await Promise.all((subs || []).map(async (s: { id: string; endpoint: string; p256dh: string; auth: string; created_at?: string }) => {
           try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86400, urgency: 'normal' }); sent++; }
-          catch (e) { const c = (e as { statusCode?: number })?.statusCode; if (c === 410 || c === 404) stale.push(s.id); else console.error('Erreur envoi push', e); }
+          catch (e) { const c = (e as { statusCode?: number })?.statusCode; if (staleSub(e, s)) stale.push(s.id); else console.error('Erreur envoi push', e); }
         }));
         if (stale.length) await supabase.from('push_subscriptions').delete().in('id', stale);
       }
