@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 645">
+<meta name="app-build" content="Version 646">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2128,6 +2128,9 @@ body .m-ov.tdp-side .m-grab{display:none!important;}
 .tdp-btn:disabled{opacity:.45;cursor:default;}
 .tdp-btn:disabled:hover{background:rgba(255,255,255,.04);border-color:var(--line-soft);}
 .tdp-add{width:100%;margin-top:12px;}
+.tdp-back{display:inline-flex;align-items:center;gap:6px;margin:4px 0 10px;padding:7px 14px 7px 10px;border-radius:999px;border:1px solid rgba(207,234,92,.35);background:rgba(207,234,92,.1);color:var(--ball);font:600 13.5px var(--font-body);cursor:pointer;}
+.tdp-back span{font-size:18px;line-height:1;}
+.tdp-back:hover{background:rgba(207,234,92,.18);}
 /* Fiche d'une personne : un panneau à droite sur ordinateur, la liste reste visible. */
 body.desk .m-ov.dk-panel{left:auto !important;width:460px;justify-content:flex-end !important;align-items:stretch !important;padding:0 !important;background:transparent !important;}
 body.desk .m-ov.dk-panel .m-box{max-width:460px !important;width:460px !important;max-height:none !important;height:100%;box-sizing:border-box;padding-top:calc(18px + env(safe-area-inset-top)) !important;border-radius:0 !important;border:0 !important;border-left:1px solid var(--line-soft-strong) !important;box-shadow:-12px 0 40px rgba(0,0,0,.4);animation:dkPanelIn .18s ease-out;}
@@ -11510,6 +11513,7 @@ function openTourn(id, tab){
   VIEW.ttab = tab || (tournRole(id) === 'scorer' ? 'direct' : 'reglages'); VIEW.tq = '';
   if(tournTabsFor(id).indexOf(VIEW.ttab) === -1) VIEW.ttab = tournTabsFor(id)[0];
   if(VIEW.tdivFor !== id){ VIEW.tdiv = null; VIEW.tdivFor = id; }
+  VIEW.tdpBack = null;
   MODAL_UNDER = null;
   MODAL = { kind:'content', sheet:'org-tournoi', tid:id, title:'Tournoi' };
   TOURN_SHEET = MODAL;
@@ -11520,7 +11524,7 @@ function tournTab(k){
   const ms = (MODAL && MODAL.sheet === 'org-tournoi') ? MODAL : ((MODAL && MODAL.under && MODAL_UNDER && MODAL_UNDER.sheet === 'org-tournoi') ? MODAL_UNDER : null);
   if(!ms) return;
   if(MODAL !== ms) dropModal();
-  VIEW.ttab = k; render();
+  VIEW.ttab = k; VIEW.tdpBack = null; render();
 }
 function tournSideHTML(it, ms){
   if(!tournCanManage()) return '';
@@ -11556,7 +11560,9 @@ function tournSheetHTML(){
   if(t){
     const nav = `<div class="tn-tabs" role="tablist">${tabs.map(function(x){ return `<button type="button" role="tab" class="${tab === x[0] ? 'on' : ''}" onclick="tournTab('${x[0]}')">${x[1]}</button>`; }).join('')}</div>`;
     const testBar = tournTestOn(t) ? `<div class="tn-testbar"><b>Mode test actif</b><span>Simulation disponible : équipes de test, scores générés, étapes simulées.</span>${tournRole(t.id) === 'admin' ? `<button type="button" onclick="openTournTestMode('${t.id}')">Outils de test</button><button type="button" onclick="tournTestSet('${t.id}', false)">Désactiver</button>` : ''}</div>` : '';
-    body = testBar + nav + (tab === 'inscrits' ? tournTeamsPageHTML(t) : tab === 'poules' ? tournPrepHTML(t) : tab === 'direct' ? tournLiveHTML(t) : tab === 'matchs' ? tournHistoryHTML(t, false) : tab === 'classement' ? tournRankHTML(t, false) : tab === 'tableau' ? tournBracketPageHTML(t) : tournSettingsHTML(t));
+    const bk = VIEW.tdpBack && VIEW.tdpBack.tid === t.id && tab !== 'reglages' ? (TDIVS || []).find(function(x){ return x.id === VIEW.tdpBack.div; }) : null;
+    const back = bk ? `<button type="button" class="tdp-back" onclick="tournDivPanelBack()"><span aria-hidden="true">‹</span> Retour à ${escapeHTML(bk.name)}</button>` : '';
+    body = testBar + nav + back + (tab === 'inscrits' ? tournTeamsPageHTML(t) : tab === 'poules' ? tournPrepHTML(t) : tab === 'direct' ? tournLiveHTML(t) : tab === 'matchs' ? tournHistoryHTML(t, false) : tab === 'classement' ? tournRankHTML(t, false) : tab === 'tableau' ? tournBracketPageHTML(t) : tournSettingsHTML(t));
   }
   return `<div class="chat-overlay dk-page" onclick="if(event.target===this && ovDown(this)) closeModal()">
     <div class="chat-sheet chat-sheet-lg">
@@ -15197,10 +15203,20 @@ function tournDivPanelGo(tid, divId, tab, key){
   VIEW[key] = divId;
   if(key === 'thd') VIEW.thf = 'all';
   tournTab(tab);
+  VIEW.tdpBack = { tid: tid, div: divId }; render();
+}
+// « Retour » : revient à la configuration du tournoi, panneau de la catégorie ouvert.
+function tournDivPanelBack(){
+  const b = VIEW.tdpBack; VIEW.tdpBack = null;
+  if(!b) return;
+  VIEW.ttab = 'reglages';
+  openTournDivPanel(b.tid, b.div);
 }
 function tournDivPanelEdit(tid, divId){
   if(MODAL && MODAL.side) dropModal();
   openTournDivForm(tid, divId);
+  // Fermer ou enregistrer les réglages ramène au panneau.
+  if(MODAL && !MODAL.sheet) MODAL.tdpBack = { tid: tid, div: divId };
 }
 function openTournDivForm(tid, divId){
   VIEW.tdFormTid = tid;
@@ -15412,7 +15428,9 @@ async function tournDivSave(tid, divId){
   // L'heure du tournoi suit la première catégorie (calendrier, en-tête d'inscription).
   { const t2 = tournById(tid), fs = t2 ? tournFirstStart(t2) : null;
     if(fs && tournHm2(t2.start_time) !== fs){ const r2 = await sb.from('tournaments').update({ start_time: fs }).eq('id', tid); if(!(r2 && r2.error)) t2.start_time = fs; } }
-  tournBackToSheet(); render();
+  const backTo = MODAL && MODAL.tdpBack;
+  tournBackToSheet();
+  if(backTo && tournById(backTo.tid)) openTournDivPanel(backTo.tid, backTo.div); else render();
   showToast(divId ? 'Catégorie enregistrée' : 'Catégorie ajoutée');
 }
 function tournDivDelete(divId){
@@ -25710,7 +25728,9 @@ function modalFormSaveClick(){
   dropModal();
   saveAndRender();
 }
-function closeModal(){ if(MODAL && (MODAL.sheet==='partenaire'||MODAL.sheet==='evenements')) markQuickSeen(MODAL.sheet); dropModal(true); render(); }
+function closeModal(){
+  if(MODAL && MODAL.tdpBack && !MODAL.back){ const b = MODAL.tdpBack; dropModal(true); openTournDivPanel(b.tid, b.div); return; }
+  if(MODAL && (MODAL.sheet==='partenaire'||MODAL.sheet==='evenements')) markQuickSeen(MODAL.sheet); dropModal(true); render(); }
 function modalConfirmClick(){
   if(!MODAL) return;
   const cb = MODAL.onConfirm;
