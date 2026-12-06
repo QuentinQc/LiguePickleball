@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 652">
+<meta name="app-build" content="Version 653">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2076,7 +2076,7 @@ body.desk.modern-nav .topbar.shell-top{left:272px;right:24px;--tb-x:24px;}
 body.desk #tabContent{max-width:1240px;margin:0 auto;padding:0 24px 40px;}
 body.desk.modern-nav .shell-top-spacer{height:calc(var(--tb-gap) + 66px);}
 /* Ligue et panneaux de l'organisation : une vraie page à droite du menu, plus une fenêtre par-dessus. */
-body.desk .lg-ov, body.desk .chat-overlay.dk-page{left:248px;padding:env(safe-area-inset-top) 0 0 0;background:var(--court);align-items:stretch;justify-content:stretch;z-index:900;}
+body.desk .lg-ov, body.desk .chat-overlay.dk-page{left:248px;right:auto;width:calc(var(--app-w, 100vw) - 248px);padding:env(safe-area-inset-top) 0 0 0;background:var(--court);align-items:stretch;justify-content:stretch;z-index:900;}
 body.desk .lg-ov > .chat-sheet, body.desk .chat-overlay.dk-page > .chat-sheet{max-width:none;width:100%;height:100%;max-height:none;border:0;border-radius:0;box-shadow:none;animation:none;}
 body.desk .lg-ov .sheet-body, body.desk .dk-page .sheet-body, body.desk .lg-ov .chat-head, body.desk .dk-page .chat-head{padding-left:max(24px, calc((100% - 1240px) / 2));padding-right:max(24px, calc((100% - 1240px) / 2));}
 
@@ -16452,7 +16452,23 @@ function tournAfterRender(){
 // la ligue et les panneaux de l'organisation s'ouvrent en pleine page à droite.
 function isDesk(){ try{ return window.matchMedia('(min-width:1000px)').matches; }catch(e){ return false; } }
 let DESK_LAST = null, DESK_ROSTER_ASKED = false;
-window.addEventListener('resize', function(){ const d = isDesk(); if(DESK_LAST !== null && d !== DESK_LAST && SESSION_USER && SESSION_USER.role === 'admin') render(); DESK_LAST = d; });
+window.addEventListener('resize', function(){ const d = isDesk(); if(DESK_LAST !== null && d !== DESK_LAST && SESSION_USER && SESSION_USER.role === 'admin') render(); DESK_LAST = d; appWidthSync(); });
+// Tablette qu'on tourne (iPad, app sur l'écran d'accueil) : iOS garde parfois la largeur de l'ancienne
+// orientation pour les panneaux fixes, qui débordent alors de l'écran. On leur donne la largeur
+// réellement visible, et on fait recalculer la page à iOS.
+function appWidthSync(){
+  const vv = window.visualViewport, w = Math.round(Math.min(vv && vv.width ? vv.width * (vv.scale || 1) : window.innerWidth, window.innerWidth || 99999));
+  if(w > 0) document.documentElement.style.setProperty('--app-w', w + 'px');
+}
+function appRotateFix(){
+  appWidthSync();
+  const m = document.querySelector('meta[name="viewport"]');
+  if(m){ const c = m.getAttribute('content'); m.setAttribute('content', c + ', maximum-scale=1.0'); setTimeout(function(){ m.setAttribute('content', c); appWidthSync(); }, 60); }
+  if(window.scrollX) window.scrollTo(0, window.scrollY);
+}
+window.addEventListener('orientationchange', function(){ setTimeout(appRotateFix, 120); setTimeout(appRotateFix, 600); });
+if(window.visualViewport) window.visualViewport.addEventListener('resize', appWidthSync);
+appWidthSync();
 function dkClose(){ if(MODAL){ MODAL_UNDER = null; dropModal(); } }
 function dkHome(t){ dkClose(); VIEW.adet = false; setAAcc(t); }
 function dkOrg(tab){ dkClose(); VIEW.adet = false; openOrgSheet(tab); }
