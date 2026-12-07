@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 653">
+<meta name="app-build" content="Version 654">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -24423,14 +24423,15 @@ var SUB_CANT_SENT = {};
 function subCantCome(subId){
   const open = currentOpenSession(); if(!open || !CURRENT_LEAGUE_ID) return;
   const sub = (DATA.substitutePool||[]).find(s=>s.id===subId);
-  let gName = '';
+  let gName = '', scored = false;
   (open.groupsData||[]).forEach(gd=>{
     const subs = gd.substitutes || {};
-    if(Object.keys(subs).some(k=>subs[k]==='sub::' + subId || subs[k]===subId) || (gd.extras||[]).indexOf('sub::' + subId) !== -1){ const g = groupById(gd.groupId); if(g) gName = g.name; }
+    if(Object.keys(subs).some(k=>subs[k]==='sub::' + subId || subs[k]===subId) || (gd.extras||[]).indexOf('sub::' + subId) !== -1){ const g = groupById(gd.groupId); if(g) gName = g.name; if(groupHasScores(gd)) scored = true; }
   });
-  showConfirm("Tu ne peux plus venir le " + fdl(open.date) + " ? Tu seras retiré(e) des remplaçants disponibles et l'organisateur sera averti.", async function(){
-    // Retiré des disponibles et marqué « Ne peut plus venir » pour l'organisateur (sa place dans le groupe reste
-    // jusqu'à ce que l'organisateur le remplace, pour ne pas défaire les matchs déjà faits).
+  // Placé dans un groupe sans score : le serveur le retire du groupe (sa place redevient libre, les matchs sont refaits).
+  // Des scores déjà entrés : il reste, marqué « Ne peut plus venir », pour ne pas défaire les matchs joués.
+  const out = gName && !scored;
+  showConfirm("Tu ne peux plus venir le " + fdl(open.date) + " ? " + (out ? "Tu seras retiré(e) du " + gName + " et l'organisateur sera averti." : "Tu seras retiré(e) des remplaçants disponibles et l'organisateur sera averti."), async function(){
     const ok = await selfAction('sub_available', { subId: subId, available: false, cancel: true });
     if(ok){
       open.availableSubs = (open.availableSubs || []).filter(function(x){ return x !== subId; });
@@ -24438,10 +24439,10 @@ function subCantCome(subId){
     }
     invokeSendNotification({ league_id: CURRENT_LEAGUE_ID, audience: 'admins', category: 'admin_alerts',
       title: 'Remplaçant indisponible',
-      body: ((sub && sub.name) || 'Un remplaçant') + ' ne peut plus venir le ' + fdl(open.date) + '. ' + (gName ? 'Marqué(e) « Ne peut plus venir » dans le ' + gName + ' : à remplacer.' : 'Retiré(e) des remplaçants disponibles.'),
+      body: ((sub && sub.name) || 'Un remplaçant') + ' ne peut plus venir le ' + fdl(open.date) + '. ' + (out ? 'Retiré(e) automatiquement du ' + gName + ' : sa place est à combler.' : gName ? 'Marqué(e) « Ne peut plus venir » dans le ' + gName + ' (scores déjà entrés) : à remplacer.' : 'Retiré(e) des remplaçants disponibles.'),
       url: goUrl('league:' + CURRENT_LEAGUE_ID + ':session') });
     SUB_CANT_SENT[open.date + '|' + subId] = 1;
-    render(); showToast("C'est noté : l'organisateur est averti");
+    render(); showToast(out && ok ? "C'est noté : tu es retiré(e) du " + gName + " et l'organisateur est averti" : "C'est noté : l'organisateur est averti");
   });
 }
 // Remplaçant qui a indiqué « Je ne peux plus venir » pour la session (id brut ou « sub::id »).
