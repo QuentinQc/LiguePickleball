@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 654">
+<meta name="app-build" content="Version 655">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -7998,6 +7998,11 @@ function toggleAbsence(playerId){
   }
   if(!open.absences) open.absences = [];
   const idx = open.absences.indexOf(playerId);
+  // Groupe déjà commencé : on ne refait pas tous ses matchs (les scores seraient effacés).
+  if(idx === -1 && noShowAllowed(open)){
+    const hp0 = DATA.players.find(p=>p.id===playerId), hg = hp0 && hp0.groupId, hgd = hg && open.groupsData.find(x=>x.groupId===hg);
+    if(hgd && groupHasScores(hgd) && activeRosterForGroup(open, hg).indexOf(playerId) !== -1){ openNoShowFor(hg, playerId); return; }
+  }
   const groupsToRefresh = new Set();
   const homeP = DATA.players.find(p=>p.id===playerId);
   if(homeP) groupsToRefresh.add(homeP.groupId);
@@ -20675,10 +20680,87 @@ function addGroup(){
 }
 function openGroupMenu(gid){
   const g = groupById(gid); if(!g) return;
+  const open = currentOpenSession(), gd = open && open.groupsData.find(function(x){ return x.groupId === gid; });
+  const ns = noShowAllowed(open) && groupHasScores(gd);
   showContentModal(g.name, `<div style="display:flex;flex-direction:column;gap:10px;">
+    ${ns ? `<button class="btn btn-secondary" style="height:56px;font-size:17px;" onclick="closeModal();openNoShow('${gid}')">Un joueur n'est pas venu</button>` : ''}
     <button class="btn btn-secondary" style="height:56px;font-size:17px;" onclick="closeModal();renameGroup('${gid}')">Renommer le ${grpWord()}</button>
     <button class="btn-ghost-danger" style="height:56px;font-size:17px;border-radius:14px;" onclick="closeModal();deleteGroup('${gid}')">Supprimer le ${grpWord()}</button>
   </div>`);
+}
+// ---- Joueur qui n'est pas venu alors que le groupe a déjà commencé (des scores sont entrés) ----
+// Les matchs déjà joués et leurs scores restent toujours. Ensuite :
+//  - un remplaçant prend sa place dans les matchs qui restent ;
+//  - sinon, le groupe continue à 4 : les matchs restants deviennent ceux de la formule à 4
+//    (sans rejouer une partie déjà jouée avec les mêmes équipes).
+function noShowAllowed(open){ return !!(open && open.status === 'open' && !isRecLeague() && DATA.leagueFormat !== 'mlp' && DATA.leagueFormat !== 'social'); }
+function nsPlayed(m){ return m.scoreA != null && m.scoreA !== '' || m.scoreB != null && m.scoreB !== ''; }
+function nsIn(m, id){ return (m.teamA || []).indexOf(id) !== -1 || (m.teamB || []).indexOf(id) !== -1; }
+// Joueurs qu'on peut déclarer « pas venu » : ceux qui ont encore des matchs à jouer et aucun match joué.
+function noShowCandidates(open, gid){
+  const gd = open.groupsData.find(function(x){ return x.groupId === gid; }); if(!gd) return [];
+  const ids = activeRosterForGroup(open, gid).slice();
+  (gd.matches || []).forEach(function(m){ if(!nsPlayed(m)) (m.teamA || []).concat(m.teamB || []).forEach(function(id){ if(id && ids.indexOf(id) === -1) ids.push(id); }); });
+  return ids.filter(function(id){ return !(gd.matches || []).some(function(m){ return nsPlayed(m) && nsIn(m, id); }); });
+}
+function openNoShow(gid, pid){
+  const open = currentOpenSession(), g = groupById(gid); if(!noShowAllowed(open) || !g) return;
+  if(pid) return openNoShowFor(gid, pid);
+  const c = noShowCandidates(open, gid);
+  if(!c.length){ showAlert('Tous les joueurs de ce ' + grpWord() + ' ont déjà un match joué.'); return; }
+  showContentModal(g.name + " : qui n'est pas venu ?", `<p class="small" style="margin:0 0 10px;color:var(--muted);">Les scores déjà entrés sont gardés.</p><div class="pf-list">${c.map(function(id){ return `<button type="button" class="pf-row" onclick="closeModal();openNoShowFor('${gid}','${id}')"><span class="t">${escapeHTML(playerName(id))}</span><span class="ch">›</span></button>`; }).join('')}</div>`);
+}
+function openNoShowFor(gid, pid){
+  const open = currentOpenSession(), g = groupById(gid); if(!noShowAllowed(open) || !g) return;
+  const gd = open.groupsData.find(function(x){ return x.groupId === gid; }); if(!gd) return;
+  if((gd.matches || []).some(function(m){ return nsPlayed(m) && nsIn(m, pid); })){ showAlert(playerName(pid) + ' a déjà un match joué dans ce ' + grpWord() + ' : il était là. Pour le retirer, efface d\'abord ses scores.'); return; }
+  const used = subsUsedInSession(open), avail = open.availableSubs || [];
+  const subs = (DATA.substitutePool || []).filter(function(sp){ return !used.has('sub::' + sp.id) && 'sub::' + sp.id !== pid; })
+    .sort(function(a, b){ return (avail.indexOf(b.id) !== -1) - (avail.indexOf(a.id) !== -1) || a.name.localeCompare(b.name, 'fr'); });
+  const left = activeRosterForGroup(open, gid).filter(function(x){ return x !== pid; }).length;
+  const played = (gd.matches || []).filter(nsPlayed).length;
+  const hp = DATA.players.find(function(x){ return x.id === pid; });
+  showContentModal(playerName(pid) + " n'est pas " + (hp ? gw(hp, 'venu', 'venue', 'venu(e)') : 'venu(e)'), `<p class="small" style="margin:0 0 12px;color:var(--muted);">${played} match${played > 1 ? 's' : ''} déjà joué${played > 1 ? 's' : ''} : ${played > 1 ? 'ils sont gardés' : 'il est gardé'}, avec ${played > 1 ? 'leurs' : 'son'} score${played > 1 ? 's' : ''}.</p>
+    ${subs.length ? `<div class="an-sec" style="margin-top:0;">Un remplaçant prend sa place</div><div class="pf-list">${subs.map(function(sp){ const d = avail.indexOf(sp.id) !== -1; return `<button type="button" class="pf-row" onclick="closeModal();noShowApply('${gid}','${pid}','sub::${sp.id}')"><span class="t">${escapeHTML(sp.name)}<small>${d ? 'Disponible' : 'Pas indiqué'} · joue les matchs qui restent</small></span><span class="ch">›</span></button>`; }).join('')}</div>` : ''}
+    ${left >= 4 ? `<div class="an-sec">Sans remplaçant</div><button type="button" class="btn btn-secondary" style="width:100%;" onclick="closeModal();noShowApply('${gid}','${pid}','')">Continuer à ${left}</button><p class="small" style="color:var(--muted);margin:6px 2px 0;">Les matchs qui restent sont refaits pour ${left} joueurs, en ${targetPointsFor(left)} points.</p>` : `<p class="small" style="color:var(--muted);">Il resterait ${left} joueur${left > 1 ? 's' : ''} : il faut un remplaçant pour continuer.</p>`}`);
+}
+function noShowApply(gid, pid, enc){
+  const open = currentOpenSession(); if(!noShowAllowed(open)) return;
+  const gd = open.groupsData.find(function(x){ return x.groupId === gid; }); if(!gd) return;
+  if(!gd.substitutes) gd.substitutes = {};
+  if(!open.absences) open.absences = [];
+  // Qui était-il dans le groupe : un joueur du groupe, le remplaçant d'un absent, ou un renfort ?
+  const slot = Object.keys(gd.substitutes).find(function(k){ return gd.substitutes[k] === pid; });
+  const isExtra = (gd.extras || []).indexOf(pid) !== -1;
+  const homeOther = [];
+  if(slot){
+    if(open.loans && open.loans[pid] === gid){ delete open.loans[pid]; const hp = DATA.players.find(function(x){ return x.id === pid; }); if(hp && hp.groupId) homeOther.push(hp.groupId); }
+    if(enc) gd.substitutes[slot] = enc; else delete gd.substitutes[slot];
+  } else if(isExtra){
+    gd.extras = gd.extras.filter(function(x){ return x !== pid; }); if(enc) gd.extras.push(enc);
+  } else {
+    if(open.absences.indexOf(pid) === -1) open.absences.push(pid);
+    if(enc) gd.substitutes[pid] = enc;
+  }
+  const played = (gd.matches || []).filter(nsPlayed);
+  if(enc){
+    // Le remplaçant prend sa place dans chaque match qui reste (même équipes, même ordre).
+    const sw = function(a){ return (a || []).map(function(x){ return x === pid ? enc : x; }); };
+    gd.matches = (gd.matches || []).map(function(m){ if(nsPlayed(m)) return m; const n = Object.assign({}, m, { teamA: sw(m.teamA), teamB: sw(m.teamB) }); if(n.sit === pid) n.sit = enc; if(n.sit2 === pid) n.sit2 = enc; return n; });
+  } else {
+    // Formule du groupe réduit, moins les parties déjà jouées avec les mêmes équipes.
+    const sig = function(m){ const t = function(a){ return (a || []).slice().sort().join('+'); }; return [t(m.teamA), t(m.teamB)].sort().join(' vs '); };
+    const done = played.map(sig);
+    const rest = matchesForGroup(open, gid).filter(function(m){ const i = done.indexOf(sig(m)); if(i !== -1){ done.splice(i, 1); return false; } return true; });
+    gd.matches = played.concat(rest);
+  }
+  // Groupe d'origine d'un joueur prêté : il y redevient simplement absent, ses matchs suivent.
+  homeOther.forEach(function(h){ const g2 = open.groupsData.find(function(x){ return x.groupId === h; }); if(g2 && !groupHasScores(g2)) regenerateGroupMatches(open, h); });
+  saveAndRender();
+  const g = groupById(gid);
+  if(enc && isSubPoolId(enc)) notifySubPlaced(enc, g ? g.name : '', playerName(pid));
+  if(isSubPoolId(pid) && !subsUsedInSession(open).has(pid)) notifySubRemoved(pid);
+  showToast(enc ? playerName(enc) + ' remplace ' + playerName(pid) + ' pour les matchs qui restent' : (g ? g.name : 'Le ' + grpWord()) + ' continue à ' + activeRosterForGroup(open, gid).length + ' : matchs restants refaits');
 }
 function renameGroup(gid){
   const g = groupById(gid);
