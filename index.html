@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 657">
+<meta name="app-build" content="Version 658">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -6828,14 +6828,14 @@ function movePlayerTo(draggedPid, gid, targetPid){
   if(!gid){ if(dragged.groupId){ dragged.groupId = null; dragged.order = 0; saveAndRender(); } return; }
   if(!targetPid){
     if(dragged.groupId === gid) return;
-    dragged.groupId = resolveGroupAssignment(gid, DATA.groups, DATA.players.filter(x=>x.id!==draggedPid));
+    dragged.groupId = resolveGroupAssignment(gid, DATA.groups, DATA.players.filter(x=>x.id!==draggedPid), draggedPid);
     dragged.order = nextOrderInGroup(dragged.groupId);
     saveAndRender();
     return;
   }
   if(dragged.groupId !== gid){
     const otherPlayers = DATA.players.filter(x=>x.id!==draggedPid);
-    dragged.groupId = resolveGroupAssignment(gid, DATA.groups, otherPlayers);
+    dragged.groupId = resolveGroupAssignment(gid, DATA.groups, otherPlayers, draggedPid);
   }
   let members = playersInGroup(gid).sort((a,b)=>(typeof a.order==='number'?a.order:0)-(typeof b.order==='number'?b.order:0));
   members = members.filter(p=>p.id!==draggedPid);
@@ -6846,7 +6846,18 @@ function movePlayerTo(draggedPid, gid, targetPid){
 }
 // Vérifie la capacité d'un groupe avant d'y placer un joueur. Si plein,
 // avertit et retourne plutôt le premier groupe disponible.
-function resolveGroupAssignment(desiredGroupId, groupsList, playersList){
+function resolveGroupAssignment(desiredGroupId, groupsList, playersList, movedPid){
+  // Session en cours : on compte ceux qui jouent vraiment ce soir (absents retirés, remplaçants et renforts comptés),
+  // pas tous les inscrits du groupe. Un joueur absent qu'on déplace n'ajoute personne ce soir.
+  const open = currentOpenSession();
+  if(open && open.status === 'open' && !isRecLeague() && DATA.leagueFormat !== 'social' && DATA.leagueFormat !== 'mlp'){
+    const moved = movedPid ? DATA.players.find(p=>p.id===movedPid) : null;
+    const tonight = activeRosterForGroup(open, desiredGroupId).filter(id=>id!==movedPid).length + (moved && (moved.injured || isAbsent(open, moved.id)) ? 0 : 1);
+    const nm = (groupsList.find(g=>g.id===desiredGroupId)||{}).name || 'ce groupe';
+    if(tonight === 6) showAlert(`${nm} aura 6 joueurs ce soir (exception acceptée) : rotation fixe de ${DATA.rules6Matches||6} matchs à ${DATA.rules6Points||11} points, 4 matchs joués par joueur.`);
+    else if(tonight > Math.max(6, GROUP_MAX_PLAYERS())) showAlert(`Attention : ${nm} aura ${tonight} joueurs ce soir, au-dessus de la limite de ${Math.max(6, GROUP_MAX_PLAYERS())}. Le joueur a quand même été placé — rééquilibre avant de publier la session.`);
+    return desiredGroupId;
+  }
   const count = playersList.filter(p=>p.groupId===desiredGroupId).length;
   if(count + 1 === 6){
     const nm6 = (groupsList.find(g=>g.id===desiredGroupId)||{}).name || 'ce groupe';
