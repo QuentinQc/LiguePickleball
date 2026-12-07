@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 656">
+<meta name="app-build" content="Version 657">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -20738,7 +20738,7 @@ function openNoShowFor(gid, pid){
 function openNoShowBack(gid, pid){
   const open = currentOpenSession(); if(!noShowCanAct(open)) return;
   const rest = noShowRest(open, gid, pid, true);
-  showContentModal(playerName(pid) + ' est arrivé' + (nsWord(pid) === 'venue' ? 'e' : nsWord(pid) === 'venu(e)' ? '(e)' : '') + ' ?', `<p class="small" style="margin:0 0 14px;line-height:1.5;">Les matchs déjà joués et leurs scores restent. Les matchs qui restent sont refaits pour les ${rest.roster.length} joueurs, en ${targetPointsFor(rest.roster.length)} points.</p>
+  showContentModal(playerName(pid) + ' est arrivé' + (nsWord(pid) === 'venue' ? 'e' : nsWord(pid) === 'venu(e)' ? '(e)' : '') + ' ?', `<p class="small" style="margin:0 0 14px;line-height:1.5;">Les matchs déjà joués et leurs scores restent.${rest.missed ? (rest.missed > 1 ? ' Les ' + rest.missed + ' matchs joués sans lui comptent comme ses repos.' : ' Le match joué sans lui compte comme son repos.') + ' Il joue ses autres matchs' + (rest.matches.some(function(m){ return m.sit === pid || m.sit2 === pid; }) ? '.' : ', sans repos.') : ''} Les matchs qui restent sont refaits pour les ${rest.roster.length} joueurs, en ${targetPointsFor(rest.roster.length)} points.</p>
     <button type="button" class="btn btn-primary" style="width:100%;" onclick="noShowSubmit('${gid}','${pid}',true)">Le remettre dans le ${grpWord()}</button>`);
 }
 // Matchs qui restent si on retire (ou remet) ce joueur : calculés sur une copie de la session, sans rien changer.
@@ -20759,9 +20759,16 @@ function noShowRest(open, gid, pid, back){
   }
   const sig = function(m){ const t = function(a){ return (a || []).slice().sort().join('+'); }; return [t(m.teamA), t(m.teamB)].sort().join(' vs '); };
   const done = (gd.matches || []).filter(nsPlayed).map(sig);
-  const matches = matchesForGroup(S, gid).filter(function(m){ const i = done.indexOf(sig(m)); if(i !== -1){ done.splice(i, 1); return false; } return true; })
-    .map(function(m){ return { teamA: m.teamA, teamB: m.teamB, sit: m.sit || null, sit2: m.sit2 || null }; });
-  return { roster: activeRosterForGroup(S, gid), matches: matches };
+  let list = matchesForGroup(S, gid).filter(function(m){ const i = done.indexOf(sig(m)); if(i !== -1){ done.splice(i, 1); return false; } return true; });
+  // Joueur remis : les matchs joués sans lui comptent comme ses repos. On retire autant de ses matchs
+  // de repos prévus ; il joue ensuite tous ses autres matchs, sans repos.
+  let rests = 0;
+  if(back && done.length){
+    let k = done.length;
+    list = list.filter(function(m){ if(k > 0 && (m.sit === pid || m.sit2 === pid)){ k--; rests++; return false; } return true; });
+  }
+  const matches = list.map(function(m){ return { teamA: m.teamA, teamB: m.teamB, sit: m.sit || null, sit2: m.sit2 || null }; });
+  return { roster: activeRosterForGroup(S, gid), matches: matches, missed: (back ? (gd.matches || []).filter(function(m){ return nsPlayed(m) && !nsIn(m, pid); }).length : 0), rests: rests };
 }
 var NS_BUSY = false;
 async function noShowSubmit(gid, pid, back){
