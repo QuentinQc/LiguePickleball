@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 668">
+<meta name="app-build" content="Version 667">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2010,11 +2010,6 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .wl-ch:hover{border-color:var(--ball);}
 .wl-ch.on{border-color:var(--ball);background:rgba(200,230,80,.12);}
 .wl-ch:disabled{opacity:.5;cursor:default;}
-.wl-lg{border:1px solid var(--line-soft);border-radius:16px;padding:12px;margin:0 0 10px;background:rgba(255,255,255,.025);}
-.wl-lgh{display:flex;align-items:center;gap:8px;font-family:var(--font-display);font-size:16px;text-transform:uppercase;letter-spacing:.02em;margin:0 0 10px;}
-.wl-ok{margin-left:auto;font:600 12px var(--font-body);text-transform:none;letter-spacing:0;color:var(--ball);}
-.wl-lg .wl-chs{margin-bottom:0;}
-.wl-send:disabled{opacity:.45;cursor:default;}
 .an-ch{display:flex;flex-direction:column;gap:8px;margin-top:10px;}
 .an-ch-r{display:flex;align-items:center;gap:8px;}
 .an-ch-n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--court-elevated-2);color:var(--muted);font:600 12px var(--font-body);display:flex;align-items:center;justify-content:center;}
@@ -2038,7 +2033,6 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .ar-ps{display:flex;flex-wrap:wrap;gap:6px;}
 .ar-p{padding:5px 10px;border-radius:99px;background:var(--court-elevated-2);font-size:13px;}
 .ar-p.sub{font-style:italic;color:var(--muted);}
-.ar-n{font-style:normal;font-size:11px;font-weight:700;color:var(--ball);margin-left:6px;}
 /* ===== Communauté (v375) ===== */
 .cmx-compose{display:flex;align-items:center;gap:12px;width:100%;padding:8px 8px 8px 8px;margin:2px 0 12px;border-radius:999px;border:1px solid var(--line-soft);background:var(--court-elevated-2);color:var(--muted);font:inherit;cursor:pointer;text-align:left;transition:border-color .15s, transform .12s;-webkit-tap-highlight-color:transparent;}
 .cmx-compose:hover{border-color:var(--line-soft-strong);}
@@ -4482,8 +4476,8 @@ async function openAnnouncementItem(x){
     const { data } = await sb.from('welcome_announcements').select('*').gt('expires_at', new Date().toISOString()).eq('body', x.body || '').contains('target_profiles', [CURRENT_PROFILE.id]).order('created_at', { ascending:false }).limit(1);
     const a = data && data[0];
     if(a){
-      const { data: seen } = await sb.from('welcome_dismissals').select('announcement_id, answer, answers').eq('announcement_id', a.id).eq('profile_id', CURRENT_PROFILE.id).maybeSingle();
-      if(welcomeAsks(a)){ welcomeOpen(a, seen || null); return; }
+      const { data: seen } = await sb.from('welcome_dismissals').select('announcement_id, answer').eq('announcement_id', a.id).eq('profile_id', CURRENT_PROFILE.id).maybeSingle();
+      if(welcomeAsks(a)){ welcomeOpen(a, seen ? (seen.answer || '') : null); return; }
       if(!seen){ showContentModal('Annonce', function(){ return welcomeHTML(a); }); return; }
     }
   }catch(e){}
@@ -4514,71 +4508,31 @@ async function maybeShowWelcome(){
     const me = CURRENT_PROFILE.id;
     const { data: list, error } = await sb.from('welcome_announcements').select('*').gt('expires_at', new Date().toISOString()).contains('target_profiles', [me]).order('created_at', { ascending:false }).limit(10);
     if(error || !list || !list.length) return;
-    const { data: rows } = await sb.from('welcome_dismissals').select('announcement_id, answer, answers').in('announcement_id', list.map(function(x){ return x.id; })).eq('profile_id', me);
-    const seen = {}; (rows || []).forEach(function(r){ seen[r.announcement_id] = r; });
-    // Une annonce à réponse obligatoire sans réponse (ou sans réponse pour un de ses soirs) passe avant tout,
-    // même si une annonce plus récente existe.
-    let a = list.find(function(x){ return welcomeAsks(x) && welcomeMissing(x, seen[x.id]) && x.created_by !== me; });
-    const aSeen = a ? (seen[a.id] || null) : null;
+    const { data: rows } = await sb.from('welcome_dismissals').select('announcement_id').in('announcement_id', list.map(function(x){ return x.id; })).eq('profile_id', me);
+    const seen = {}; (rows || []).forEach(function(r){ seen[r.announcement_id] = 1; });
+    // Une annonce à réponse obligatoire sans réponse passe avant tout, même si une annonce plus récente existe.
+    let a = list.find(function(x){ return welcomeAsks(x) && !seen[x.id] && x.created_by !== me; });
     if(!a){ const x = list[0]; if(x.created_by === me || WELCOME_LATER[x.id] || seen[x.id] || welcomeAsks(x)) return; a = x; }
     const show = function(){
       if(MODAL){ setTimeout(show, 1500); return; }
-      welcomeOpen(a, aSeen);
+      welcomeOpen(a, null);
     };
     show();
   }catch(e){}
 }
 function welcomeAsks(a){ return !!(a && a.required && Array.isArray(a.choices) && a.choices.length >= 2); }
-// Ligues de l'annonce où je suis inscrit (selon le public visé : joueurs, remplaçants ou tous).
-// Un joueur du lundi et du mercredi répond une fois pour chaque soir.
-function welcomeMyLeagues(a){
-  if(!a || !Array.isArray(a.league_ids) || !a.league_ids.length) return [];
-  const out = [];
-  (MY_LEAGUE_LINKS_ALL || []).forEach(function(l){
-    if(a.league_ids.indexOf(l.league_id) === -1 || out.indexOf(l.league_id) !== -1) return;
-    if(a.audience === 'players' && !l.player_id) return;
-    if(a.audience === 'substitutes' && !l.substitute_id) return;
-    out.push(l.league_id);
-  });
-  return out;
-}
-function welcomeMulti(a){ const ls = welcomeMyLeagues(a); return ls.length >= 2 ? ls : null; }
-// Réponse déjà donnée pour une ligue (les réponses d'avant la V668 valent pour tous les soirs).
-function welcomeAnswerFor(row, lid){
-  if(!row) return null;
-  if(row.answers && typeof row.answers === 'object' && !Array.isArray(row.answers)){ const v = row.answers[lid]; if(v) return v; if(Object.keys(row.answers).length) return null; }
-  return row.answer || null;
-}
-function welcomeMissing(a, row){
-  if(!row) return true;
-  const ls = welcomeMulti(a);
-  if(!ls) return !row.answer && !(row.answers && Object.keys(row.answers).length);
-  return ls.some(function(lid){ return !welcomeAnswerFor(row, lid); });
-}
 // Fenêtre d'une annonce. Réponse obligatoire et pas encore de réponse : la fenêtre ne se ferme pas.
-let WELCOME_CUR = null, WELCOME_ROW = null, WELCOME_PICK = {};
-function welcomeOpen(a, row){
-  WELCOME_CUR = a; WELCOME_ROW = row || null; WELCOME_PICK = {};
-  if(welcomeAsks(a)){
-    const ls = welcomeMulti(a);
-    if(ls) ls.forEach(function(lid){ const v = welcomeAnswerFor(row, lid); if(v && a.choices.indexOf(v) !== -1) WELCOME_PICK[lid] = v; });
-    setModal({ kind:'content', title:'Annonce', htmlContent: function(){ return welcomeHTML(a, false, row ? (row.answer || '') : ''); }, locked: welcomeMissing(a, row) }); render(); return;
-  }
+let WELCOME_CUR = null;
+function welcomeOpen(a, answer){
+  WELCOME_CUR = a;
+  if(welcomeAsks(a)){ setModal({ kind:'content', title:'Annonce', htmlContent: function(){ return welcomeHTML(a, false, answer); }, locked: !answer }); render(); return; }
   showContentModal('Annonce', function(){ return welcomeHTML(a); });
-}
-async function welcomeSave(id, answer, answers){
-  const rec = { announcement_id: id, profile_id: CURRENT_PROFILE.id, answer: answer, dismissed_at: new Date().toISOString() };
-  if(answers) rec.answers = answers;
-  const { error } = await sb.from('welcome_dismissals').upsert(rec, { onConflict: 'announcement_id,profile_id' });
-  return error;
 }
 async function welcomeAnswer(id, i){
   const a = WELCOME_CUR; if(!a || a.id !== id || !CURRENT_PROFILE) return;
   const c = a.choices[i]; if(!c) return;
   document.querySelectorAll('.wl-ch').forEach(function(b){ b.disabled = true; });
-  const ls = welcomeMyLeagues(a), answers = {};
-  ls.forEach(function(lid){ answers[lid] = c; });
-  const error = await welcomeSave(id, c, ls.length ? answers : null);
+  const { error } = await sb.from('welcome_dismissals').upsert({ announcement_id: id, profile_id: CURRENT_PROFILE.id, answer: c, dismissed_at: new Date().toISOString() }, { onConflict: 'announcement_id,profile_id' });
   if(error){
     document.querySelectorAll('.wl-ch').forEach(function(b){ b.disabled = false; });
     showAlert("Ta réponse n'a pas pu être enregistrée. Vérifie ta connexion et réessaie.");
@@ -4587,62 +4541,17 @@ async function welcomeAnswer(id, i){
   MODAL = null; MODAL_UNDER = null; render();
   showToast('Merci ! Ta réponse est enregistrée : ' + c);
 }
-// Joueur de plusieurs soirs : un choix par ligue, puis un seul envoi.
-function welcomePick(lid, i){
-  const a = WELCOME_CUR; if(!a || !a.choices[i]) return;
-  WELCOME_PICK[lid] = a.choices[i];
-  render();
-}
-async function welcomeSubmit(id){
-  const a = WELCOME_CUR; if(!a || a.id !== id || !CURRENT_PROFILE) return;
-  const ls = welcomeMulti(a) || [];
-  if(!ls.length || ls.some(function(lid){ return !WELCOME_PICK[lid]; })) return;
-  const answers = {}; ls.forEach(function(lid){ answers[lid] = WELCOME_PICK[lid]; });
-  const vals = ls.map(function(lid){ return answers[lid]; });
-  const same = vals.every(function(v){ return v === vals[0]; });
-  const answer = same ? vals[0] : ls.map(function(lid){ return wlLeagueName(lid) + ' : ' + answers[lid]; }).join(' · ');
-  document.querySelectorAll('.wl-ch, .wl-send').forEach(function(b){ b.disabled = true; });
-  const error = await welcomeSave(id, answer, answers);
-  if(error){
-    document.querySelectorAll('.wl-ch, .wl-send').forEach(function(b){ b.disabled = false; });
-    showAlert("Tes réponses n'ont pas pu être enregistrées. Vérifie ta connexion et réessaie.");
-    return;
-  }
-  MODAL = null; MODAL_UNDER = null; render();
-  showToast(same ? 'Merci ! Ta réponse est enregistrée pour tes ' + ls.length + ' soirs : ' + vals[0] : 'Merci ! Tes réponses sont enregistrées.');
-}
 // Ouvre une annonce précise (lien d'une relance : ?go=annonce:<id>).
 async function openWelcomeById(id){
   try{
     const { data: a } = await sb.from('welcome_announcements').select('*').eq('id', id).maybeSingle();
     if(!a){ await openLatestAnnouncement(); return; }
-    const { data: d } = await sb.from('welcome_dismissals').select('answer, answers').eq('announcement_id', id).eq('profile_id', CURRENT_PROFILE.id).maybeSingle();
-    welcomeOpen(a, d || null);
+    const { data: d } = await sb.from('welcome_dismissals').select('answer').eq('announcement_id', id).eq('profile_id', CURRENT_PROFILE.id).maybeSingle();
+    welcomeOpen(a, d ? (d.answer || '') : null);
   }catch(e){ await openLatestAnnouncement(); }
 }
 function welcomeHTML(a, readOnly, answer){
   const when = a.created_at ? new Date(a.created_at).toLocaleDateString('fr-CA', { day:'numeric', month:'long' }) : '';
-  const multi = welcomeAsks(a) && !readOnly ? welcomeMulti(a) : null;
-  if(multi){
-    const row = WELCOME_CUR === a ? WELCOME_ROW : null, done = !welcomeMissing(a, row);
-    const all = multi.every(function(lid){ return WELCOME_PICK[lid]; });
-    const changed = multi.some(function(lid){ return WELCOME_PICK[lid] !== welcomeAnswerFor(row, lid); });
-    return `<div class="wl-box">
-      ${when ? `<div class="ah-meta" style="margin:0 0 8px;">${escapeHTML(when)}${a.author_name ? ' · ' + escapeHTML(a.author_name) : ''}</div>` : ''}
-      ${a.title && a.title !== 'Annonce' ? `<div style="font-family:var(--font-display);font-size:20px;text-transform:uppercase;margin:0 0 8px;">${escapeHTML(a.title)}</div>` : ''}
-      <div class="wl-msg">${escapeHTML(a.body || '')}</div>
-      <div class="wl-req">${done ? 'Tes réponses sont enregistrées. Tu peux les changer.' : 'Réponse obligatoire : tu joues ' + multi.length + ' soirs, choisis une option pour chacun.'}</div>
-      ${multi.map(function(lid){ return `<div class="wl-lg">
-        <div class="wl-lgh">${escapeHTML(wlLeagueName(lid))}${WELCOME_PICK[lid] ? '<span class="wl-ok">Choisi</span>' : ''}</div>
-        <div class="wl-chs">${a.choices.map(function(c, i){ return `<button type="button" class="wl-ch${WELCOME_PICK[lid] === c ? ' on' : ''}" onclick="welcomePick('${lid}',${i})">${escapeHTML(c)}</button>`; }).join('')}</div>
-      </div>`; }).join('')}
-      <div class="wl-acts">
-        ${done ? `<button type="button" class="btn btn-secondary" onclick="closeModal()">Fermer</button>` : ''}
-        ${!done || changed ? `<button type="button" class="btn btn-primary wl-send" ${all && changed ? '' : 'disabled'} onclick="welcomeSubmit('${a.id}')">${done ? 'Enregistrer' : 'Envoyer mes réponses'}</button>` : ''}
-      </div>
-      ${!all ? `<div class="small" style="color:var(--muted);text-align:center;margin-top:6px;">${multi.filter(function(lid){ return !WELCOME_PICK[lid]; }).length === 1 ? 'Encore un soir à choisir.' : 'Choisis une option pour chaque soir.'}</div>` : ''}
-    </div>`;
-  }
   if(welcomeAsks(a) && !readOnly){
     return `<div class="wl-box">
       ${when ? `<div class="ah-meta" style="margin:0 0 8px;">${escapeHTML(when)}${a.author_name ? ' · ' + escapeHTML(a.author_name) : ''}</div>` : ''}
@@ -17549,36 +17458,19 @@ function lgHomeHTML(){
 
 // ---- Suivi des annonces à réponse obligatoire (Accueil de la ligue, côté admin) ----
 // Cache : annonces à réponse non expirées de l'organisation + leurs réponses. Rechargé au plus toutes les 60 s.
-let ANN_RESP = { at: 0, org: null, list: [], answers: {}, multi: {}, loading: false };
+let ANN_RESP = { at: 0, org: null, list: [], answers: {}, loading: false };
 async function annRespLoad(){
   const org = CURRENT_ORGANIZATION_ID;
   if(ANN_RESP.loading || !org) return;
   ANN_RESP.loading = true;
   try{
     const { data: list, error } = await sb.from('welcome_announcements').select('*').eq('organization_id', org).eq('required', true).gt('expires_at', new Date().toISOString()).order('created_at', { ascending:false }).limit(5);
-    const answers = {}, multi = {};
+    const answers = {};
     if(!error && list && list.length){
-      const { data: rows } = await sb.from('welcome_dismissals').select('announcement_id, profile_id, answer, answers, dismissed_at').in('announcement_id', list.map(function(x){ return x.id; }));
-      (rows || []).forEach(function(r){ (answers[r.announcement_id] = answers[r.announcement_id] || {})[r.profile_id] = r; });
-      // Combien de soirs visés chaque destinataire joue (pour repérer les joueurs de 2 soirs).
-      const lids = []; list.forEach(function(a){ (a.league_ids || []).forEach(function(id){ if(lids.indexOf(id) === -1) lids.push(id); }); });
-      if(lids.length){
-        const { data: links } = await sb.from('profile_players').select('profile_id, league_id, player_id, substitute_id').in('league_id', lids);
-        list.forEach(function(a){
-          if(!Array.isArray(a.league_ids) || a.league_ids.length < 2) return;
-          const per = {};
-          (links || []).forEach(function(l){
-            if(a.league_ids.indexOf(l.league_id) === -1) return;
-            if(a.audience === 'players' && !l.player_id) return;
-            if(a.audience === 'substitutes' && !l.substitute_id) return;
-            const s = per[l.profile_id] = per[l.profile_id] || [];
-            if(s.indexOf(l.league_id) === -1) s.push(l.league_id);
-          });
-          multi[a.id] = per;
-        });
-      }
+      const { data: rows } = await sb.from('welcome_dismissals').select('announcement_id, profile_id, answer, dismissed_at').in('announcement_id', list.map(function(x){ return x.id; }));
+      (rows || []).forEach(function(r){ (answers[r.announcement_id] = answers[r.announcement_id] || {})[r.profile_id] = r.answer || ''; });
     }
-    ANN_RESP = { at: Date.now(), org: org, list: error ? [] : (list || []), answers: answers, multi: multi, loading: false };
+    ANN_RESP = { at: Date.now(), org: org, list: error ? [] : (list || []), answers: answers, loading: false };
     if(VIEW && lgTabOf(VIEW.tab) === 'accueil' && !appBusyEditing()) render();
   }catch(e){ ANN_RESP.loading = false; ANN_RESP.at = Date.now(); }
 }
@@ -17591,8 +17483,7 @@ function annRespPeople(a){
     seen[l.profile_id] = 1;
     const prof = (ALL_PROFILES || []).find(function(p){ return p.id === l.profile_id; });
     const name = l.player_id ? playerName(l.player_id) : (l.substitute_id ? subPoolName(l.substitute_id) : '');
-    const nl = ((ANN_RESP.multi[a.id] || {})[l.profile_id] || []).length;
-    out.push({ id: l.profile_id, name: name || (prof && prof.display_name) || 'Membre', sub: !l.player_id, nights: nl });
+    out.push({ id: l.profile_id, name: name || (prof && prof.display_name) || 'Membre', sub: !l.player_id });
   });
   return out.sort(function(x, y){ return (x.sub - y.sub) || x.name.localeCompare(y.name); });
 }
@@ -17600,7 +17491,7 @@ function annRespStats(a){
   const ppl = annRespPeople(a), ans = ANN_RESP.answers[a.id] || {};
   const by = a.choices.map(function(c){ return { c: c, p: [] }; }), none = [];
   ppl.forEach(function(p){
-    const v = welcomeAnswerFor(ans[p.id], CURRENT_LEAGUE_ID);
+    const v = ans[p.id];
     if(v == null){ none.push(p); return; }
     const k = by.find(function(x){ return x.c === v; });
     if(k) k.p.push(p); else none.push(p); // ancienne réponse qui ne correspond plus à un choix : on compte « sans réponse »
@@ -17610,9 +17501,7 @@ function annRespStats(a){
 function annRespCardHTML(){
   if(!liveIsStaff()) return '';
   if(ANN_RESP.org !== CURRENT_ORGANIZATION_ID || Date.now() - ANN_RESP.at > 60000) setTimeout(annRespLoad, 0);
-  const list = (ANN_RESP.org === CURRENT_ORGANIZATION_ID ? ANN_RESP.list : []).filter(function(a){
-    return welcomeAsks(a) && (!Array.isArray(a.league_ids) || !a.league_ids.length || a.league_ids.indexOf(CURRENT_LEAGUE_ID) !== -1);
-  });
+  const list = (ANN_RESP.org === CURRENT_ORGANIZATION_ID ? ANN_RESP.list : []).filter(welcomeAsks);
   const cards = list.map(function(a){
     const st = annRespStats(a);
     if(!st.ppl.length) return '';
@@ -17631,8 +17520,7 @@ function annRespDetailHTML(id){
   const a = ANN_RESP.list.find(function(x){ return x.id === id; });
   if(!a) return '<div class="small">Annonce introuvable.</div>';
   const st = annRespStats(a);
-  const names = function(arr){ return arr.length ? arr.map(function(p){ return `<span class="ar-p${p.sub ? ' sub' : ''}">${escapeHTML(p.name)}${p.nights > 1 ? `<em class="ar-n">${p.nights} soirs</em>` : ''}</span>`; }).join('') : '<span class="small" style="color:var(--muted);">Personne.</span>'; };
-  const multi = st.ppl.filter(function(p){ return p.nights > 1; }).length;
+  const names = function(arr){ return arr.length ? arr.map(function(p){ return `<span class="ar-p${p.sub ? ' sub' : ''}">${escapeHTML(p.name)}</span>`; }).join('') : '<span class="small" style="color:var(--muted);">Personne.</span>'; };
   const when = a.created_at ? new Date(a.created_at).toLocaleDateString('fr-CA', { day:'numeric', month:'long' }) : '';
   return `<div class="ar-det">
     <div class="ah-meta" style="margin:0 0 6px;">Envoyée le ${escapeHTML(when)} · ${st.done} / ${st.ppl.length} réponses dans cette ligue</div>
@@ -17640,7 +17528,7 @@ function annRespDetailHTML(id){
     ${st.by.map(function(x, i){ return `<div class="ar-grp"><div class="ar-gh"><span class="ar-dot c${i}"></span>${escapeHTML(x.c)}<b>${x.p.length}</b></div><div class="ar-ps">${names(x.p)}</div></div>`; }).join('')}
     <div class="ar-grp"><div class="ar-gh"><span class="ar-dot"></span>Sans réponse<b>${st.none.length}</b></div><div class="ar-ps">${names(st.none)}</div></div>
     ${st.none.length ? `<button type="button" class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="annRespRemind('${a.id}')">Relancer les ${st.none.length} sans réponse</button><div class="small" style="color:var(--muted);margin-top:6px;text-align:center;">Une notification leur rappelle de répondre. La fenêtre s'ouvrira quand même à leur prochaine visite.</div>` : ''}
-    <div class="small" style="color:var(--muted);margin-top:12px;">Les remplaçants sont en italique.${multi ? ' Pour ' + (multi > 1 ? 'les ' + multi + ' joueurs qui jouent' : 'le joueur qui joue') + ' plusieurs soirs, seule la réponse donnée pour ' + escapeHTML(currentLeagueLabel()) + ' est comptée ici.' : ''}</div>
+    <div class="small" style="color:var(--muted);margin-top:12px;">Les remplaçants sont en italique.</div>
   </div>`;
 }
 function annRespRemind(id){
