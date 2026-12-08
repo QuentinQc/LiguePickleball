@@ -16,6 +16,13 @@ Pilote : Centre Pickleball Saguenay. Ce dossier est indépendant de Dinkeo (`../
 
 Démo sans base : `niveaupb/?demo` (données fictives gardées dans le navigateur).
 
+## Utilisation
+
+1. **Évaluer une vidéo** : coller le lien (YouTube non répertoriée, Google Drive ou Vimeo), choisir de 1 à 4 joueurs
+   (avec un repère, ex. « chandail bleu »), puis « Commencer l'évaluation ».
+2. Saisir les critères de chaque joueur en regardant la vidéo ; passer d'un joueur à l'autre par les onglets.
+3. **Publier** : le joueur reçoit sa cote. Une « séance » est créée en coulisse pour regrouper la vidéo et ses joueurs.
+
 ## Installer la base
 
 1. Dans l'éditeur SQL de Supabase, exécuter les blocs `01` à `13` dans l'ordre, puis `15` (lien vidéo).

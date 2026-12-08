@@ -83,7 +83,7 @@
     if (s.statut === 'annulee' || s.statut === 'terminee' || s.statut === 'a_saisir') return s.statut;
     return finSeance(s) < new Date() ? 'a_saisir' : 'a_venir';
   }
-  var ETATS = { a_venir: ['À venir', 'p-na'], a_saisir: ['À saisir', 'p-suivi'], terminee: ['Terminée', 'p-ok'], annulee: ['Annulée', 'p-ko'] };
+  var ETATS = { a_saisir: ['À terminer', 'p-suivi'], terminee: ['Terminée', 'p-ok'], a_venir: ['À venir', 'p-na'], annulee: ['Archivée', 'p-ko'] };
   function pastilleEtat(s) { var x = ETATS[etat(s)]; return '<span class="pastille ' + x[1] + '">' + x[0] + '</span>'; }
   function parId(liste) { var o = {}; liste.forEach(function (x) { o[x.id] = x; }); return o; }
   function nomMembre(uid) { var m = E.membres.filter(function (x) { return x.user_id === uid; })[0]; return m ? (m.nom_affiche || 'Membre du personnel') : '—'; }
@@ -146,7 +146,7 @@
   });
 
   /* ---------- coquille ---------- */
-  var NAV = [['tableau', 'Tableau de bord'], ['seances', 'Séances d’évaluation'], ['joueurs', 'Joueurs'], ['grille', 'Grille et paramètres']];
+  var NAV = [['tableau', 'Tableau de bord'], ['seances', 'Évaluations'], ['joueurs', 'Joueurs'], ['grille', 'Grille et paramètres']];
   function coquille(actif) {
     var choixCentre = E.centres.length > 1
       ? '<label class="sr" for="choix-centre">Centre</label><select id="choix-centre">' + E.centres.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === E.centre.id ? ' selected' : '') + '>' + esc(c.nom) + '</option>'; }).join('') + '</select>'
@@ -228,7 +228,7 @@
     if (i >= 0) { h.slice(i + 1).split('&').forEach(function (p) { var kv = p.split('='); q[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1] || ''); }); h = h.slice(0, i); }
     var p = h.split('/');
     var m;
-    if (p[0] === 'seances' && p[1] === 'nouvelle') { m = coquille('seances'); return lancer(pageNouvelleSeance, m, q); }
+    if (p[0] === 'evaluer' || (p[0] === 'seances' && p[1] === 'nouvelle')) { m = coquille('seances'); return lancer(pageNouvelleSeance, m, q); }
     if (p[0] === 'seances' && p[1] && p[2] === 'joueur' && p[3]) { m = coquille('seances'); return lancer(pageSaisie, m, p[1], p[3]); }
     if (p[0] === 'seances' && p[1]) { m = coquille('seances'); return lancer(pageSeance, m, p[1]); }
     if (p[0] === 'seances') { m = coquille('seances'); return lancer(pageSeances, m, q); }
@@ -259,10 +259,6 @@
     var r = await Promise.all([D.seances(E.centre.id), D.joueurs(E.centre.id), D.evaluationsRecentes(E.centre.id, 40), D.reservations(E.centre.id)]);
     var seances = r[0], joueurs = r[1], recentes = r[2], resas = r[3].filter(function (x) { return x.statut === 'demandee'; });
     var J = parId(joueurs);
-    var lundi = new Date(); lundi.setHours(0, 0, 0, 0); lundi.setDate(lundi.getDate() - ((lundi.getDay() + 6) % 7));
-    var dimanche = new Date(lundi); dimanche.setDate(dimanche.getDate() + 7);
-    var semaine = seances.filter(function (s) { var d = new Date(s.debut); return d >= lundi && d < dimanche && s.statut !== 'annulee'; });
-    var aVenir = seances.filter(function (s) { return etat(s) === 'a_venir'; });
     var aSaisir = seances.filter(function (s) { return etat(s) === 'a_saisir'; });
     var evalues = joueurs.filter(function (j) { return j.cote_actuelle !== null; });
     var brouillons = recentes.filter(function (e) { return e.statut === 'brouillon'; });
@@ -270,171 +266,125 @@
 
     var kpis = [
       ['Joueurs évalués', evalues.length, 'sur ' + joueurs.length + ' joueurs inscrits'],
-      ['Séances cette semaine', semaine.length, semaine.filter(function (s) { return s.type === 'evaluation'; }).length + ' évaluation(s) payante(s)'],
-      ['Séances à saisir', aSaisir.length, aSaisir.length ? 'Filmées, résultats à entrer' : 'Tout est à jour'],
+      ['Vidéos à terminer', aSaisir.length, aSaisir.length ? 'Des joueurs restent à publier' : 'Tout est à jour'],
       ['Évaluations à publier', brouillons.length, brouillons.length ? 'Saisies, pas encore envoyées' : 'Aucun brouillon'],
-      ['Demandes d’évaluation', resas.length, resas.length ? 'À planifier' : 'Aucune en attente']
+      ['Demandes d’évaluation', resas.length, resas.length ? 'Joueurs qui attendent' : 'Aucune en attente']
     ];
-    var lundiTxt = lundi.getDate() + ' ' + MOIS[lundi.getMonth()];
     main.innerHTML = '<div class="page">' +
-      '<div class="entete"><div><h1>Tableau de bord</h1><div class="sous">Semaine du ' + lundiTxt + '</div></div>' +
-      '<a class="btn btn-p" href="#/seances/nouvelle"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nouvelle séance</a></div>' +
+      '<div class="entete"><div><h1>Tableau de bord</h1><div class="sous">Où en sont les évaluations du centre</div></div>' +
+      '<a class="btn btn-p" href="#/evaluer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Évaluer une vidéo</a></div>' +
       '<div class="grille-kpi">' + kpis.map(function (k) { return '<div class="carte kpi"><div class="lib">' + k[0] + '</div><div class="val">' + k[1] + '</div><div class="det">' + esc(k[2]) + '</div></div>'; }).join('') + '</div>' +
       '<div class="rangee">' +
-        '<section class="carte c3"><h2>Séances à venir</h2>' + tableSeances(aVenir.slice(0, 6), J, 'Aucune séance planifiée.') + '</section>' +
+        '<section class="carte c3"><h2>Vidéos à terminer</h2>' + tableSeances(aSaisir.slice(0, 6), J, 'Aucune vidéo en cours. Cliquez sur « Évaluer une vidéo » pour commencer.') + '</section>' +
         '<section class="carte c2"><h2>Résultats publiés</h2>' + (publiees.length ? publiees.map(function (e) {
           var j = J[e.joueur_id];
-          return '<a class="liste-lien" href="#/joueurs/' + esc(e.joueur_id) + '"><span><span class="nomj">' + esc(nomJ(j)) + '</span><span class="infoj">' + esc((TYPES[e.seance ? e.seance.type : ''] || ['Évaluation'])[0]) + ' · ' + fmtJour(e.publiee_le) + (e.cote ? ' · ' + CONF_COURT[e.cote.confiance] : '') + '</span></span><span class="cote">' + (e.cote ? (e.cote.cote === null ? '< 2.0' : fmtCote(e.cote.cote)) : '—') + '</span></a>';
+          return '<a class="liste-lien" href="#/joueurs/' + esc(e.joueur_id) + '"><span><span class="nomj">' + esc(nomJ(j)) + '</span><span class="infoj">' + 'Publiée le ' + fmtJour(e.publiee_le) + (e.cote ? ' · ' + CONF_COURT[e.cote.confiance] : '') + '</span></span><span class="cote">' + (e.cote ? (e.cote.cote === null ? '< 2.0' : fmtCote(e.cote.cote)) : '—') + '</span></a>';
         }).join('') : '<div class="vide">Aucun résultat publié pour l’instant.</div>') + '</section>' +
       '</div>' +
       '<div class="rangee">' +
-        '<section class="carte c2"><h2>À saisir</h2>' + (aSaisir.length ? aSaisir.map(function (s) {
-          var faits = s.evals.filter(function (e) { return e.statut === 'publiee'; }).length;
-          return '<a class="liste-lien" href="#/seances/' + esc(s.id) + '"><span><span class="nomj">' + esc(fmtQuand(s.debut)) + '</span><span class="infoj">' + esc(TYPES[s.type][0]) + ' · ' + esc(captation(s)) + '</span></span><span class="pastille p-suivi">' + faits + ' / ' + s.places.length + ' publiés</span></a>';
-        }).join('') : '<div class="vide">Aucune séance en attente de résultats.</div>') + '</section>' +
         '<section class="carte c2"><h2>Demandes d’évaluation</h2>' + (resas.length ? resas.map(function (x) {
           var j = J[x.joueur_id];
-          return '<div class="liste-lien"><span><span class="nomj">' + esc(nomJ(j)) + '</span><span class="infoj">' + fmtJour(x.created_at) + (x.message ? ' · « ' + esc(x.message) + ' »' : '') + '</span></span><a class="btn btn-s" href="#/seances/nouvelle?joueur=' + esc(x.joueur_id) + '&demande=' + esc(x.id) + '">Planifier</a></div>';
+          return '<div class="liste-lien"><span><span class="nomj">' + esc(nomJ(j)) + '</span><span class="infoj">' + fmtJour(x.created_at) + (x.message ? ' · « ' + esc(x.message) + ' »' : '') + '</span></span><a class="btn btn-s" href="#/seances/nouvelle?joueur=' + esc(x.joueur_id) + '&demande=' + esc(x.id) + '">Évaluer</a></div>';
         }).join('') : '<div class="vide">Aucune demande en attente.</div>') + '</section>' +
       '</div></div>';
   }
 
   function tableSeances(liste, J, vide) {
     if (!liste.length) return '<div class="vide">' + vide + '</div>';
-    return '<div class="table-defile"><table class="t" style="min-width:560px"><thead><tr><th>Quand</th><th>Type</th><th>Captation</th><th>Joueurs</th><th>État</th></tr></thead><tbody>' +
+    return '<div class="table-defile"><table class="t" style="min-width:560px"><thead><tr><th>Date</th><th>Joueurs</th><th>Vidéo</th><th>État</th></tr></thead><tbody>' +
       liste.map(function (s) {
         var noms = s.places.slice().sort(function (a, b) { return a.position < b.position ? -1 : 1; }).map(function (p) { var j = J[p.joueur_id]; return j ? j.prenom : '?'; }).join(', ');
-        return '<tr class="lien" tabindex="0" data-href="#/seances/' + esc(s.id) + '"><td class="fort"><a href="#/seances/' + esc(s.id) + '" style="color:inherit">' + esc(fmtQuand(s.debut)) + '</a></td><td>' + pastilleType(s.type) + '</td><td style="color:var(--encre-2)">' + esc(captation(s)) + '</td><td style="color:var(--encre-2)">' + esc(noms || '—') + '</td><td>' + pastilleEtat(s) + '</td></tr>';
+        return '<tr class="lien" tabindex="0" data-href="#/seances/' + esc(s.id) + '"><td class="fort"><a href="#/seances/' + esc(s.id) + '" style="color:inherit">' + esc(fmtQuand(s.debut)) + '</a></td><td style="color:var(--encre-2)">' + esc(noms || '—') + '</td><td style="color:var(--encre-2)">' + (s.video_url ? esc(videoIntegree(s.video_url).site) : '—') + '</td><td>' + (etat(s) === 'a_saisir' ? '<span class="pastille p-suivi">' + (s.evals || []).filter(function (e) { return e.statut === 'publiee'; }).length + ' / ' + s.places.length + ' publiés</span>' : pastilleEtat(s)) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
 
   /* ---------- liste des séances ---------- */
-  var filtreSeances = 'a_venir';
+  var filtreSeances = 'a_saisir';
   async function pageSeances(main, q) {
     if (q && q.filtre) filtreSeances = q.filtre;
     var r = await Promise.all([D.seances(E.centre.id), D.joueurs(E.centre.id)]);
     var seances = r[0], J = parId(r[1]);
     function dessiner() {
       var liste = seances.filter(function (s) { return etat(s) === filtreSeances; });
-      if (filtreSeances !== 'a_venir') liste.reverse();
+      liste.reverse();
       var compte = {}; seances.forEach(function (s) { var e = etat(s); compte[e] = (compte[e] || 0) + 1; });
-      main.innerHTML = '<div class="page"><div class="entete"><div><h1>Séances d’évaluation</h1><div class="sous">Évaluations payantes, classements et suivis de cours</div></div><a class="btn btn-p" href="#/seances/nouvelle">Nouvelle séance</a></div>' +
-        '<div class="onglets" role="group" aria-label="Filtrer les séances">' + Object.keys(ETATS).map(function (k) {
+      main.innerHTML = '<div class="page"><div class="entete"><div><h1>Évaluations</h1><div class="sous">Chaque vidéo regroupe les joueurs évalués ensemble.</div></div><a class="btn btn-p" href="#/evaluer">Évaluer une vidéo</a></div>' +
+        '<div class="onglets" role="group" aria-label="Filtrer les évaluations">' + Object.keys(ETATS).filter(function (k) { return k === 'a_saisir' || k === 'terminee' || compte[k]; }).map(function (k) {
           return '<button type="button" data-act="filtre" data-v="' + k + '" aria-pressed="' + (k === filtreSeances) + '">' + ETATS[k][0] + ' (' + (compte[k] || 0) + ')</button>';
         }).join('') + '</div>' +
-        '<section class="carte">' + tableSeances(liste, J, 'Aucune séance dans cette liste.') + '</section></div>';
+        '<section class="carte">' + tableSeances(liste, J, 'Aucune évaluation dans cette liste.') + '</section></div>';
     }
     ACT.filtre = function (b) { filtreSeances = b.getAttribute('data-v'); dessiner(); };
     dessiner();
   }
 
-  /* ---------- nouvelle séance ---------- */
-  function demainDixHuit() { var d = new Date(); d.setDate(d.getDate() + 1); return d; }
-  function isoJour(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-  var TYPES_DESC = {
-    evaluation: 'Le joueur réserve et paie son évaluation ; il reçoit sa cote et son plan.',
-    classement: 'Établir le niveau de départ de plusieurs membres.',
-    suivi: 'Un instructeur suit la progression de ses élèves.'
-  };
+  /* ---------- évaluer une vidéo : un lien, les joueurs, et on commence ---------- */
   async function pageNouvelleSeance(main, q) {
     var joueurs = await D.joueurs(E.centre.id);
-    var instructeurs = E.membres.filter(function (m) { return m.role !== 'personnel'; });
-    var ns = {
-      type: 'evaluation', captation: 'camera', terrain: 'Terrain 1', date: isoJour(demainDixHuit()), heure: '18:00', duree: 90,
-      instructeur: instructeurs.some(function (m) { return m.user_id === E.user.id; }) ? E.user.id : (instructeurs[0] ? instructeurs[0].user_id : ''),
-      envoyer: true, notes: '', video: '', places: { A: { joueur_id: q.joueur || '', chandail: '' }, B: { joueur_id: '', chandail: '' }, C: { joueur_id: '', chandail: '' }, D: { joueur_id: '', chandail: '' } }
-    };
+    var ev = { video: '', lignes: [{ joueur_id: q.joueur || '', chandail: '' }] };
 
     function optionsJoueurs(choisi) {
-      return '<option value="">— Choisir —</option>' + joueurs.map(function (j) {
+      return '<option value="">— Choisir un joueur —</option>' + joueurs.map(function (j) {
         return '<option value="' + esc(j.id) + '"' + (j.id === choisi ? ' selected' : '') + '>' + esc(nomJ(j)) + (j.cote_actuelle !== null ? ' · ' + fmtCote(j.cote_actuelle) : ' · non évalué') + '</option>';
       }).join('') + '<option value="__nouveau">＋ Nouveau joueur…</option>';
     }
-
     function dessiner() {
-      main.innerHTML = '<div class="page"><div><a class="retour" href="#/seances">← Séances</a><h1>Nouvelle séance</h1></div>' +
-        '<form id="f-seance" class="page" style="gap:16px" novalidate>' +
-        '<section class="carte"><h2>1. Type de séance</h2><div class="choix">' + Object.keys(TYPES).map(function (k) {
-          return '<button type="button" data-act="type" data-v="' + k + '" aria-pressed="' + (ns.type === k) + '"><span class="t1">' + TYPES[k][0] + '</span><span class="t2">' + TYPES_DESC[k] + '</span></button>';
-        }).join('') + '</div></section>' +
-        '<section class="carte"><h2>2. Captation et horaire</h2><div style="display:flex;flex-direction:column;gap:14px">' +
-          '<div class="bascule" role="group" aria-label="Captation"><button type="button" data-act="capt" data-v="camera" aria-pressed="' + (ns.captation === 'camera') + '">Caméra fixe</button><button type="button" data-act="capt" data-v="telephone" aria-pressed="' + (ns.captation === 'telephone') + '">Téléphone</button></div>' +
-          '<p class="aide" style="margin:0;font-size:13px">' + (ns.captation === 'camera'
-            ? 'La caméra fixe du terrain enregistre la partie. Vérifiez qu’elle voit le terrain entier, les quatre coins et le filet.'
-            : 'Un membre du personnel filme derrière une ligne de fond, centré, surélevé d’au moins 2 m, terrain entier visible, 60 images/s si possible.') + '</p>' +
-          '<div class="champs">' +
-            '<label class="champ">Terrain<input name="terrain" value="' + esc(ns.terrain) + '" placeholder="Terrain 1"></label>' +
-            '<label class="champ">Date<input type="date" name="date" value="' + esc(ns.date) + '" required></label>' +
-            '<label class="champ">Heure<input type="time" name="heure" value="' + esc(ns.heure) + '" step="900" required></label>' +
-            '<label class="champ">Durée<select name="duree">' + [60, 90, 120].map(function (d) { return '<option value="' + d + '"' + (ns.duree === d ? ' selected' : '') + '>' + d + ' min</option>'; }).join('') + '</select></label>' +
-            '<label class="champ">Instructeur<select name="instructeur"><option value="">— Aucun —</option>' + instructeurs.map(function (m) { return '<option value="' + esc(m.user_id) + '"' + (ns.instructeur === m.user_id ? ' selected' : '') + '>' + esc(m.nom_affiche || 'Instructeur') + '</option>'; }).join('') + '</select></label>' +
-          '</div></div></section>' +
-        '<section class="carte"><h2>3. Joueurs et positions de départ</h2>' +
-          '<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start"><div class="terrain-mini" aria-hidden="true"><span>B</span><span>A</span><i></i><span>C</span><span>D</span></div>' +
-          '<p class="aide" style="margin:0;flex:1 1 240px;font-size:13px">Positions au premier service, vues depuis la caméra. A et B forment l’équipe 1, C et D l’équipe 2. La couleur du chandail aide à reconnaître chaque joueur à la vidéo.</p></div>' +
-          '<div class="places" style="margin-top:14px">' + 'ABCD'.split('').map(function (p) {
-            var pl = ns.places[p];
-            return '<div class="place"><div class="place-tete"><span class="pos">' + p + '</span>' + POSITIONS[p] + '</div>' +
-              '<label class="champ"><span class="sr">Joueur en position ' + p + '</span><select data-place="' + p + '" name="j' + p + '">' + optionsJoueurs(pl.joueur_id) + '</select></label>' +
-              '<label class="champ"><span class="sr">Chandail du joueur ' + p + '</span><input data-chandail="' + p + '" value="' + esc(pl.chandail) + '" placeholder="Couleur du chandail"></label></div>';
+      main.innerHTML = '<div class="page"><div><a class="retour" href="#/seances">← Évaluations</a><h1>Évaluer une vidéo</h1><div class="sous">Collez le lien de la vidéo, choisissez les joueurs, puis saisissez leurs critères.</div></div>' +
+        '<form id="f-eval" class="page" style="gap:16px;max-width:none;margin:0;padding:0" novalidate>' +
+        '<section class="carte"><h2>1. La vidéo</h2><label class="champ">Lien de la vidéo<input name="video" type="url" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…" value="' + esc(ev.video) + '"><span class="aide">' + AIDE_VIDEO + '</span></label></section>' +
+        '<section class="carte"><h2>2. Les joueurs à évaluer</h2><div class="lignes-eval">' +
+          ev.lignes.map(function (l, i) {
+            return '<div class="ligne-eval"><label class="champ">Joueur ' + (i + 1) + '<select data-ligne="' + i + '">' + optionsJoueurs(l.joueur_id) + '</select></label>' +
+              '<label class="champ">Repère dans la vidéo<input data-repere="' + i + '" value="' + esc(l.chandail) + '" placeholder="ex. chandail bleu"></label>' +
+              (ev.lignes.length > 1 ? '<button class="btn btn-s btn-retirer" type="button" data-act="retirerLigne" data-i="' + i + '" aria-label="Retirer le joueur ' + (i + 1) + '">✕</button>' : '<span></span>') + '</div>';
           }).join('') + '</div>' +
-          '<label class="case" style="margin-top:14px"><input type="checkbox" name="envoyer"' + (ns.envoyer ? ' checked' : '') + '><span>Envoyer le résultat aux joueurs dans leur application une fois publié</span></label>' +
-          '<label class="champ" style="margin-top:14px">Lien de la vidéo<input name="video" type="url" inputmode="url" autocomplete="off" placeholder="Facultatif : à ajouter après la partie" value="' + esc(ns.video) + '"><span class="aide">' + AIDE_VIDEO + '</span></label>' +
-          '<label class="champ" style="margin-top:14px">Notes internes<textarea name="notes" placeholder="Facultatif">' + esc(ns.notes) + '</textarea></label>' +
+          (ev.lignes.length < 4 ? '<button class="btn btn-s" type="button" data-act="ajouterLigne" style="margin-top:12px">＋ Ajouter un joueur</button>' : '<div class="aide" style="margin-top:10px">4 joueurs au plus par vidéo.</div>') +
         '</section>' +
         '<div class="avis err" id="ns-err" hidden></div>' +
-        '<div class="carte pied-form"><span id="ns-resume" style="font-weight:600"></span><span class="barre-actions"><a class="btn btn-s" href="#/seances">Annuler</a><button class="btn btn-p" type="submit">Planifier la séance</button></span></div>' +
+        '<div class="carte pied-form"><span class="aide">La cote se calcule pendant la saisie ; rien n’est envoyé au joueur avant la publication.</span><span class="barre-actions"><a class="btn btn-s" href="#/seances">Annuler</a><button class="btn btn-p" type="submit">Commencer l’évaluation</button></span></div>' +
         '</form></div>';
-      var f = document.getElementById('f-seance');
+      var f = document.getElementById('f-eval');
       f.addEventListener('input', lire);
       f.addEventListener('change', function (e) {
         lire();
-        var p = e.target.getAttribute('data-place');
-        if (p && e.target.value === '__nouveau') { ns.places[p].joueur_id = ''; e.target.value = ''; nouveauJoueur(function (j) { joueurs.push(j); ns.places[p].joueur_id = j.id; dessiner(); }); }
+        var i = e.target.getAttribute('data-ligne');
+        if (i !== null && e.target.value === '__nouveau') { ev.lignes[i].joueur_id = ''; e.target.value = ''; nouveauJoueur(function (j) { joueurs.push(j); ev.lignes[i].joueur_id = j.id; dessiner(); }); }
       });
-      f.addEventListener('submit', planifier);
-      resume();
+      f.addEventListener('submit', commencer);
     }
     function lire() {
-      var f = document.getElementById('f-seance');
-      ns.terrain = f.terrain.value; ns.date = f.date.value; ns.heure = f.heure.value; ns.duree = Number(f.duree.value);
-      ns.instructeur = f.instructeur.value; ns.envoyer = f.envoyer.checked; ns.notes = f.notes.value; ns.video = f.video.value;
-      'ABCD'.split('').forEach(function (p) {
-        var v = f.querySelector('[data-place="' + p + '"]').value;
-        ns.places[p].joueur_id = v === '__nouveau' ? '' : v;
-        ns.places[p].chandail = f.querySelector('[data-chandail="' + p + '"]').value;
+      var f = document.getElementById('f-eval');
+      ev.video = f.video.value;
+      ev.lignes.forEach(function (l, i) {
+        var v = f.querySelector('[data-ligne="' + i + '"]').value;
+        l.joueur_id = v === '__nouveau' ? '' : v;
+        l.chandail = f.querySelector('[data-repere="' + i + '"]').value;
       });
-      resume();
     }
-    function resume() {
-      var n = 'ABCD'.split('').filter(function (p) { return ns.places[p].joueur_id; }).length;
-      var el = document.getElementById('ns-resume');
-      if (el) el.textContent = TYPES[ns.type][0] + ' · ' + (ns.captation === 'camera' ? 'caméra fixe' : 'téléphone') + (ns.terrain ? ', ' + ns.terrain.toLowerCase() : '') + ' · ' + n + ' joueur' + (n > 1 ? 's' : '') + ' sur 4';
-    }
-    async function planifier(e) {
+    async function commencer(e) {
       e.preventDefault(); lire();
       var err = document.getElementById('ns-err'); err.hidden = true;
-      var ids = 'ABCD'.split('').map(function (p) { return ns.places[p].joueur_id; }).filter(Boolean);
-      var probleme = null;
-      if (!ns.date || !ns.heure) probleme = 'Indiquez la date et l’heure.';
-      else if (ids.length < 4) probleme = 'Une partie en double compte 4 joueurs : remplissez les positions A, B, C et D (un partenaire peut être un joueur invité).';
-      else if (ids.some(function (id, i) { return ids.indexOf(id) !== i; })) probleme = 'Un même joueur est placé deux fois.';
-      else if (ns.video.trim() && !lienVideoValide(ns.video.trim())) probleme = 'Le lien de la vidéo doit être une adresse complète qui commence par https://';
+      var lignes = ev.lignes.filter(function (l) { return l.joueur_id; });
+      var ids = lignes.map(function (l) { return l.joueur_id; });
+      var u = ev.video.trim(), probleme = null;
+      if (!u) probleme = 'Collez le lien de la vidéo.';
+      else if (!lienVideoValide(u)) probleme = 'Le lien de la vidéo doit être une adresse complète qui commence par https://';
+      else if (!ids.length) probleme = 'Choisissez au moins un joueur.';
+      else if (ids.some(function (id, i) { return ids.indexOf(id) !== i; })) probleme = 'Un même joueur est choisi deux fois.';
       if (probleme) { err.textContent = probleme; err.hidden = false; err.scrollIntoView({ block: 'center' }); return; }
       var b = e.target.querySelector('[type=submit]'); b.disabled = true;
       try {
-        var debut = new Date(ns.date + 'T' + ns.heure);
+        // La séance est créée en coulisse : elle sert seulement à regrouper la vidéo et ses joueurs.
         var cree = await D.creerSeance({
-          centre_id: E.centre.id, type: ns.type, captation: ns.captation, terrain: ns.terrain.trim() || null, debut: debut.toISOString(),
-          duree_min: ns.duree, instructeur_id: ns.instructeur || null, envoyer_resultats: ns.envoyer, notes: ns.notes.trim() || null, video_url: ns.video.trim() || null
-        }, 'ABCD'.split('').map(function (p) { return { position: p, joueur_id: ns.places[p].joueur_id, chandail: ns.places[p].chandail.trim() }; }));
-        if (q.demande) { try { await D.majReservation(q.demande, { statut: 'confirmee', seance_id: cree.id }); } catch (ex) { /* la séance existe ; la demande restera visible */ } }
-        toast('Séance planifiée.');
-        location.hash = '#/seances/' + cree.id;
+          centre_id: E.centre.id, type: 'classement', captation: 'telephone', terrain: null, debut: new Date().toISOString(),
+          duree_min: 90, statut: 'a_saisir', instructeur_id: E.user.id, envoyer_resultats: true, notes: null, video_url: u
+        }, lignes.map(function (l, i) { return { position: 'ABCD'[i], joueur_id: l.joueur_id, chandail: l.chandail.trim() }; }));
+        if (q.demande) { try { await D.majReservation(q.demande, { statut: 'confirmee', seance_id: cree.id }); } catch (ex) { /* l'évaluation existe ; la demande restera visible */ } }
+        location.hash = '#/seances/' + cree.id + '/joueur/' + lignes[0].joueur_id;
       } catch (ex) { err.textContent = messageErreur(ex); err.hidden = false; b.disabled = false; }
     }
-    ACT.type = function (b) { lire(); ns.type = b.getAttribute('data-v'); dessiner(); };
-    ACT.capt = function (b) { lire(); ns.captation = b.getAttribute('data-v'); dessiner(); };
+    ACT.ajouterLigne = function () { lire(); if (ev.lignes.length < 4) ev.lignes.push({ joueur_id: '', chandail: '' }); dessiner(); var x = document.querySelector('[data-ligne="' + (ev.lignes.length - 1) + '"]'); if (x) x.focus(); };
+    ACT.retirerLigne = function (bt) { lire(); ev.lignes.splice(Number(bt.getAttribute('data-i')), 1); dessiner(); };
     dessiner();
   }
 
@@ -462,11 +412,11 @@
     var et = etat(s);
     var actions = '';
     if (et === 'a_venir') actions = '<button class="btn btn-s" type="button" data-act="statut" data-v="a_saisir">Marquer comme filmée</button><button class="btn btn-d" type="button" data-act="statut" data-v="annulee">Annuler la séance</button>';
-    else if (et === 'a_saisir') actions = '<button class="btn btn-d" type="button" data-act="statut" data-v="annulee">Annuler la séance</button>';
-    else if (et === 'annulee') actions = '<button class="btn btn-s" type="button" data-act="statut" data-v="planifiee">Rétablir la séance</button>';
+    else if (et === 'a_saisir') actions = '<button class="btn btn-d" type="button" data-act="statut" data-v="annulee">Archiver</button>';
+    else if (et === 'annulee') actions = '<button class="btn btn-s" type="button" data-act="statut" data-v="a_saisir">Rétablir</button>';
 
-    main.innerHTML = '<div class="page"><div class="entete"><div><a class="retour" href="#/seances">← Séances</a><h1>' + esc(fmtQuand(s.debut)) + '</h1>' +
-      '<div class="sous">' + pastilleType(s.type) + ' ' + pastilleEtat(s) + ' · ' + esc(captation(s)) + ' · ' + (s.duree_min || 90) + ' min · Instructeur : ' + esc(nomMembre(s.instructeur_id)) + '</div></div>' +
+    main.innerHTML = '<div class="page"><div class="entete"><div><a class="retour" href="#/seances">← Évaluations</a><h1>Vidéo du ' + esc(fmtQuand(s.debut).toLowerCase()) + '</h1>' +
+      '<div class="sous">' + pastilleEtat(s) + ' · Instructeur : ' + esc(nomMembre(s.instructeur_id)) + '</div></div>' +
       '<div class="barre-actions">' + actions + '</div></div>' +
       (s.notes ? '<div class="carte" style="font-size:14px"><strong>Notes :</strong> ' + esc(s.notes) + '</div>' : '') +
       (et === 'annulee' ? '' : s.video_url
@@ -490,16 +440,16 @@
     ACT.video = function () { demanderLienVideo(s, route); };
     ACT.statut = async function (b) {
       var v = b.getAttribute('data-v');
-      if (v === 'annulee' && !confirm('Annuler cette séance ?')) return;
-      try { await D.majSeance(s.id, { statut: v }); toast(v === 'annulee' ? 'Séance annulée.' : v === 'a_saisir' ? 'Séance marquée comme filmée.' : 'Séance rétablie.'); route(); }
+      if (v === 'annulee' && !confirm('Archiver cette vidéo ? Les évaluations déjà publiées restent sur la fiche des joueurs.')) return;
+      try { await D.majSeance(s.id, { statut: v }); toast(v === 'annulee' ? 'Vidéo archivée.' : 'Vidéo rétablie.'); route(); }
       catch (e) { toast(messageErreur(e)); }
     };
   }
 
   /* ---------- saisie des critères d'une évaluation ---------- */
   async function pageSaisie(main, sid, jid) {
-    var r = await Promise.all([D.seance(sid), D.joueur(jid), D.evaluation(sid, jid)]);
-    var s = r[0], j = r[1], ev = r[2], G = E.grille;
+    var r = await Promise.all([D.seance(sid), D.joueur(jid), D.evaluation(sid, jid), D.joueurs(E.centre.id)]);
+    var s = r[0], j = r[1], ev = r[2], G = E.grille, JJ = parId(r[3]);
     var sv = { points: ev ? ev.points_analyses : 0, quiz: ev && ev.quiz_score !== null ? ev.quiz_score : '', note: ev ? (ev.note_instructeur || '') : '', obs: {} };
     G.mesures.forEach(function (m) { sv.obs[m.code] = { occasions: '', nombre: '', valeur: '' }; });
     if (ev) ev.observations.forEach(function (o) { sv.obs[o.mesure_code] = { occasions: o.occasions, nombre: o.nombre === null ? '' : o.nombre, valeur: o.valeur === null ? '' : o.valeur }; });
@@ -538,14 +488,21 @@
         '<div class="res" id="res-' + esc(m.code) + '"></div></div>';
     }
 
+    var maPlace = (s.places || []).filter(function (x) { return x.joueur_id === jid; })[0];
+    var repere = maPlace && maPlace.chandail ? ' · Repère : ' + esc(maPlace.chandail) : '';
+    var autres = (s.places || []).slice().sort(function (a, b) { return a.position < b.position ? -1 : 1; });
+    var navJoueurs = autres.length > 1 ? '<nav class="onglets" aria-label="Joueurs de cette vidéo">' + autres.map(function (p) {
+      var x = JJ[p.joueur_id], e = (s.evals || []).filter(function (v) { return v.joueur_id === p.joueur_id; })[0];
+      return '<a href="#/seances/' + esc(s.id) + '/joueur/' + esc(p.joueur_id) + '"' + (p.joueur_id === jid ? ' aria-current="page"' : '') + '>' + esc(x ? x.prenom : '?') + (e && e.statut === 'publiee' ? ' ✓' : '') + '</a>';
+    }).join('') + '</nav>' : '';
     main.innerHTML = '<div class="page">' +
-      '<div class="entete"><div><a class="retour" href="#/seances/' + esc(s.id) + '">← Séance du ' + esc(fmtQuand(s.debut).toLowerCase()) + '</a><h1>' + esc(nomJ(j)) + '</h1>' +
-      '<div class="sous">' + pastilleType(s.type) + ' <span id="statut-eval"></span> · ' + esc(captation(s)) + '</div></div></div>' +
+      '<div class="entete"><div><a class="retour" href="#/seances/' + esc(s.id) + '">← Vidéo du ' + esc(fmtQuand(s.debut).toLowerCase()) + '</a><h1>' + esc(nomJ(j)) + '</h1>' +
+      '<div class="sous"><span id="statut-eval"></span>' + repere + '</div></div></div>' + navJoueurs +
       '<div class="saisie"><div style="display:flex;flex-direction:column;gap:16px;min-width:0">' +
         (s.video_url
           ? carteVideoSaisie()
-          : '<section class="carte video-vide"><div><h2 style="margin:0 0 4px">Vidéo de la séance</h2><div class="aide">Aucun lien vidéo pour cette séance.</div></div><button class="btn btn-s" type="button" data-act="video">Ajouter le lien vidéo</button></section>') +
-        '<section class="carte"><h2>Vidéo et quiz</h2><div class="champs">' +
+          : '<section class="carte video-vide"><div><h2 style="margin:0 0 4px">Vidéo</h2><div class="aide">Aucun lien vidéo.</div></div><button class="btn btn-s" type="button" data-act="video">Ajouter le lien vidéo</button></section>') +
+        '<section class="carte"><h2>Points et quiz</h2><div class="champs">' +
           '<label class="champ">Points analysés<input type="number" inputmode="numeric" min="0" step="1" id="in-points" value="' + esc(sv.points) + '"><span class="aide">Moins de 50 : confiance faible ; plus de 150 : élevée.</span></label>' +
           '<label class="champ">Quiz de règles (sur 100)<input type="number" inputmode="numeric" min="0" max="100" step="1" id="in-quiz" value="' + esc(sv.quiz) + '" placeholder="Pas fait"><span class="aide">Facultatif : 10 % de la cote.</span></label>' +
         '</div></section>' +
@@ -655,7 +612,7 @@
     }
     var occupe = false;
     function carteVideoSaisie() {
-      return '<section class="carte carte-video" id="carte-video"><div class="titre-carte"><h2>Vidéo de la séance</h2><div class="barre-actions"><button class="btn btn-s" type="button" data-act="fixer" aria-pressed="false">Garder à l’écran</button><a class="btn btn-s" href="' + esc(s.video_url) + '" target="_blank" rel="noopener">Ouvrir à part</a></div></div>' + lecteurVideo(s.video_url) + '</section>';
+      return '<section class="carte carte-video" id="carte-video"><div class="titre-carte"><h2>Vidéo</h2><div class="barre-actions"><button class="btn btn-s" type="button" data-act="fixer" aria-pressed="false">Garder à l’écran</button><a class="btn btn-s" href="' + esc(s.video_url) + '" target="_blank" rel="noopener">Ouvrir à part</a></div></div>' + lecteurVideo(s.video_url) + '</section>';
     }
     // Ajouter le lien sans recharger la page : la saisie en cours est conservée.
     ACT.video = function (b) {
@@ -755,7 +712,7 @@
 
     main.innerHTML = '<div class="page">' +
       '<div class="entete"><div><a class="retour" href="#/joueurs">← Joueurs</a><h1>' + esc(nomJ(j)) + '</h1><div class="sous">' + (j.courriel ? esc(j.courriel) + ' · ' : '') + publiees.length + ' évaluation' + (publiees.length > 1 ? 's' : '') + ' publiée' + (publiees.length > 1 ? 's' : '') + ' · ' + (j.user_id ? 'compte relié à l’app' : 'pas encore de compte dans l’app') + '</div></div>' +
-      '<div class="barre-actions"><button class="btn btn-s" type="button" data-act="modifier">Modifier</button><a class="btn btn-p" href="#/seances/nouvelle?joueur=' + esc(j.id) + '">Planifier une séance</a></div></div>' +
+      '<div class="barre-actions"><button class="btn btn-s" type="button" data-act="modifier">Modifier</button><a class="btn btn-p" href="#/evaluer?joueur=' + esc(j.id) + '">Évaluer une vidéo</a></div></div>' +
       '<div class="rangee">' +
         '<section class="carte c1"><div class="sous" style="margin:0">Cote ' + (dernPub ? 'publiée · ' + fmtJour(dernPub.publiee_le) : '') + '</div>' +
           '<div class="grande-cote" style="margin-top:6px"><span class="n">' + (dernPub && dernPub.cote ? (dernPub.cote.cote === null ? '< 2.0' : fmtCote(dernPub.cote.cote)) : '—') + '</span>' +
@@ -768,7 +725,7 @@
         '<div class="c2" style="display:flex;flex-direction:column;gap:16px">' +
           '<section class="carte"><h2>Note de l’instructeur</h2>' + (note ? '<p style="margin:0;font-size:14px;white-space:pre-line">' + esc(note) + '</p>' : '<div class="vide">Aucune note.</div>') + '</section>' +
           '<section class="carte"><h2>Évaluations</h2>' + (evals.length ? evals.map(function (e) {
-            return '<a class="liste-lien" href="#/seances/' + esc(e.seance_id) + '/joueur/' + esc(j.id) + '"><span><span class="nomj">' + esc(e.seance ? TYPES[e.seance.type][0] : 'Évaluation') + ' · ' + (e.seance ? fmtJour(e.seance.debut) : '') + '</span><span class="infoj">' + (e.statut === 'publiee' ? 'Publiée' : 'Brouillon') + (e.cote ? ' · ' + CONF_COURT[e.cote.confiance] : '') + ' · ' + e.points_analyses + ' points</span></span><span class="cote">' + (e.cote ? (e.cote.cote === null ? '< 2.0' : fmtCote(e.cote.cote)) : '—') + '</span></a>';
+            return '<a class="liste-lien" href="#/seances/' + esc(e.seance_id) + '/joueur/' + esc(j.id) + '"><span><span class="nomj">' + 'Vidéo du ' + (e.seance ? fmtJour(e.seance.debut) : '—') + '</span><span class="infoj">' + (e.statut === 'publiee' ? 'Publiée' : 'Brouillon') + (e.cote ? ' · ' + CONF_COURT[e.cote.confiance] : '') + ' · ' + e.points_analyses + ' points</span></span><span class="cote">' + (e.cote ? (e.cote.cote === null ? '< 2.0' : fmtCote(e.cote.cote)) : '—') + '</span></a>';
           }).join('') : '<div class="vide">Aucune.</div>') + '</section>' +
         '</div></div></div>';
 
