@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 665">
+<meta name="app-build" content="Version 666">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -1802,17 +1802,23 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .lgt-leg{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:12px;color:var(--muted);}
 .lgt-leg span{display:inline-flex;align-items:center;gap:5px;}
 .lgt-leg i{width:10px;height:10px;border-radius:50%;display:inline-block;} .lgt-leg i.ok{background:#3DDC84;} .lgt-leg i.mid{background:#FF9F0A;} .lgt-leg i.bad{background:#FF5F57;}
-.lga-h{display:flex;align-items:center;gap:8px;margin:4px 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:700;}
-.lga-h b{min-width:20px;height:20px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,.1);color:var(--text);font-size:12px;padding:0 6px;letter-spacing:0;}
-.lga-h b.on{background:#FF9F0A;color:#2b1700;}
-.lga-t{display:flex;flex-direction:column;margin-bottom:12px;}
-.lga-r{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1.2fr);gap:10px;align-items:baseline;padding:7px 0;border-top:1px solid var(--line-soft);font-size:14px;}
+.lga-sec{border-left:3px solid var(--line-soft-strong);padding:2px 0 2px 12px;margin-bottom:14px;}
+.lga-sec:last-child{margin-bottom:2px;}
+.lga-h{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+.lga-tag{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;padding:3px 9px;border-radius:999px;}
+.lga-when{font-size:13px;color:var(--muted);}
+.lga-h b{margin-left:auto;min-width:22px;height:22px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;padding:0 6px;background:rgba(255,255,255,.08);color:var(--muted);}
+.lga-sec.t-sess{border-left-color:#FF9F0A;} .t-sess .lga-tag{background:rgba(255,159,10,.16);color:#FFB547;}
+.lga-sec.t-fut{border-left-color:#5AC8FA;} .t-fut .lga-tag{background:rgba(90,200,250,.14);color:#7FD6FB;}
+.lga-sec.t-inj{border-left-color:#FF5F57;} .t-inj .lga-tag{background:rgba(255,95,87,.15);color:#FF8A84;}
+.lga-t{display:flex;flex-direction:column;}
+.lga-r{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1.2fr);gap:10px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line-soft);font-size:14px;}
 .lga-r:first-child{border-top:0;}
 .lga-r .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .lga-r .g{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .lga-r .x{text-align:right;font-size:13px;color:var(--muted);}
-.lga-sub{color:var(--text);font-weight:600;} .lga-dim{color:#FFB547;}
-.lga-none{font-size:14px;color:var(--muted);margin-bottom:12px;}
+.lga-sub{color:var(--text);font-weight:600;}
+.lga-none{font-size:13px;color:var(--muted);}
 .lgt-foot{margin-top:10px;font-size:13px;color:var(--muted);line-height:1.45;} .lgt-foot b{color:var(--text);font-weight:600;}
 /* Saison */
 .lgs-sum{font-size:14px;color:var(--muted);margin:-4px 0 10px;}
@@ -17369,34 +17375,37 @@ function lgAbsInfo(open){
   const later = lgFutureDates(open, 6).filter(function(x){ return !x.off && x.d !== nextDate; }).map(function(x){ return { d: x.d, ids: lgPlannedAbs(x.d) }; }).filter(function(x){ return x.ids.length; });
   return { nextDate: nextDate, nextIds: nextIds, later: later, laterN: later.reduce(function(a, x){ return a + x.ids.length; }, 0) };
 }
-// Tableau des absences : la prochaine session (avec le remplacement prévu), puis les absences annoncées pour la suite.
+// Tableau des absences en trois types bien distincts : la session (prochaine ou en cours), les absences annoncées
+// pour la suite, et les blessés (absents jusqu'à leur retour).
 function lgAbsTableHTML(open){
   const a = lgAbsInfo(open), rec = isRecLeague();
   const grp = function(id){ const p = (DATA.players || []).find(function(x){ return x.id === id; }); const g = p && !rec ? groupById(p.groupId) : null; return g ? escapeHTML(g.name) : ''; };
   const byName = function(x, y){ return playerName(x).localeCompare(playerName(y)); };
-  const head = function(t, n){ return `<div class="lga-h"><span>${t}</span><b class="${n ? 'on' : ''}">${n}</b></div>`; };
-  let h = head(a.nextDate ? (open ? (open.date === fmtDate(new Date()) ? 'Ce soir' : 'Prochaine session') + ' · ' + escapeHTML(lgShortDate(a.nextDate)) : 'Prochaine session · ' + escapeHTML(lgShortDate(a.nextDate))) : 'Prochaine session', a.nextIds.length);
-  // Non-venus d'une session commencée : ils comptent aussi.
+  const row = function(id, extra){ return `<div class="lga-r"><span class="n">${escapeHTML(playerName(id))}</span><span class="g">${grp(id)}</span><span class="x">${extra || ''}</span></div>`; };
+  const sec = function(type, label, sub, n, body){
+    return `<div class="lga-sec ${type}"><div class="lga-h"><span class="lga-tag">${label}</span>${sub ? `<span class="lga-when">${sub}</span>` : ''}<b>${n}</b></div>${n ? `<div class="lga-t">${body}</div>` : `<div class="lga-none">Aucune.</div>`}</div>`;
+  };
+  // 1. Session
   const ns = [];
   if(open) (open.groupsData || []).forEach(function(gd){ nsList(gd).forEach(function(r){ if(ns.indexOf(r.id) === -1 && a.nextIds.indexOf(r.id) === -1) ns.push(r.id); }); });
-  if(a.nextIds.length || ns.length){
-    const repl = function(id){
-      if(!open || rec) return '';
-      const p = (DATA.players || []).find(function(x){ return x.id === id; });
-      const gd = p ? (open.groupsData || []).find(function(x){ return x.groupId === p.groupId; }) : null;
-      const sub = gd && gd.substitutes ? gd.substitutes[id] : null;
-      if(sub) return `<span class="lga-sub">→ ${escapeHTML(subPoolName(sub))}</span>`;
-      if(open.loans && open.loans[id]) return '<span class="lga-dim">prêté</span>';
-      return '<span class="lga-dim">sans remplaçant</span>';
-    };
-    h += `<div class="lga-t">${a.nextIds.slice().sort(byName).map(function(id){ return `<div class="lga-r"><span class="n">${escapeHTML(playerName(id))}</span><span class="g">${grp(id)}</span><span class="x">${repl(id)}</span></div>`; }).join('')}${ns.map(function(id){ return `<div class="lga-r"><span class="n">${escapeHTML(playerName(id))}</span><span class="g">${grp(id)}</span><span class="x"><span class="lga-dim">pas venu</span></span></div>`; }).join('')}</div>`;
-  } else h += `<div class="lga-none">Aucune absence.</div>`;
-  // À venir : une ligne par joueur, avec ses dates.
+  const subOf = function(id){
+    if(!open || rec) return '';
+    const p = (DATA.players || []).find(function(x){ return x.id === id; });
+    const gd = p ? (open.groupsData || []).find(function(x){ return x.groupId === p.groupId; }) : null;
+    const sub = gd && gd.substitutes ? gd.substitutes[id] : null;
+    return sub ? `<span class="lga-sub">→ ${escapeHTML(subPoolName(sub))}</span>` : '';
+  };
+  const when = a.nextDate ? ((open && open.date === fmtDate(new Date())) ? 'ce soir' : escapeHTML(lgShortDate(a.nextDate))) : '';
+  let h = sec('t-sess', 'Session', when, a.nextIds.length + ns.length,
+    a.nextIds.slice().sort(byName).map(function(id){ return row(id, subOf(id)); }).join('') + ns.map(function(id){ return row(id, '<span class="lga-sub">pas venu</span>'); }).join(''));
+  // 2. À venir : une ligne par joueur, avec ses dates.
   const per = {};
   a.later.forEach(function(x){ x.ids.forEach(function(id){ (per[id] = per[id] || []).push(x.d); }); });
   const ids = Object.keys(per).sort(function(x, y){ return per[x][0].localeCompare(per[y][0]) || byName(x, y); });
-  h += head('À venir', ids.length);
-  h += ids.length ? `<div class="lga-t">${ids.map(function(id){ return `<div class="lga-r"><span class="n">${escapeHTML(playerName(id))}</span><span class="g">${grp(id)}</span><span class="x">${per[id].map(function(d){ return escapeHTML(lgShortDate(d)); }).join(', ')}</span></div>`; }).join('')}</div>` : `<div class="lga-none">Aucune absence annoncée pour les prochaines dates.</div>`;
+  h += sec('t-fut', 'À venir', '', ids.length, ids.map(function(id){ return row(id, per[id].map(function(d){ return escapeHTML(lgShortDate(d)); }).join(', ')); }).join(''));
+  // 3. Blessures
+  const inj = (DATA.players || []).filter(function(p){ return p.injured; }).map(function(p){ return p.id; }).sort(byName);
+  h += sec('t-inj', 'Blessure', '', inj.length, inj.map(function(id){ return row(id, subOf(id)); }).join(''));
   return lghCard('Absences', h, lghMore('Joueurs', "setAdminTab('joueurs')"));
 }
 // Pastille d'un groupe : vert à 5 joueurs, orange à 4, rouge à 3 ou moins et à 6 ou plus.
