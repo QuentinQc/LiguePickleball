@@ -1811,6 +1811,7 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .lga-sec.t-sess{border-left-color:#FF9F0A;} .t-sess .lga-tag{background:rgba(255,159,10,.16);color:#FFB547;}
 .lga-sec.t-fut{border-left-color:#5AC8FA;} .t-fut .lga-tag{background:rgba(90,200,250,.14);color:#7FD6FB;}
 .sd-inj{color:#FF8A84;font-weight:700;}
+.lga-miss{display:block;margin-top:2px;}
 .lga-inj{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:2px 8px;border-radius:999px;background:rgba(255,95,87,.15);color:#FF8A84;margin-right:6px;}
 .lga-t{display:flex;flex-direction:column;}
 .lga-r{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1.2fr);gap:10px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line-soft);font-size:14px;}
@@ -7071,6 +7072,16 @@ function previousSessionInfoForPlayer(pid){
   return null;
 }
 // Dernière session fermée où le joueur a vraiment joué (classement du soir ou horaire de rotation) : sa date.
+// Sessions fermées manquées depuis la dernière session jouée (blessés). null si le joueur n'a encore rien joué.
+function missedSessionsSince(pid){
+  const lp = lastPlayedSessionDate(pid); if(!lp) return null;
+  return (DATA.sessions || []).filter(function(x){ return x.status === 'closed' && x.date > lp; }).length;
+}
+function missedLabel(pid){
+  const n = missedSessionsSince(pid); if(n === null) return '';
+  const w = isRecLeague() ? recW('soirée') : 'session';
+  return n ? n + ' ' + w + (n > 1 ? 's' : '') + ' manquée' + (n > 1 ? 's' : '') : 'aucune ' + w + ' manquée';
+}
 function lastPlayedSessionDate(pid){
   const closed = (DATA.sessions || []).filter(function(x){ return x.status === 'closed'; });
   for(let i = closed.length - 1; i >= 0; i--){
@@ -18030,7 +18041,7 @@ function lgAbsTableHTML(open){
   const injPill = function(id){ const p = (DATA.players || []).find(function(x){ return x.id === id; }); return '<span class="lga-inj">' + escapeHTML(p ? gw(p, 'Blessé', 'Blessée', 'Blessé(e)') : 'Blessé(e)') + '</span>'; };
   let h = sec('t-sess', 'Session', when, absIds.length + inj.length + ns.length,
     absIds.map(function(id){ return row(id, subOf(id)); }).join('')
-    + inj.map(function(id){ return row(id, injPill(id) + subOf(id)); }).join('')
+    + inj.map(function(id){ const m = missedLabel(id); return row(id, injPill(id) + subOf(id) + (m ? '<span class="lga-sub lga-miss">' + escapeHTML(m) + '</span>' : '')); }).join('')
     + ns.map(function(id){ return row(id, '<span class="lga-sub">pas venu</span>'); }).join(''));
   // 2. À venir : une ligne par joueur, avec ses dates.
   const per = {};
@@ -21688,7 +21699,7 @@ function subDockHTML(open){
   // Simple liste des absents, dans l'ordre des groupes : le remplacement se gère dans les groupes.
   const absChip = function(x){
     const free = !x.by;
-    return `<div class="sd-abs${free ? ' free sub-slot empty' : ''}"${free ? ` data-g="${x.g.id}" data-a="${x.p.id}"` : ''}><span class="sd-av sd-av-ab">${escapeHTML(partnerInitials(x.p.name))}</span><span class="sd-t"><b class="sd-abs-n">${escapeHTML(x.p.name)}</b><small>${escapeHTML(x.g.name)}${x.p.injured ? ` · <span class="sd-inj">${escapeHTML(gw(x.p,'Blessé','Blessée','Blessé(e)'))}</span>` : ''}</small></span></div>`;
+    return `<div class="sd-abs${free ? ' free sub-slot empty' : ''}"${free ? ` data-g="${x.g.id}" data-a="${x.p.id}"` : ''}><span class="sd-av sd-av-ab">${escapeHTML(partnerInitials(x.p.name))}</span><span class="sd-t"><b class="sd-abs-n">${escapeHTML(x.p.name)}</b><small>${escapeHTML(x.g.name)}${x.p.injured ? ` · <span class="sd-inj">${escapeHTML(gw(x.p,'Blessé','Blessée','Blessé(e)'))}</span>` : ''}</small>${x.p.injured && missedLabel(x.p.id) ? `<small>${escapeHTML(missedLabel(x.p.id))}</small>` : ''}</span></div>`;
   };
   return `<div class="card sd-dock${SUB_PICK ? ' picking' : ''}" id="subDock">
     <div class="sd-cols">
