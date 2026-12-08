@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 663">
+<meta name="app-build" content="Version 664">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -1795,6 +1795,17 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .lgt-l s{color:var(--muted);text-decoration:line-through;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .lgt-l .to{color:var(--text);font-weight:600;white-space:nowrap;}
 .lgt-l li.warn,.lgt-l li.warn .to{color:#FFB547;} .lgt-l .to.dim{color:var(--muted);font-weight:500;}
+.lgx-top{flex-wrap:wrap;}
+.lgx-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-soft-strong);background:rgba(0,0,0,.2);color:var(--muted);font:600 12px var(--font-body);padding:3px 10px 3px 4px;border-radius:999px;cursor:pointer;}
+.lgx-pill b{min-width:20px;height:20px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,.1);color:var(--text);font-size:12px;padding:0 5px;}
+.lgx-pill.warn{color:#FFB547;border-color:rgba(255,159,10,.35);} .lgx-pill.warn b{background:#FF9F0A;color:#2b1700;}
+.lgx-pill.off{opacity:.7;}
+.lgt-dot{flex:none;width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font:700 13px var(--font-body);}
+.lgt-dot.ok{background:#3DDC84;color:#06301b;} .lgt-dot.mid{background:#FF9F0A;color:#2b1700;} .lgt-dot.bad{background:#FF5F57;color:#3a0603;}
+.lgt-h b{flex:1;min-width:0;}
+.lgt-leg{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:12px;color:var(--muted);}
+.lgt-leg span{display:inline-flex;align-items:center;gap:5px;}
+.lgt-leg i{width:10px;height:10px;border-radius:50%;display:inline-block;} .lgt-leg i.ok{background:#3DDC84;} .lgt-leg i.mid{background:#FF9F0A;} .lgt-leg i.bad{background:#FF5F57;}
 .lgt-foot{margin-top:10px;font-size:13px;color:var(--muted);line-height:1.45;} .lgt-foot b{color:var(--text);font-weight:600;}
 /* Saison */
 .lgs-sum{font-size:14px;color:var(--muted);margin:-4px 0 10px;}
@@ -17320,18 +17331,6 @@ function lgAgo(iso){
   if(min < 60) return 'il y a ' + min + ' min';
   const h = Math.floor(min / 60); return 'il y a ' + h + ' h' + (min % 60 ? ' ' + String(min % 60).padStart(2, '0') : '');
 }
-// Places libres d'un groupe ce soir : ce qui manque pour atteindre 5 joueurs (ou le maximum réglé s'il est plus bas),
-// qu'il y ait des absents ou non. Un groupe de 6 avec un absent n'a donc aucune place libre.
-function lgGroupTarget(){ return Math.min(5, GROUP_MAX_PLAYERS()); }
-function lgGroupFree(open, gid){
-  if(!playersInGroup(gid).length) return 0;
-  return Math.max(0, lgGroupTarget() - activeRosterForGroup(open, gid).length);
-}
-function lgOpenSlots(open){
-  if(isRecLeague()) return 0;
-  let n = 0; (DATA.groups || []).forEach(function(g){ try{ n += lgGroupFree(open, g.id); }catch(e){} });
-  return n;
-}
 // Prochaine date de jeu proposée quand aucune session n'est ouverte.
 function lgNextDate(){
   const now = new Date(), today = fmtDate(now);
@@ -17353,20 +17352,45 @@ function lgHomeHTML(){
   return hero + `<div class="lgh-wrap${tonight ? '' : ' solo'}">${cols}</div>`;
 }
 
+// Absences de la prochaine session (la session ouverte, sinon la prochaine date) et absences annoncées pour la suite.
+function lgAbsInfo(open){
+  const regs = lgRegulars();
+  let nextDate, nextIds;
+  if(open){ nextDate = open.date; nextIds = regs.filter(function(p){ return isAbsent(open, p.id); }).map(function(p){ return p.id; }); }
+  else { const nd = lgNextDate(); nextDate = nd.date; nextIds = nd.date ? lgPlannedAbs(nd.date) : []; }
+  const later = lgFutureDates(open, 6).filter(function(x){ return !x.off && x.d !== nextDate; }).map(function(x){ return { d: x.d, ids: lgPlannedAbs(x.d) }; }).filter(function(x){ return x.ids.length; });
+  return { nextDate: nextDate, nextIds: nextIds, later: later, laterN: later.reduce(function(a, x){ return a + x.ids.length; }, 0) };
+}
+function lgAbsPills(open){
+  const a = lgAbsInfo(open);
+  const next = `<button type="button" class="lgx-pill${a.nextIds.length ? ' warn' : ''}" onclick="lgAbsOpen('next')"><b>${a.nextIds.length}</b>absence${a.nextIds.length > 1 ? 's' : ''}${a.nextDate ? ' le ' + escapeHTML(lgShortDate(a.nextDate)) : ''}</button>`;
+  const later = `<button type="button" class="lgx-pill${a.laterN ? '' : ' off'}" onclick="lgAbsOpen('later')"><b>${a.laterN}</b>à venir</button>`;
+  return next + later;
+}
+function lgAbsOpen(which){
+  const open = currentOpenSession(), a = lgAbsInfo(open), rec = isRecLeague();
+  const row = function(id){ const p = (DATA.players || []).find(function(x){ return x.id === id; }); const g = p && !rec ? groupById(p.groupId) : null; return `<div class="pf-row" style="cursor:default;"><span class="t">${escapeHTML(playerName(id))}</span>${g ? `<span class="rs-tag">${escapeHTML(g.name)}</span>` : ''}</div>`; };
+  const list = function(ids){ return ids.length ? `<div class="pf-list">${ids.slice().sort(function(x, y){ return playerName(x).localeCompare(playerName(y)); }).map(row).join('')}</div>` : `<p class="ah-meta">Aucune absence.</p>`; };
+  if(which === 'next') showContentModal('Absences · ' + (a.nextDate ? frDateLong(a.nextDate) : 'prochaine session'), list(a.nextIds));
+  else showContentModal('Absences à venir', a.later.length ? a.later.map(function(x){ return `<div class="pf-sec">${escapeHTML(frDateLong(x.d))} · ${x.ids.length}</div>${list(x.ids)}`; }).join('') : `<p class="ah-meta">Aucune absence annoncée pour les prochaines dates.</p>`);
+}
+// Pastille d'un groupe : vert à 5 joueurs, orange à 4, rouge à 3 ou moins et à 6 ou plus.
+function lgSizeCls(n){ return n === 5 ? 'ok' : (n === 4 ? 'mid' : 'bad'); }
+
 // ---- 1. Le bandeau du moment ----
 function lgHeroHTML(open){
   const rec = isRecLeague(), w = rec ? recW('soirée') : 'session';
   const stat = function(v, l, warn){ return `<div class="lgx-st${warn ? ' warn' : ''}"><b>${v}</b><span>${l}</span></div>`; };
   const menu = `<button type="button" class="lgx-more" onclick="lgHeroMenu()" aria-label="Autres actions">⋯</button>`;
   let chip, chipCls, title, sub, stats = [], go = '', note = '';
+  // Groupes à 5 joueurs ce soir (échelle seulement).
+  const fullGroups = function(o){ let ok = 0, all = 0; groupsSorted().forEach(function(g){ if(!playersInGroup(g.id).length) return; all++; if(activeRosterForGroup(o, g.id).length === 5) ok++; }); return { ok: ok, all: all }; };
   if(!open){
     const nd = lgNextDate();
-    const regs = lgRegulars().length;
     if(!nd.date){
       return `<div class="lgx"><div class="lgx-top"><span class="lgx-chip off">Saison terminée</span></div><div class="lgx-date">Aucune date à venir</div><div class="lgx-sub">La fin de saison est passée. Change les dates dans Réglages pour continuer.</div><div class="lgx-acts"><button type="button" class="lgx-go" onclick="setAdminTab('reglages')">Réglages</button>${menu}</div></div>`;
     }
     const dd = daysFromToday(nd.date);
-    const abs = lgPlannedAbs(nd.date);
     const c = launchChecks();
     chip = dd === 0 ? 'Ce soir' : 'Prochaine ' + w; chipCls = 'next';
     title = frDateLong(nd.date);
@@ -17374,52 +17398,47 @@ function lgHeroHTML(open){
     const lg = LEAGUES.find(function(l){ return l.id === CURRENT_LEAGUE_ID; });
     if(lg && lg.schedule_label) sub += (sub ? ' · ' : '') + lg.schedule_label;
     if(nd.skipped && nd.skipped.length) note = 'Le ' + nd.skipped.map(function(x){ return lgShortDate(x); }).join(', ') + ' est bloqué : on passe au ' + lgShortDate(nd.date) + '.';
-    stats.push(stat(regs - abs.length, 'attendus'));
-    stats.push(stat(abs.length, 'absence' + (abs.length > 1 ? 's' : '') + ' annoncée' + (abs.length > 1 ? 's' : ''), false));
-    stats.push(stat((DATA.substitutePool || []).length, 'remplaçant' + ((DATA.substitutePool || []).length > 1 ? 's' : '')));
+    stats.push(stat(lgRegulars().length - lgPlannedAbs(nd.date).length, 'joueurs attendus'));
+    stats.push(stat((DATA.substitutePool || []).length, 'remplaçant' + ((DATA.substitutePool || []).length > 1 ? 's' : '') + ' dans la ligue'));
     if(!rec && (c.unassigned || c.bad)) note = (note ? note + ' ' : '') + (c.unassigned ? c.unassigned + ' joueur' + (c.unassigned > 1 ? 's' : '') + ' sans groupe. ' : '') + (c.bad ? c.bad + ' groupe' + (c.bad > 1 ? 's' : '') + ' hors limites.' : '');
     go = `<button type="button" class="lgx-go" onclick="checkAndStartSession('${nd.date}')">Démarrer la ${w}</button>`;
   } else {
     let tot = 0, dn = 0, last = '';
     (open.groupsData || []).forEach(function(gd){ (gd.matches || []).forEach(function(m){ tot++; if(lgScored(m)){ dn++; if(m.sAt && m.sAt > last) last = m.sAt; } }); });
     const regs = lgRegulars();
-    const absN = regs.filter(function(p){ return isAbsent(open, p.id); }).length;
-    let nsN = 0; (open.groupsData || []).forEach(function(gd){ nsN += nsList(gd).length; });
-    const slots = lgOpenSlots(open);
+    const present = regs.filter(function(p){ return !isAbsent(open, p.id); }).length;
+    const fg = rec ? null : fullGroups(open);
+    const fgStat = function(){ return fg && fg.all ? stat(fg.ok + '<small>/' + fg.all + '</small>', 'groupes à 5 joueurs', fg.ok < fg.all) : ''; };
     title = frDateLong(open.date);
     const allIn = tot > 0 && dn === tot;
     if(!open.published){
       chip = 'Pas encore publiée'; chipCls = 'wait';
       sub = rec ? 'Les joueurs ne voient pas encore leur terrain.' : 'Les joueurs ne voient pas encore leurs matchs.';
-      stats.push(stat(regs.length - absN, 'présents'));
-      stats.push(stat(absN, 'absent' + (absN > 1 ? 's' : '')));
-      if(!rec) stats.push(stat(slots, 'place' + (slots > 1 ? 's' : '') + ' libre' + (slots > 1 ? 's' : ''), slots > 0));
+      stats.push(stat(present, 'joueurs présents'));
+      stats.push(fgStat());
       go = `<button type="button" class="lgx-go" onclick="onPublishSession()">Publier la ${w}</button>`;
     } else if(rec){
       chip = 'Publiée'; chipCls = 'on';
       sub = 'Les joueurs voient leur terrain.';
-      stats.push(stat(regs.length - absN, 'présents'));
-      stats.push(stat(absN, 'absent' + (absN > 1 ? 's' : '')));
+      stats.push(stat(present, 'joueurs présents'));
       go = `<button type="button" class="lgx-go" onclick="onFinalize()">Terminer la ${w}</button>`;
     } else if(!allIn){
       chip = 'En cours'; chipCls = 'on';
       sub = last ? 'Dernier score ' + lgAgo(last) : 'Aucun score entré pour l\'instant';
-      stats.push(stat(dn + '<small>/' + tot + '</small>', 'scores'));
-      stats.push(stat(absN + nsN, 'absent' + (absN + nsN > 1 ? 's' : '') + (nsN ? ' (dont ' + nsN + ' non venu' + (nsN > 1 ? 's' : '') + ')' : '')));
-      stats.push(stat(slots, 'place' + (slots > 1 ? 's' : '') + ' libre' + (slots > 1 ? 's' : ''), slots > 0));
+      stats.push(stat(dn + '<small>/' + tot + '</small>', 'scores entrés'));
+      stats.push(fgStat());
       go = `<button type="button" class="lgx-go" onclick="goSessionTab('resultats')">Entrer les scores</button>`;
     } else {
       chip = 'Prête à terminer'; chipCls = 'done';
       sub = 'Tous les scores sont entrés' + (last ? ' · dernier ' + lgAgo(last) : '') + '.';
-      stats.push(stat(dn + '<small>/' + tot + '</small>', 'scores'));
-      stats.push(stat(absN + nsN, 'absent' + (absN + nsN > 1 ? 's' : '')));
+      stats.push(stat(dn + '<small>/' + tot + '</small>', 'scores entrés'));
       go = `<button type="button" class="lgx-go" onclick="onFinalize()">Terminer la session</button>`;
       note = 'Terminer applique les montées et descentes et range la session dans l\'historique.';
     }
   }
   const bar = (open && open.published && !rec) ? (function(){ let t = 0, d = 0; (open.groupsData || []).forEach(function(gd){ (gd.matches || []).forEach(function(m){ t++; if(lgScored(m)) d++; }); }); return t ? `<div class="ah-bar lgx-bar"><i style="width:${Math.round(100 * d / t)}%"></i></div>` : ''; })() : '';
   return `<div class="lgx">
-    <div class="lgx-top"><span class="lgx-chip ${chipCls}">${chip}</span></div>
+    <div class="lgx-top"><span class="lgx-chip ${chipCls}">${chip}</span>${lgAbsPills(open)}</div>
     <div class="lgx-date">${escapeHTML(title)}</div>
     ${sub ? `<div class="lgx-sub">${escapeHTML(sub)}</div>` : ''}
     <div class="lgx-sts">${stats.filter(Boolean).join('')}</div>${bar}
@@ -17459,27 +17478,22 @@ function lgTonightHTML(open){
     ps.forEach(function(p){
       if(!(p.injured || isAbsent(open, p.id))) return;
       if(subs[p.id]) lines.push(`<li><s>${escapeHTML(p.name)}</s><span class="to">→ ${escapeHTML(subPoolName(subs[p.id]))}</span></li>`);
-      else if(open.loans && open.loans[p.id]) return;
-      else if(p.injured) return;
-      else lines.push(`<li><s>${escapeHTML(p.name)}</s><span class="to dim">absent${p.gender === 'F' ? 'e' : ''}</span></li>`);
+      else if(!(open.loans && open.loans[p.id])) lines.push(`<li><s>${escapeHTML(p.name)}</s><span class="to dim">${p.injured ? (p.gender === 'F' ? 'blessée' : 'blessé') : (p.gender === 'F' ? 'absente' : 'absent')}</span></li>`);
     });
-    const free = lgGroupFree(open, g.id);
-    if(free) lines.push(`<li class="warn"><span>${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}</span><span class="to">${n} joueur${n > 1 ? 's' : ''} sur ${lgGroupTarget()}</span></li>`);
-    (gd.extras || []).forEach(function(id){ lines.push(`<li><span>+ ${escapeHTML(subPoolName(id))}</span><span class="to">renfort</span></li>`); });
-    nsList(gd).forEach(function(r){ lines.push(`<li class="warn"><s>${escapeHTML(playerName(r.id))}</s><span class="to">pas venu${(DATA.players.find(function(p){ return p.id === r.id; }) || {}).gender === 'F' ? 'e' : ''}</span></li>`); });
+    (gd.extras || []).forEach(function(id){ lines.push(`<li><span>+ ${escapeHTML(subPoolName(id))}</span><span class="to dim">renfort</span></li>`); });
+    nsList(gd).forEach(function(r){ lines.push(`<li><s>${escapeHTML(playerName(r.id))}</s><span class="to dim">pas venu${(DATA.players.find(function(p){ return p.id === r.id; }) || {}).gender === 'F' ? 'e' : ''}</span></li>`); });
     const full = ms.length > 0 && d === ms.length;
-    const state = !ms.length ? '' : (full ? '<span class="lgt-ok">✓ terminé</span>' : `<span class="lgt-n">${d}/${ms.length}</span>`);
-    const tgt = n >= 4 ? n + ' joueurs · ' + targetPointsFor(n) + ' points' : n + ' joueur' + (n > 1 ? 's' : '');
-    return `<button type="button" class="lgt${full ? ' done' : ''}" onclick="${open.published ? "goSessionTab('resultats')" : "goSessionTab('groupes')"}">
-      <div class="lgt-h"><b>${escapeHTML(g.name)}</b>${state}</div>
-      <div class="lgt-m">${tgt}</div>
-      ${lines.length ? `<ul class="lgt-l">${lines.join('')}</ul>` : `<div class="lgt-m ok">Tout le monde est là</div>`}
+    const state = (!ms.length || !open.published) ? '' : (full ? '<span class="lgt-ok">✓</span>' : `<span class="lgt-n">${d}/${ms.length}</span>`);
+    return `<button type="button" class="lgt" onclick="${open.published ? "goSessionTab('resultats')" : "goSessionTab('groupes')"}">
+      <div class="lgt-h"><span class="lgt-dot ${lgSizeCls(n)}" title="${n} joueur${n > 1 ? 's' : ''} ce soir">${n}</span><b>${escapeHTML(g.name)}</b>${state}</div>
+      ${lines.length ? `<ul class="lgt-l">${lines.join('')}</ul>` : ''}
       ${ms.length && open.published ? `<div class="lgh-rb"><i style="width:${Math.round(100 * d / ms.length)}%"></i></div>` : ''}
     </button>`;
   }).join('');
   const avail = (open.availableSubs || []).filter(function(id){ return (DATA.substitutePool || []).some(function(x){ return x.id === id; }) && !used.has('sub::' + id) && !used.has(id); });
-  const foot = `<div class="lgt-foot">${avail.length ? 'Remplaçants encore disponibles : <b>' + avail.map(function(id){ return escapeHTML(subPoolName(id)); }).join(', ') + '</b>' : 'Aucun autre remplaçant disponible pour l\'instant.'}</div>`;
-  return lghCard('Ce soir', `<div class="lgt-grid">${cards}</div>${foot}`, lghMore(grpWord(true, true), "goSessionTab('groupes')"));
+  const legend = `<div class="lgt-leg"><span><i class="ok"></i>5 joueurs</span><span><i class="mid"></i>4</span><span><i class="bad"></i>3 ou moins, 6 ou plus</span></div>`;
+  const foot = avail.length ? `<div class="lgt-foot">Remplaçants encore disponibles : <b>${avail.map(function(id){ return escapeHTML(subPoolName(id)); }).join(', ')}</b></div>` : '';
+  return lghCard('Ce soir', `<div class="lgt-grid">${cards}</div>${legend}${foot}`, lghMore(grpWord(true, true), "goSessionTab('groupes')"));
 }
 function lgTonightRecHTML(open){
   const regs = lgRegulars();
