@@ -115,7 +115,7 @@
   }
 
   /* ---------------- Démo ---------------- */
-  var CLE_DEMO = 'npb_demo_v2';
+  var CLE_DEMO = 'npb_demo_v3';
   function uid() { return 'd' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
   function copie(x) { return JSON.parse(JSON.stringify(x)); }
 
@@ -155,6 +155,7 @@
     seance('s1', 'evaluation', 'camera', 'Terrain 2', -24, 18, 'terminee', ['j0', 'j1', 'j2', 'j3']);
     seance('s2', 'classement', 'camera', 'Terrain 1', -3, 19, 'terminee', ['j4', 'j5', 'j7', 'j8']);
     seance('s3', 'suivi', 'telephone', 'Terrain 4', -1, 10, 'a_saisir', ['j0', 'j6', 'j9', 'j11']);
+    s.seances[s.seances.length - 1].video_url = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
     seance('s4', 'evaluation', 'camera', 'Terrain 2', 1, 18, 'planifiee', ['j10', 'j1', 'j4', 'j9']);
     seance('s5', 'classement', 'camera', 'Terrain 3', 3, 19, 'planifiee', ['j2', 'j5', 'j8', 'j11']);
     seance('s6', 'suivi', 'telephone', 'Terrain 4', 5, 9, 'planifiee', ['j3', 'j6']);

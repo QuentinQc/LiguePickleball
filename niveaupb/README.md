@@ -7,7 +7,7 @@ Pilote : Centre Pickleball Saguenay. Ce dossier est indépendant de Dinkeo (`../
 
 | Fichier | Rôle |
 |---|---|
-| `sql/01…14_*.sql` | Schéma Supabase en 14 petits blocs, à coller **un à la fois**, dans l'ordre |
+| `sql/01…15_*.sql` | Schéma Supabase en 15 petits blocs, à coller **un à la fois**, dans l'ordre |
 | `index.html` | Console du centre (styles) |
 | `console.js` | Console du centre (écrans) |
 | `donnees.js` | Accès aux données : Supabase, ou démo en mémoire |
@@ -18,7 +18,7 @@ Démo sans base : `niveaupb/?demo` (données fictives gardées dans le navigateu
 
 ## Installer la base
 
-1. Dans l'éditeur SQL de Supabase, exécuter les blocs `01` à `13` dans l'ordre.
+1. Dans l'éditeur SQL de Supabase, exécuter les blocs `01` à `13` dans l'ordre, puis `15` (lien vidéo).
 2. Bloc `14` : remplacer `VOTRE_COURRIEL` par le courriel d'un compte qui existe déjà, puis l'exécuter.
    Ce compte devient administrateur du Centre Pickleball Saguenay.
 3. Ouvrir `niveaupb/` et se connecter avec ce compte.
@@ -34,7 +34,8 @@ Toutes les tables commencent par `npb_` ; elles peuvent vivre dans le même proj
 - **Grille** : `npb_niveaux`, `npb_mesures` (ce que l'instructeur compte, une seule fois par évaluation),
   `npb_criteres` (un seuil sur une mesure pour un niveau). Ex. la mesure « service et retour » sert aux
   quatre critères 50 / 60 / 70 / 80 %.
-- **Séances** (type, captation, terrain, horaire, instructeur) et leurs **4 joueurs** en position A, B, C, D.
+- **Séances** (type, captation, terrain, horaire, instructeur, lien vers la vidéo : YouTube, Google Drive ou Vimeo ;
+  la vidéo n'est pas stockée dans Supabase) et leurs **4 joueurs** en position A, B, C, D.
 - **Évaluations** (une par joueur et par séance), **observations** (une par mesure), **cotes** (écrites seulement
   par la fonction serveur), **demandes d'évaluation** des joueurs.
 

@@ -37,6 +37,46 @@
   var POSITIONS = { A: 'Équipe 1 · droite', B: 'Équipe 1 · gauche', C: 'Équipe 2 · droite', D: 'Équipe 2 · gauche' };
   function pastilleType(t) { var x = TYPES[t] || [t, 'p-na']; return '<span class="pastille ' + x[1] + '">' + esc(x[0]) + '</span>'; }
   function nomJ(j) { return j ? (j.prenom + (j.nom ? ' ' + j.nom : '')) : 'Joueur retiré'; }
+  /* Lien vidéo : YouTube, Google Drive et Vimeo s'intègrent ; un fichier .mp4/.webm/.mov se lit directement ; sinon, simple lien. */
+  function lienVideoValide(u) { return /^https:\/\/[^\s]+$/i.test(u) && u.length <= 500; }
+  function videoIntegree(u) {
+    if (!u) return null;
+    var m = u.match(/^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{6,})/i);
+    if (m) return { genre: 'cadre', src: 'https://www.youtube-nocookie.com/embed/' + m[1] + '?rel=0', site: 'YouTube' };
+    m = u.match(/^https:\/\/drive\.google\.com\/(?:file\/d\/|open\?(?:.*&)?id=)([\w-]{10,})/i);
+    if (m) return { genre: 'cadre', src: 'https://drive.google.com/file/d/' + m[1] + '/preview', site: 'Google Drive' };
+    m = u.match(/^https:\/\/(?:www\.)?vimeo\.com\/(\d+)(?:\/(\w+))?/i);
+    if (m) return { genre: 'cadre', src: 'https://player.vimeo.com/video/' + m[1] + (m[2] ? '?h=' + m[2] : ''), site: 'Vimeo' };
+    if (/^https:\/\/[^?#]+\.(mp4|webm|mov|m4v)(?:[?#].*)?$/i.test(u)) return { genre: 'fichier', src: u, site: 'Fichier vidéo' };
+    return { genre: 'lien', src: u, site: 'Lien externe' };
+  }
+  function lecteurVideo(u) {
+    var v = videoIntegree(u); if (!v) return '';
+    if (v.genre === 'cadre') return '<div class="video-cadre-boite"><div class="video-cadre"><iframe src="' + esc(v.src) + '" title="Vidéo de la séance" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div></div>';
+    if (v.genre === 'fichier') return '<div class="video-cadre-boite"><div class="video-cadre"><video src="' + esc(v.src) + '" controls preload="metadata" playsinline></video></div></div>';
+    return '<div class="avis" style="margin:0">Ce lien ne peut pas s’afficher ici. <a href="' + esc(v.src) + '" target="_blank" rel="noopener">Ouvrir la vidéo</a></div>';
+  }
+  var AIDE_VIDEO = 'YouTube (vidéo « non répertoriée »), Google Drive (partage « Toute personne disposant du lien ») ou Vimeo.';
+  function demanderLienVideo(s, ensuite) {
+    fenetre(s.video_url ? 'Modifier le lien vidéo' : 'Ajouter le lien vidéo',
+      '<label class="champ">Lien de la vidéo<input name="video" type="url" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…" value="' + esc(s.video_url || '') + '"><span class="aide">' + AIDE_VIDEO + '</span></label>',
+      (s.video_url ? '<button class="btn btn-d" type="button" data-retirer-video>Retirer</button>' : '') + '<button class="btn btn-p" type="submit">Enregistrer</button>',
+      async function (f) {
+        var u = f.video.value.trim();
+        if (!lienVideoValide(u)) throw new Error('Collez une adresse complète qui commence par https://');
+        var champs = { video_url: u };
+        if (s.statut === 'planifiee') champs.statut = 'a_saisir';
+        await D.majSeance(s.id, champs);
+        s.video_url = u; if (champs.statut) s.statut = champs.statut;
+        toast('Lien vidéo enregistré.'); ensuite();
+      });
+    var b = document.querySelector('[data-retirer-video]');
+    if (b) b.addEventListener('click', async function () {
+      if (!confirm('Retirer le lien vidéo de cette séance ?')) return;
+      try { await D.majSeance(s.id, { video_url: null }); s.video_url = null; fermerFenetre(); toast('Lien vidéo retiré.'); ensuite(); }
+      catch (e) { toast(messageErreur(e)); }
+    });
+  }
   function captation(s) { return (s.captation === 'camera' ? 'Caméra fixe' : 'Téléphone') + (s.terrain ? ' · ' + s.terrain : ''); }
   function finSeance(s) { return new Date(new Date(s.debut).getTime() + (s.duree_min || 90) * 60000); }
   function etat(s) {
@@ -302,7 +342,7 @@
     var ns = {
       type: 'evaluation', captation: 'camera', terrain: 'Terrain 1', date: isoJour(demainDixHuit()), heure: '18:00', duree: 90,
       instructeur: instructeurs.some(function (m) { return m.user_id === E.user.id; }) ? E.user.id : (instructeurs[0] ? instructeurs[0].user_id : ''),
-      envoyer: true, notes: '', places: { A: { joueur_id: q.joueur || '', chandail: '' }, B: { joueur_id: '', chandail: '' }, C: { joueur_id: '', chandail: '' }, D: { joueur_id: '', chandail: '' } }
+      envoyer: true, notes: '', video: '', places: { A: { joueur_id: q.joueur || '', chandail: '' }, B: { joueur_id: '', chandail: '' }, C: { joueur_id: '', chandail: '' }, D: { joueur_id: '', chandail: '' } }
     };
 
     function optionsJoueurs(choisi) {
@@ -339,6 +379,7 @@
               '<label class="champ"><span class="sr">Chandail du joueur ' + p + '</span><input data-chandail="' + p + '" value="' + esc(pl.chandail) + '" placeholder="Couleur du chandail"></label></div>';
           }).join('') + '</div>' +
           '<label class="case" style="margin-top:14px"><input type="checkbox" name="envoyer"' + (ns.envoyer ? ' checked' : '') + '><span>Envoyer le résultat aux joueurs dans leur application une fois publié</span></label>' +
+          '<label class="champ" style="margin-top:14px">Lien de la vidéo<input name="video" type="url" inputmode="url" autocomplete="off" placeholder="Facultatif : à ajouter après la partie" value="' + esc(ns.video) + '"><span class="aide">' + AIDE_VIDEO + '</span></label>' +
           '<label class="champ" style="margin-top:14px">Notes internes<textarea name="notes" placeholder="Facultatif">' + esc(ns.notes) + '</textarea></label>' +
         '</section>' +
         '<div class="avis err" id="ns-err" hidden></div>' +
@@ -357,7 +398,7 @@
     function lire() {
       var f = document.getElementById('f-seance');
       ns.terrain = f.terrain.value; ns.date = f.date.value; ns.heure = f.heure.value; ns.duree = Number(f.duree.value);
-      ns.instructeur = f.instructeur.value; ns.envoyer = f.envoyer.checked; ns.notes = f.notes.value;
+      ns.instructeur = f.instructeur.value; ns.envoyer = f.envoyer.checked; ns.notes = f.notes.value; ns.video = f.video.value;
       'ABCD'.split('').forEach(function (p) {
         var v = f.querySelector('[data-place="' + p + '"]').value;
         ns.places[p].joueur_id = v === '__nouveau' ? '' : v;
@@ -378,13 +419,14 @@
       if (!ns.date || !ns.heure) probleme = 'Indiquez la date et l’heure.';
       else if (ids.length < 4) probleme = 'Une partie en double compte 4 joueurs : remplissez les positions A, B, C et D (un partenaire peut être un joueur invité).';
       else if (ids.some(function (id, i) { return ids.indexOf(id) !== i; })) probleme = 'Un même joueur est placé deux fois.';
+      else if (ns.video.trim() && !lienVideoValide(ns.video.trim())) probleme = 'Le lien de la vidéo doit être une adresse complète qui commence par https://';
       if (probleme) { err.textContent = probleme; err.hidden = false; err.scrollIntoView({ block: 'center' }); return; }
       var b = e.target.querySelector('[type=submit]'); b.disabled = true;
       try {
         var debut = new Date(ns.date + 'T' + ns.heure);
         var cree = await D.creerSeance({
           centre_id: E.centre.id, type: ns.type, captation: ns.captation, terrain: ns.terrain.trim() || null, debut: debut.toISOString(),
-          duree_min: ns.duree, instructeur_id: ns.instructeur || null, envoyer_resultats: ns.envoyer, notes: ns.notes.trim() || null
+          duree_min: ns.duree, instructeur_id: ns.instructeur || null, envoyer_resultats: ns.envoyer, notes: ns.notes.trim() || null, video_url: ns.video.trim() || null
         }, 'ABCD'.split('').map(function (p) { return { position: p, joueur_id: ns.places[p].joueur_id, chandail: ns.places[p].chandail.trim() }; }));
         if (q.demande) { try { await D.majReservation(q.demande, { statut: 'confirmee', seance_id: cree.id }); } catch (ex) { /* la séance existe ; la demande restera visible */ } }
         toast('Séance planifiée.');
@@ -427,6 +469,9 @@
       '<div class="sous">' + pastilleType(s.type) + ' ' + pastilleEtat(s) + ' · ' + esc(captation(s)) + ' · ' + (s.duree_min || 90) + ' min · Instructeur : ' + esc(nomMembre(s.instructeur_id)) + '</div></div>' +
       '<div class="barre-actions">' + actions + '</div></div>' +
       (s.notes ? '<div class="carte" style="font-size:14px"><strong>Notes :</strong> ' + esc(s.notes) + '</div>' : '') +
+      (et === 'annulee' ? '' : s.video_url
+        ? '<section class="carte"><div class="titre-carte"><h2>Vidéo</h2><div class="barre-actions"><a class="btn btn-s" href="' + esc(s.video_url) + '" target="_blank" rel="noopener">Ouvrir à part</a><button class="btn btn-s" type="button" data-act="video">Modifier le lien</button></div></div>' + lecteurVideo(s.video_url) + '</section>'
+        : '<section class="carte video-vide"><div><h2 style="margin:0 0 4px">Vidéo</h2><div class="aide">' + (et === 'a_venir' ? 'Après la partie, collez ici le lien de la vidéo.' : 'Aucun lien. ' + AIDE_VIDEO) + '</div></div><button class="btn ' + (et === 'a_venir' ? 'btn-s' : 'btn-p') + '" type="button" data-act="video">Ajouter le lien vidéo</button></section>') +
       (!s.envoyer_resultats ? '<div class="avis">Les résultats de cette séance ne sont pas envoyés aux joueurs : ils restent visibles dans la console seulement.</div>' : '') +
       '<section class="carte"><h2>Joueurs</h2><div class="places">' + 'ABCD'.split('').map(function (p) {
         var pl = places[p]; if (!pl) return '';
@@ -442,6 +487,7 @@
       }).join('') + '</div></section>' +
       (et === 'a_venir' ? '<div class="avis">Après la partie, saisissez les critères de chaque joueur à partir de la vidéo, puis publiez sa cote.</div>' : '') +
       '</div>';
+    ACT.video = function () { demanderLienVideo(s, route); };
     ACT.statut = async function (b) {
       var v = b.getAttribute('data-v');
       if (v === 'annulee' && !confirm('Annuler cette séance ?')) return;
@@ -496,6 +542,9 @@
       '<div class="entete"><div><a class="retour" href="#/seances/' + esc(s.id) + '">← Séance du ' + esc(fmtQuand(s.debut).toLowerCase()) + '</a><h1>' + esc(nomJ(j)) + '</h1>' +
       '<div class="sous">' + pastilleType(s.type) + ' <span id="statut-eval"></span> · ' + esc(captation(s)) + '</div></div></div>' +
       '<div class="saisie"><div style="display:flex;flex-direction:column;gap:16px;min-width:0">' +
+        (s.video_url
+          ? carteVideoSaisie()
+          : '<section class="carte video-vide"><div><h2 style="margin:0 0 4px">Vidéo de la séance</h2><div class="aide">Aucun lien vidéo pour cette séance.</div></div><button class="btn btn-s" type="button" data-act="video">Ajouter le lien vidéo</button></section>') +
         '<section class="carte"><h2>Vidéo et quiz</h2><div class="champs">' +
           '<label class="champ">Points analysés<input type="number" inputmode="numeric" min="0" step="1" id="in-points" value="' + esc(sv.points) + '"><span class="aide">Moins de 50 : confiance faible ; plus de 150 : élevée.</span></label>' +
           '<label class="champ">Quiz de règles (sur 100)<input type="number" inputmode="numeric" min="0" max="100" step="1" id="in-quiz" value="' + esc(sv.quiz) + '" placeholder="Pas fait"><span class="aide">Facultatif : 10 % de la cote.</span></label>' +
@@ -605,6 +654,19 @@
       return true;
     }
     var occupe = false;
+    function carteVideoSaisie() {
+      return '<section class="carte carte-video" id="carte-video"><div class="titre-carte"><h2>Vidéo de la séance</h2><div class="barre-actions"><button class="btn btn-s" type="button" data-act="fixer" aria-pressed="false">Garder à l’écran</button><a class="btn btn-s" href="' + esc(s.video_url) + '" target="_blank" rel="noopener">Ouvrir à part</a></div></div>' + lecteurVideo(s.video_url) + '</section>';
+    }
+    // Ajouter le lien sans recharger la page : la saisie en cours est conservée.
+    ACT.video = function (b) {
+      demanderLienVideo(s, function () { var c = b.closest('section'); if (c && s.video_url) c.outerHTML = carteVideoSaisie(); });
+    };
+    ACT.fixer = function (b) {
+      var c = document.getElementById('carte-video'); if (!c) return;
+      var oui = c.classList.toggle('fixe');
+      b.setAttribute('aria-pressed', oui ? 'true' : 'false');
+      b.textContent = oui ? 'Détacher' : 'Garder à l’écran';
+    };
     ACT.enregistrer = async function () {
       if (occupe) return; occupe = true;
       try { if (await enregistrer()) toast(statutEval === 'publiee' ? 'Enregistré. La cote du joueur est mise à jour.' : 'Brouillon enregistré. Le joueur ne le voit pas encore.'); }
