@@ -39,8 +39,10 @@
       demo: false,
       utilisateur: async function () { var r = await sb.auth.getSession(); return r.data.session ? r.data.session.user : null; },
       connecter: async function (courriel, mdp) { var r = await sb.auth.signInWithPassword({ email: courriel, password: mdp }); if (r.error) throw r.error; return r.data.user; },
-      oubli: async function (courriel) { var r = await sb.auth.resetPasswordForEmail(courriel, { redirectTo: location.href.split('#')[0] }); if (r.error) throw r.error; },
-      deconnecter: async function () { await sb.auth.signOut(); },
+      // Le lien mène à Dinkeo (même compte), qui affiche l'écran de nouveau mot de passe.
+      oubli: async function (courriel) { var r = await sb.auth.resetPasswordForEmail(courriel, { redirectTo: location.origin + '/' }); if (r.error) throw r.error; },
+      // Déconnexion de ce navigateur seulement : la session est partagée avec Dinkeo.
+      deconnecter: async function () { await sb.auth.signOut({ scope: 'local' }); },
       centres: async function (uid) {
         var d = verifier(await sb.from('npb_membres').select('role, nom_affiche, centre:npb_centres(id,nom,ville)').eq('user_id', uid));
         return d.map(function (m) { var c = un(m.centre); return { id: c.id, nom: c.nom, ville: c.ville, role: m.role }; });

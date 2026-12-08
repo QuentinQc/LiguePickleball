@@ -157,7 +157,7 @@
       '<div class="avis err" id="cnx-err" hidden></div>' +
       '<button class="btn btn-p" type="submit">Se connecter</button>' +
       '<div class="pied-form"><button class="btn btn-l" type="button" data-act="oubli">Mot de passe oublié ?</button><a href="?demo#/tableau">Voir la démo</a></div>' +
-      '<p class="aide" style="margin:0">Accès réservé au personnel des centres. Utilisez le compte que votre centre a relié à NiveauPB.</p>' +
+      '<p class="aide" style="margin:0">Accès réservé au personnel des centres. Utilisez votre compte Dinkeo ; si vous êtes déjà connecté à Dinkeo dans ce navigateur, la console s’ouvre directement.</p>' +
       '</form></div>';
     var f = document.getElementById('f-cnx'), err = document.getElementById('cnx-err');
     f.addEventListener('submit', async function (e) {
