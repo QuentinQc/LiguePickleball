@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 659">
+<meta name="app-build" content="Version 660">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -21787,6 +21787,44 @@ function ladderScoreWarn(iss, keepLabel, onKeep, onFix){
     + 'Le groupe compte ' + iss.n + ' joueurs : les matchs se jouent en ' + iss.t + ' points (par exemple ' + iss.t + ' à ' + Math.max(0, iss.t - 4) + ').';
   showChoice(msg, ['Corriger le score', keepLabel], function(i){ if(i === 0){ if(onFix) setTimeout(onFix, 50); } else if(onKeep) onKeep(); }, { noCancel: true });
 }
+// Case de score de l'écran organisateur (onglet Scores).
+function adminScoreInput(gid, mi, side){
+  try{ return document.querySelector('input[onchange*="setScore(\'' + gid + '\',\'' + mi + '\',\'' + side + '\'"]'); }catch(e){ return null; }
+}
+// Score entré par un organisateur : même fonction serveur que pour les joueurs (ladder_submit_score),
+// qui modifie seulement ce match. Les envois partent l'un après l'autre, puis la ligue est relue
+// sans redessiner l'écran pendant qu'on tape le score suivant.
+let ADMIN_SCORE_FAILS = 0;
+function adminSubmitScore(sid, gid, mi, a, b){
+  const lid = CURRENT_LEAGUE_ID;
+  const run = async function(){
+    if(SIM || !lid) return;
+    let res;
+    try{ res = await sb.rpc('ladder_submit_score', { p_league_id: lid, p_session_id: sid, p_group_id: gid, p_match_idx: mi, p_score_a: a, p_score_b: b }); }
+    catch(e){ res = { error: { message: (e && e.message) || 'connexion interrompue' } }; }
+    if(res && res.error){
+      ADMIN_SCORE_FAILS++;
+      SAVE_ERROR = "Le score n'a pas été enregistré : " + (res.error.message || 'erreur inconnue');
+      if(lid === CURRENT_LEAGUE_ID){
+        const fresh = await loadData(lid).catch(function(){ return null; });
+        if(fresh && lid === CURRENT_LEAGUE_ID){ DATA = fresh; migrateData(); }
+        render();
+      }
+      showAlert("Le score " + a + "–" + b + " n'a pas été enregistré (" + (res.error.message || 'erreur inconnue') + "). Vérifie la connexion et entre-le de nouveau.");
+      return;
+    }
+    ADMIN_SCORE_FAILS = 0; SAVE_ERROR = null;
+    if(lid !== CURRENT_LEAGUE_ID) return;
+    const fresh = await loadData(lid).catch(function(){ return null; });
+    if(fresh && lid === CURRENT_LEAGUE_ID){
+      DATA = fresh; migrateData();
+      liveNotifySaved();
+      if(!appBusyEditing()) render();
+    }
+  };
+  SAVE_CHAIN = SAVE_CHAIN.then(run, run);
+  return SAVE_CHAIN;
+}
 function setScore(gid, mi, which, val){
   const open = currentOpenSession();
   // Verrou : on ne modifie jamais les scores d'une session close/finalisée, et un joueur
@@ -21796,10 +21834,23 @@ function setScore(gid, mi, which, val){
   if(SESSION_USER && SESSION_USER.role!=='admin'){ showAlert("Utilise le bouton « Envoyer le score »."); render(); return; }
   const gd = open.groupsData.find(x=>x.groupId===gid);
   const m = gd.matches[mi];
-  if(SESSION_USER && SESSION_USER.role==='admin') scoreAdminTouch(m, false, ladderMatchCtx(open, gid, m), [...m.teamA, ...m.teamB]);
-  if(which==='A') m.scoreA = val===''? null : Number(val);
-  else m.scoreB = val===''? null : Number(val);
-  saveData();
+  // L'autre case est lue à l'écran : la ligue a pu être rechargée entre les deux saisies.
+  const other = adminScoreInput(gid, mi, which === 'A' ? 'B' : 'A');
+  const num = function(v){ return (v === '' || v == null) ? null : Number(v); };
+  const had = m.scoreA != null && m.scoreB != null;
+  if(which==='A'){ m.scoreA = num(val); if(other) m.scoreB = num(other.value); }
+  else { m.scoreB = num(val); if(other) m.scoreA = num(other.value); }
+  const bad = function(v){ return v != null && (isNaN(v) || v < 0 || v > 99 || Math.floor(v) !== v); };
+  if(bad(m.scoreA) || bad(m.scoreB)){ showAlert("Entre un score entre 0 et 99."); return; }
+  if(m.scoreA != null && m.scoreB != null){
+    // Score complet : enregistré sur le serveur pour ce seul match (comme pour un joueur).
+    // Plus de conflit avec les scores que les joueurs entrent en même temps, et presque rien à envoyer.
+    adminSubmitScore(open.id, gid, +mi, m.scoreA, m.scoreB);
+  } else if(m.scoreA == null && m.scoreB == null && had){
+    if(SESSION_USER && SESSION_USER.role==='admin') scoreAdminTouch(m, false, ladderMatchCtx(open, gid, m), [...m.teamA, ...m.teamB]);
+    saveData(); // score effacé
+  }
+  // Une seule case remplie : on attend la deuxième.
   refreshMatchHead(gid, mi, m);
   refreshRsMatch(gid, mi, m);
   const iss = ladderScoreIssue(open, gid, m.scoreA, m.scoreB);
