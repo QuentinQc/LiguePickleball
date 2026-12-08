@@ -51,5 +51,7 @@ begin
   return new;
 end $$;
 
+revoke all on function private.npb_eval_coherence() from public, anon, authenticated;
+
 create trigger npb_eval_coherence before insert or update on public.npb_evaluations
   for each row execute function private.npb_eval_coherence();
