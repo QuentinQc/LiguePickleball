@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 666">
+<meta name="app-build" content="Version 667">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2003,6 +2003,36 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .wl-msg{white-space:pre-wrap;word-break:break-word;font-size:16px;line-height:1.55;margin:4px 0 14px;}
 .wl-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;}
 .wl-acts .btn{flex:1;min-width:140px;}
+.wl-req{font-size:13px;color:var(--ball);font-weight:600;margin:0 0 10px;}
+.wl-req b{color:var(--text);}
+.wl-chs{display:flex;flex-direction:column;gap:8px;margin-bottom:6px;}
+.wl-ch{width:100%;min-height:50px;padding:12px 16px;border-radius:14px;border:1px solid var(--line-soft);background:var(--court-elevated-2);color:var(--text);font:600 15px var(--font-body);text-align:left;cursor:pointer;transition:border-color .15s, background .15s;-webkit-tap-highlight-color:transparent;}
+.wl-ch:hover{border-color:var(--ball);}
+.wl-ch.on{border-color:var(--ball);background:rgba(200,230,80,.12);}
+.wl-ch:disabled{opacity:.5;cursor:default;}
+.an-ch{display:flex;flex-direction:column;gap:8px;margin-top:10px;}
+.an-ch-r{display:flex;align-items:center;gap:8px;}
+.an-ch-n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--court-elevated-2);color:var(--muted);font:600 12px var(--font-body);display:flex;align-items:center;justify-content:center;}
+.an-ch-r input{flex:1;min-width:0;}
+.an-ch-x{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:14px;}
+.an-ch-add{align-self:flex-start;border:0;background:transparent;color:var(--ball);font:600 14px var(--font-body);padding:6px 2px;cursor:pointer;}
+.ar-sum{font-size:13px;color:var(--muted);line-height:1.4;margin:0 0 10px;}
+.ar-prog{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);margin-bottom:10px;}
+.ar-prog b{color:var(--text);}
+.ar-bar{flex:1;height:8px;border-radius:99px;background:var(--court-elevated-2);overflow:hidden;}
+.ar-bar i{display:block;height:100%;background:var(--ball);border-radius:99px;}
+.ar-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line-soft);font-size:14px;}
+.ar-row b,.ar-gh b{margin-left:auto;font-variant-numeric:tabular-nums;}
+.ar-c{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ar-none{color:var(--muted);}
+.ar-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--muted);opacity:.6;}
+.ar-dot.c0{background:#5BD08A;opacity:1;}.ar-dot.c1{background:var(--danger);opacity:1;}.ar-dot.c2{background:#F2B544;opacity:1;}.ar-dot.c3{background:#6FA8FF;opacity:1;}
+.ar-msg{font-size:14px;max-height:160px;overflow:auto;padding:10px 12px;border-radius:12px;background:var(--court-elevated-2);}
+.ar-grp{margin-top:14px;}
+.ar-gh{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin-bottom:8px;}
+.ar-ps{display:flex;flex-wrap:wrap;gap:6px;}
+.ar-p{padding:5px 10px;border-radius:99px;background:var(--court-elevated-2);font-size:13px;}
+.ar-p.sub{font-style:italic;color:var(--muted);}
 /* ===== Communauté (v375) ===== */
 .cmx-compose{display:flex;align-items:center;gap:12px;width:100%;padding:8px 8px 8px 8px;margin:2px 0 12px;border-radius:999px;border:1px solid var(--line-soft);background:var(--court-elevated-2);color:var(--muted);font:inherit;cursor:pointer;text-align:left;transition:border-color .15s, transform .12s;-webkit-tap-highlight-color:transparent;}
 .cmx-compose:hover{border-color:var(--line-soft-strong);}
@@ -4238,7 +4268,7 @@ function annTitle(){
 function openSendAnnouncementModal(){
   const leagues = annOrgLeagues();
   const cur = (leagues.find(l=>l.id===CURRENT_LEAGUE_ID) || leagues[0] || {}).id;
-  ANN_AUD = { kind:'leagues', leagues: cur ? [cur] : [], people:[], roles:'all', text:'', q:'', sending:false, result:null };
+  ANN_AUD = { kind:'leagues', leagues: cur ? [cur] : [], people:[], roles:'all', text:'', q:'', sending:false, result:null, ask:false, choices:[] };
   setModal({ kind:'content', sheet:'annonce' });
   render();
 }
@@ -4269,18 +4299,19 @@ function annSheetHTML(){
     body = `
       <div class="an-sec">Message</div>
       <div class="an-msg">
-        <textarea id="announcementText" rows="4" maxlength="300" placeholder="Ex. : La session de ce soir est déplacée à 19 h." oninput="annOnType(this)">${escapeHTML(a.text||'')}</textarea>
-        <div class="an-count" id="annCount">${(a.text||'').length}/300</div>
+        <textarea id="announcementText" rows="${a.ask ? 8 : 4}" maxlength="${annMax()}" placeholder="Ex. : La session de ce soir est déplacée à 19 h." oninput="annOnType(this)">${escapeHTML(a.text||'')}</textarea>
+        <div class="an-count" id="annCount">${(a.text||'').length}/${annMax()}</div>
       </div>
       <div class="an-sec">Pour qui ?</div>
       <div class="an-aud">${cards.map(c=>`<button type="button" class="an-card ${a.kind===c[0]?'on':''}" onclick="setAnnAudience('${c[0]}')"><span class="an-card-ic">${c[1]}</span><b>${c[2]}</b><small>${escapeHTML(c[3])}</small></button>`).join('')}</div>
       ${detail}
-      <label class="notif-row" style="margin-top:14px;"><span><strong>Afficher aussi à l'ouverture de l'app</strong><span class="small" style="display:block;color:var(--muted);">Une fenêtre s'ouvre pour chacun, même sans notifications activées, pendant 14 jours ou jusqu'à « Ne plus afficher ».</span></span><input type="checkbox" ${a.welcome ? 'checked' : ''} onchange="ANN_AUD.welcome=this.checked"></label>
+      <label class="notif-row" style="margin-top:14px;"><span><strong>Demander une réponse obligatoire</strong><span class="small" style="display:block;color:var(--muted);">La fenêtre s'ouvre à chaque ouverture de l'app jusqu'à ce que la personne choisisse une réponse. Tu suis les réponses dans l'Accueil de la ligue.</span></span><input type="checkbox" ${a.ask ? 'checked' : ''} onchange="annSetAsk(this.checked)"></label>
+      ${a.ask ? annChoicesHTML() : `<label class="notif-row" style="margin-top:10px;"><span><strong>Afficher aussi à l'ouverture de l'app</strong><span class="small" style="display:block;color:var(--muted);">Une fenêtre s'ouvre pour chacun, même sans notifications activées, pendant 14 jours ou jusqu'à « Ne plus afficher ».</span></span><input type="checkbox" ${a.welcome ? 'checked' : ''} onchange="ANN_AUD.welcome=this.checked"></label>`}
       <div class="an-sec">Aperçu</div>
       ${annPreviewHTML()}
       <div class="ah-meta" style="font-size:12px;margin:8px 2px 0;">La notification n'arrive que chez les personnes qui l'ont activée ; elle reste aussi dans leur cloche pendant 14 jours.</div>`;
   }
-  const valid = (a.text||'').trim() && (a.kind !== 'leagues' || a.leagues.length) && (a.kind !== 'people' || a.people.length);
+  const valid = annValid();
   const to = a.kind === 'leagues' ? ((leagueNamesLabel(a.leagues) || '—') + (a.leagues.length ? leagueRolesSuffix(a.roles) : '')) : (a.people.length ? a.people.length + ' joueur' + (a.people.length>1?'s':'') : 'personne');
   const n = annAccountCount(a.kind);
   return `<div class="chat-overlay" onclick="if(event.target===this && ovDown(this)) closeModal()">
@@ -4312,13 +4343,27 @@ function annPreviewHTML(){
 function annOnType(el){
   ANN_AUD.text = el.value;
   const t = el.value.trim();
-  const c = document.getElementById('annCount'); if(c) c.textContent = el.value.length + '/300';
+  const c = document.getElementById('annCount'); if(c) c.textContent = el.value.length + '/' + annMax();
   const m = document.getElementById('annPrevM'); if(m){ m.textContent = t || 'Ton message apparaîtra ici.'; m.classList.toggle('ph', !t); }
   annRefreshSend();
 }
 function annRefreshSend(){
   const a = ANN_AUD, b = document.getElementById('annSend'); if(!b) return;
-  b.disabled = !((a.text||'').trim() && (a.kind !== 'leagues' || a.leagues.length) && (a.kind !== 'people' || a.people.length)) || a.sending;
+  b.disabled = !annValid() || a.sending;
+}
+function annValid(){
+  const a = ANN_AUD;
+  return !!((a.text||'').trim() && (a.kind !== 'leagues' || a.leagues.length) && (a.kind !== 'people' || a.people.length) && (!a.ask || annCleanChoices().length >= 2));
+}
+// ---- Annonce à réponse obligatoire : choix de réponses (2 à 4) ----
+const ANN_DEFAULT_CHOICES = ['Je confirme mon inscription', 'Je ne continue pas'];
+function annMax(){ return ANN_AUD.ask ? 1000 : 300; }
+function annCleanChoices(){ return (ANN_AUD.choices || []).map(function(c){ return String(c || '').trim().slice(0, 80); }).filter(Boolean); }
+function annSetAsk(on){ ANN_AUD.ask = !!on; if(on && !(ANN_AUD.choices && ANN_AUD.choices.length)) ANN_AUD.choices = ANN_DEFAULT_CHOICES.slice(); render(); }
+function annChoicesHTML(){
+  const ch = ANN_AUD.choices || [];
+  return `<div class="an-ch">${ch.map(function(c, i){ return `<div class="an-ch-r"><span class="an-ch-n">${i + 1}</span><input type="text" maxlength="80" value="${escapeHTML(c)}" placeholder="Réponse ${i + 1}" oninput="ANN_AUD.choices[${i}]=this.value;annRefreshSend()">${ch.length > 2 ? `<button type="button" class="an-ch-x" onclick="ANN_AUD.choices.splice(${i},1);render()" aria-label="Retirer">✕</button>` : ''}</div>`; }).join('')}
+    ${ch.length < 4 ? `<button type="button" class="an-ch-add" onclick="ANN_AUD.choices.push('');render()">+ Ajouter une réponse</button>` : ''}</div>`;
 }
 function setAnnAudience(k){
   ANN_AUD.kind = k;
@@ -4431,7 +4476,8 @@ async function openAnnouncementItem(x){
     const { data } = await sb.from('welcome_announcements').select('*').gt('expires_at', new Date().toISOString()).eq('body', x.body || '').contains('target_profiles', [CURRENT_PROFILE.id]).order('created_at', { ascending:false }).limit(1);
     const a = data && data[0];
     if(a){
-      const { data: seen } = await sb.from('welcome_dismissals').select('announcement_id').eq('announcement_id', a.id).eq('profile_id', CURRENT_PROFILE.id).maybeSingle();
+      const { data: seen } = await sb.from('welcome_dismissals').select('announcement_id, answer').eq('announcement_id', a.id).eq('profile_id', CURRENT_PROFILE.id).maybeSingle();
+      if(welcomeAsks(a)){ welcomeOpen(a, seen ? (seen.answer || '') : null); return; }
       if(!seen){ showContentModal('Annonce', function(){ return welcomeHTML(a); }); return; }
     }
   }catch(e){}
@@ -4459,21 +4505,63 @@ async function maybeShowWelcome(){
   if(WELCOME_CHECKED || !CURRENT_PROFILE || !SESSION_USER || SESSION_USER.role === 'pending') return;
   WELCOME_CHECKED = true;
   try{
-    const { data: list, error } = await sb.from('welcome_announcements').select('*').gt('expires_at', new Date().toISOString()).contains('target_profiles', [CURRENT_PROFILE.id]).order('created_at', { ascending:false }).limit(1);
+    const me = CURRENT_PROFILE.id;
+    const { data: list, error } = await sb.from('welcome_announcements').select('*').gt('expires_at', new Date().toISOString()).contains('target_profiles', [me]).order('created_at', { ascending:false }).limit(10);
     if(error || !list || !list.length) return;
-    const a = list[0];
-    if(a.created_by === CURRENT_PROFILE.id || WELCOME_LATER[a.id]) return;
-    const { data: seen } = await sb.from('welcome_dismissals').select('announcement_id').eq('announcement_id', a.id).eq('profile_id', CURRENT_PROFILE.id).maybeSingle();
-    if(seen) return;
+    const { data: rows } = await sb.from('welcome_dismissals').select('announcement_id').in('announcement_id', list.map(function(x){ return x.id; })).eq('profile_id', me);
+    const seen = {}; (rows || []).forEach(function(r){ seen[r.announcement_id] = 1; });
+    // Une annonce à réponse obligatoire sans réponse passe avant tout, même si une annonce plus récente existe.
+    let a = list.find(function(x){ return welcomeAsks(x) && !seen[x.id] && x.created_by !== me; });
+    if(!a){ const x = list[0]; if(x.created_by === me || WELCOME_LATER[x.id] || seen[x.id] || welcomeAsks(x)) return; a = x; }
     const show = function(){
       if(MODAL){ setTimeout(show, 1500); return; }
-      showContentModal('Annonce', function(){ return welcomeHTML(a); });
+      welcomeOpen(a, null);
     };
     show();
   }catch(e){}
 }
-function welcomeHTML(a, readOnly){
+function welcomeAsks(a){ return !!(a && a.required && Array.isArray(a.choices) && a.choices.length >= 2); }
+// Fenêtre d'une annonce. Réponse obligatoire et pas encore de réponse : la fenêtre ne se ferme pas.
+let WELCOME_CUR = null;
+function welcomeOpen(a, answer){
+  WELCOME_CUR = a;
+  if(welcomeAsks(a)){ setModal({ kind:'content', title:'Annonce', htmlContent: function(){ return welcomeHTML(a, false, answer); }, locked: !answer }); render(); return; }
+  showContentModal('Annonce', function(){ return welcomeHTML(a); });
+}
+async function welcomeAnswer(id, i){
+  const a = WELCOME_CUR; if(!a || a.id !== id || !CURRENT_PROFILE) return;
+  const c = a.choices[i]; if(!c) return;
+  document.querySelectorAll('.wl-ch').forEach(function(b){ b.disabled = true; });
+  const { error } = await sb.from('welcome_dismissals').upsert({ announcement_id: id, profile_id: CURRENT_PROFILE.id, answer: c, dismissed_at: new Date().toISOString() }, { onConflict: 'announcement_id,profile_id' });
+  if(error){
+    document.querySelectorAll('.wl-ch').forEach(function(b){ b.disabled = false; });
+    showAlert("Ta réponse n'a pas pu être enregistrée. Vérifie ta connexion et réessaie.");
+    return;
+  }
+  MODAL = null; MODAL_UNDER = null; render();
+  showToast('Merci ! Ta réponse est enregistrée : ' + c);
+}
+// Ouvre une annonce précise (lien d'une relance : ?go=annonce:<id>).
+async function openWelcomeById(id){
+  try{
+    const { data: a } = await sb.from('welcome_announcements').select('*').eq('id', id).maybeSingle();
+    if(!a){ await openLatestAnnouncement(); return; }
+    const { data: d } = await sb.from('welcome_dismissals').select('answer').eq('announcement_id', id).eq('profile_id', CURRENT_PROFILE.id).maybeSingle();
+    welcomeOpen(a, d ? (d.answer || '') : null);
+  }catch(e){ await openLatestAnnouncement(); }
+}
+function welcomeHTML(a, readOnly, answer){
   const when = a.created_at ? new Date(a.created_at).toLocaleDateString('fr-CA', { day:'numeric', month:'long' }) : '';
+  if(welcomeAsks(a) && !readOnly){
+    return `<div class="wl-box">
+      ${when ? `<div class="ah-meta" style="margin:0 0 8px;">${escapeHTML(when)}${a.author_name ? ' · ' + escapeHTML(a.author_name) : ''}</div>` : ''}
+      ${a.title && a.title !== 'Annonce' ? `<div style="font-family:var(--font-display);font-size:20px;text-transform:uppercase;margin:0 0 8px;">${escapeHTML(a.title)}</div>` : ''}
+      <div class="wl-msg">${escapeHTML(a.body || '')}</div>
+      <div class="wl-req">${answer ? 'Ta réponse : <b>' + escapeHTML(answer) + '</b>. Tu peux la changer.' : 'Réponse obligatoire : choisis une option.'}</div>
+      <div class="wl-chs">${a.choices.map(function(c, i){ return `<button type="button" class="wl-ch${answer === c ? ' on' : ''}" onclick="welcomeAnswer('${a.id}',${i})">${escapeHTML(c)}</button>`; }).join('')}</div>
+      ${answer ? `<div class="wl-acts"><button type="button" class="btn btn-secondary" onclick="closeModal()">Fermer</button></div>` : ''}
+    </div>`;
+  }
   return `<div class="wl-box">
     ${when ? `<div class="ah-meta" style="margin:0 0 8px;">${escapeHTML(when)}</div>` : ''}
     ${a.title && a.title !== 'Annonce' ? `<div style="font-family:var(--font-display);font-size:20px;text-transform:uppercase;margin:0 0 8px;">${escapeHTML(a.title)}</div>` : ''}
@@ -4501,6 +4589,7 @@ function sendAnnouncement(){
     ? { league_id: a.leagues[0], category:'league_announce', title: annTitle(), body: text, url: goUrl('annonce'), welcome: !!a.welcome }
     : { organization_id: org, league_ids: a.kind === 'leagues' ? a.leagues.slice() : (isOrganizerOnly() ? ORGANIZER_LEAGUES.slice() : undefined), profile_ids: a.kind === 'people' ? a.people.slice() : undefined, category:'league_announce', title: annTitle(), body: text, url: goUrl('annonce'), welcome: !!a.welcome };
   if(annRole !== 'all') payload.audience = annRole === 'players' ? 'players' : 'substitutes';
+  if(a.ask){ payload.welcome = true; payload.choices = annCleanChoices(); payload.required = true; ANN_RESP.at = 0; }
   a.sending = true; render();
   sbInvoke('send-session-notification', { body: payload }).then(function(r){
     a.sending = false;
@@ -9495,7 +9584,7 @@ async function applyPendingGo(){
       openRulesAccept(id);
     } else if(k === 'annonce'){
       MODAL = null; MODAL_UNDER = null;
-      await openLatestAnnouncement();
+      if(id) await openWelcomeById(id); else await openLatestAnnouncement();
     } else if(k === 'comptes' && asAdmin){
       MODAL = null; MODAL_UNDER = null;
       openOrgSheet('comptes');
@@ -17361,9 +17450,97 @@ function lgHomeHTML(){
   const season = lgSeasonHTML(open), follow = lgFollowHTML();
   let cols;
   const absT = lgAbsTableHTML(open);
-  if(tonight) cols = `<div class="lgh-stack">${tonight}${absT}</div><div class="lgh-stack">${season}${follow}</div>`;
-  else cols = `<div class="lgh-stack">${absT}${season}</div><div class="lgh-stack">${follow}</div>`;
+  const resp = annRespCardHTML();
+  if(tonight) cols = `<div class="lgh-stack">${resp}${tonight}${absT}</div><div class="lgh-stack">${season}${follow}</div>`;
+  else cols = `<div class="lgh-stack">${resp}${absT}${season}</div><div class="lgh-stack">${follow}</div>`;
   return hero + `<div class="lgh-wrap${tonight ? '' : ' solo'}">${cols}</div>`;
+}
+
+// ---- Suivi des annonces à réponse obligatoire (Accueil de la ligue, côté admin) ----
+// Cache : annonces à réponse non expirées de l'organisation + leurs réponses. Rechargé au plus toutes les 60 s.
+let ANN_RESP = { at: 0, org: null, list: [], answers: {}, loading: false };
+async function annRespLoad(){
+  const org = CURRENT_ORGANIZATION_ID;
+  if(ANN_RESP.loading || !org) return;
+  ANN_RESP.loading = true;
+  try{
+    const { data: list, error } = await sb.from('welcome_announcements').select('*').eq('organization_id', org).eq('required', true).gt('expires_at', new Date().toISOString()).order('created_at', { ascending:false }).limit(5);
+    const answers = {};
+    if(!error && list && list.length){
+      const { data: rows } = await sb.from('welcome_dismissals').select('announcement_id, profile_id, answer, dismissed_at').in('announcement_id', list.map(function(x){ return x.id; }));
+      (rows || []).forEach(function(r){ (answers[r.announcement_id] = answers[r.announcement_id] || {})[r.profile_id] = r.answer || ''; });
+    }
+    ANN_RESP = { at: Date.now(), org: org, list: error ? [] : (list || []), answers: answers, loading: false };
+    if(VIEW && lgTabOf(VIEW.tab) === 'accueil' && !appBusyEditing()) render();
+  }catch(e){ ANN_RESP.loading = false; ANN_RESP.at = Date.now(); }
+}
+// Destinataires de l'annonce qui sont liés à la ligue affichée, avec leur nom.
+function annRespPeople(a){
+  const t = {}; (a.target_profiles || []).forEach(function(id){ t[id] = 1; });
+  const out = [], seen = {};
+  (LEAGUE_PLAYER_LINKS || []).forEach(function(l){
+    if(!t[l.profile_id] || seen[l.profile_id]) return;
+    seen[l.profile_id] = 1;
+    const prof = (ALL_PROFILES || []).find(function(p){ return p.id === l.profile_id; });
+    const name = l.player_id ? playerName(l.player_id) : (l.substitute_id ? subPoolName(l.substitute_id) : '');
+    out.push({ id: l.profile_id, name: name || (prof && prof.display_name) || 'Membre', sub: !l.player_id });
+  });
+  return out.sort(function(x, y){ return (x.sub - y.sub) || x.name.localeCompare(y.name); });
+}
+function annRespStats(a){
+  const ppl = annRespPeople(a), ans = ANN_RESP.answers[a.id] || {};
+  const by = a.choices.map(function(c){ return { c: c, p: [] }; }), none = [];
+  ppl.forEach(function(p){
+    const v = ans[p.id];
+    if(v == null){ none.push(p); return; }
+    const k = by.find(function(x){ return x.c === v; });
+    if(k) k.p.push(p); else none.push(p); // ancienne réponse qui ne correspond plus à un choix : on compte « sans réponse »
+  });
+  return { ppl: ppl, by: by, none: none, done: ppl.length - none.length };
+}
+function annRespCardHTML(){
+  if(!liveIsStaff()) return '';
+  if(ANN_RESP.org !== CURRENT_ORGANIZATION_ID || Date.now() - ANN_RESP.at > 60000) setTimeout(annRespLoad, 0);
+  const list = (ANN_RESP.org === CURRENT_ORGANIZATION_ID ? ANN_RESP.list : []).filter(welcomeAsks);
+  const cards = list.map(function(a){
+    const st = annRespStats(a);
+    if(!st.ppl.length) return '';
+    const pct = Math.round(100 * st.done / st.ppl.length);
+    const bars = st.by.map(function(x, i){ return `<div class="ar-row"><span class="ar-dot c${i}"></span><span class="ar-c">${escapeHTML(x.c)}</span><b>${x.p.length}</b></div>`; }).join('');
+    const sum = a.body ? String(a.body).replace(/\s+/g, ' ').slice(0, 90) + (String(a.body).length > 90 ? '…' : '') : '';
+    return lghCard('Réponses à l\'annonce', `<div class="ar-sum">${escapeHTML(sum)}</div>
+      <div class="ar-prog"><div class="ar-bar"><i style="width:${pct}%"></i></div><span><b>${st.done}</b> / ${st.ppl.length} ont répondu</span></div>
+      ${bars}<div class="ar-row ar-none"><span class="ar-dot"></span><span class="ar-c">Sans réponse</span><b>${st.none.length}</b></div>`,
+      lghMore('Détails', `annRespOpen('${a.id}')`), 'ar-card');
+  }).join('');
+  return cards;
+}
+function annRespOpen(id){ showContentModal('Réponses', function(){ return annRespDetailHTML(id); }); }
+function annRespDetailHTML(id){
+  const a = ANN_RESP.list.find(function(x){ return x.id === id; });
+  if(!a) return '<div class="small">Annonce introuvable.</div>';
+  const st = annRespStats(a);
+  const names = function(arr){ return arr.length ? arr.map(function(p){ return `<span class="ar-p${p.sub ? ' sub' : ''}">${escapeHTML(p.name)}</span>`; }).join('') : '<span class="small" style="color:var(--muted);">Personne.</span>'; };
+  const when = a.created_at ? new Date(a.created_at).toLocaleDateString('fr-CA', { day:'numeric', month:'long' }) : '';
+  return `<div class="ar-det">
+    <div class="ah-meta" style="margin:0 0 6px;">Envoyée le ${escapeHTML(when)} · ${st.done} / ${st.ppl.length} réponses dans cette ligue</div>
+    <div class="wl-msg ar-msg">${escapeHTML(a.body || '')}</div>
+    ${st.by.map(function(x, i){ return `<div class="ar-grp"><div class="ar-gh"><span class="ar-dot c${i}"></span>${escapeHTML(x.c)}<b>${x.p.length}</b></div><div class="ar-ps">${names(x.p)}</div></div>`; }).join('')}
+    <div class="ar-grp"><div class="ar-gh"><span class="ar-dot"></span>Sans réponse<b>${st.none.length}</b></div><div class="ar-ps">${names(st.none)}</div></div>
+    ${st.none.length ? `<button type="button" class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="annRespRemind('${a.id}')">Relancer les ${st.none.length} sans réponse</button><div class="small" style="color:var(--muted);margin-top:6px;text-align:center;">Une notification leur rappelle de répondre. La fenêtre s'ouvrira quand même à leur prochaine visite.</div>` : ''}
+    <div class="small" style="color:var(--muted);margin-top:12px;">Les remplaçants sont en italique.</div>
+  </div>`;
+}
+function annRespRemind(id){
+  const a = ANN_RESP.list.find(function(x){ return x.id === id; });
+  if(!a) return;
+  const st = annRespStats(a);
+  if(!st.none.length) return;
+  showConfirm('Envoyer un rappel aux ' + st.none.length + ' personnes sans réponse ?', function(){
+    invokeSendNotification({ organization_id: a.organization_id, league_ids: [CURRENT_LEAGUE_ID], profile_ids: st.none.map(function(p){ return p.id; }), category: 'league_announce', inbox: false,
+      title: 'Réponse attendue', body: 'Petit rappel : ouvre Dinkeo pour répondre à l\'annonce' + (a.author_name ? ' de ' + a.author_name : '') + '.', url: goUrl('annonce:' + a.id) });
+    showToast('Rappel envoyé à ' + st.none.length + ' personne' + (st.none.length > 1 ? 's' : '') + '.');
+  });
 }
 
 // Absences de la prochaine session (la session ouverte, sinon la prochaine date) et absences annoncées pour la suite.
@@ -26732,6 +26909,7 @@ function modalFormSaveClick(){
   saveAndRender();
 }
 function closeModal(){
+  if(MODAL && MODAL.locked) return; // annonce à réponse obligatoire : on ferme en répondant
   if(MODAL && MODAL.tdpBack && !MODAL.back){ const b = MODAL.tdpBack; dropModal(true); openTournDivPanel(b.tid, b.div); return; }
   if(MODAL && (MODAL.sheet==='partenaire'||MODAL.sheet==='evenements')) markQuickSeen(MODAL.sheet); dropModal(true); render(); }
 function modalConfirmClick(){
@@ -26760,14 +26938,14 @@ function modalHTML(){
     const inner = `
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;">
         <h3 style="margin:0;">${escapeHTML(MODAL.title)}</h3>
-        <button type="button" class="m-x" onclick="closeModal()" aria-label="Fermer">✕</button>
+        ${MODAL.locked ? '' : '<button type="button" class="m-x" onclick="closeModal()" aria-label="Fermer">✕</button>'}
       </div>
       ${bodyHtml}
       ${MODAL.kind==='form' ? `<div class="row" style="justify-content:flex-end;margin-top:14px;border-top:1px solid rgba(255,255,255,0.08);padding-top:12px;">
         <button class="btn btn-secondary" onclick="closeModal()">Annuler</button>
         <button class="btn btn-primary" onclick="modalFormSaveClick()">${escapeHTML(MODAL.saveLabel || 'Enregistrer')}</button>
       </div>` : ''}`;
-    return `<div class="m-ov${MODAL.panel ? ' dk-panel' : ''}${MODAL.side ? ' tdp-side' : ''}" style="${overlay}" onclick="if(event.target===this && ovDown(this)) closeModal()"><div class="m-box" style="${box}"><div class="m-grab"></div>${inner}${MODAL.panel && MODAL.dkNav ? '<div class="dk-hint">Flèches ↑ ↓ : personne précédente ou suivante · Échap : fermer</div>' : ''}</div></div>`;
+    return `<div class="m-ov${MODAL.panel ? ' dk-panel' : ''}${MODAL.side ? ' tdp-side' : ''}" style="${overlay}"${MODAL.locked ? '' : ` onclick="if(event.target===this && ovDown(this)) closeModal()"`}><div class="m-box" style="${box}"><div class="m-grab"></div>${inner}${MODAL.panel && MODAL.dkNav ? '<div class="dk-hint">Flèches ↑ ↓ : personne précédente ou suivante · Échap : fermer</div>' : ''}</div></div>`;
   }
   const box = 'background:var(--court-light);border-radius:var(--radius);padding:18px;max-width:380px;width:100%;border:1px solid rgba(255,255,255,0.15);';
   let inner = `<p style="margin:0 0 14px;white-space:pre-line;">${escapeHTML(MODAL.message)}</p>`;
