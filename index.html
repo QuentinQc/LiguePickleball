@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 668">
+<meta name="app-build" content="Version 669">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -8880,8 +8880,10 @@ const RATING_MAX = 8.0;
 // simulation (voir classeur « simulation-cote »).
 const RATING_SCALE = 2;
 const RATING_K_START = 0.2;  // vitesse d'un nouveau joueur
-const RATING_K_MIN = 0.05;   // vitesse d'un joueur établi
-const RATING_K_TAU = 30;     // matchs joués pour que le K baisse d'environ 63 %
+const RATING_K_MIN = 0.08;   // vitesse d'un joueur établi (0,05 avant la V669)
+const RATING_K_TAU = 50;     // matchs joués pour que le K baisse d'environ 63 % (30 avant la V669)
+// Sessions fermées avant la V669 : leur détail par match se recalcule avec les anciens réglages.
+const RATING_K_LEGACY = { min: 0.05, tau: 30 };
 // Un remplaçant régulier (bassin) accumule maintenant lui aussi une cote,
 // comme un joueur régulier — seul un invité anonyme (guest::) reste hors
 // système. On cherche donc dans les deux listes selon l'id.
@@ -8907,8 +8909,9 @@ function ratingGamesOf(pid){
 }
 // Facteur K : grand pour un joueur avec peu de matchs (cote encore
 // incertaine), puis il se stabilise. Compté en MATCHS joués.
-function kFactorFor(matchesPlayed){
-  return RATING_K_MIN + (RATING_K_START - RATING_K_MIN) * Math.exp(-matchesPlayed / RATING_K_TAU);
+function kFactorFor(matchesPlayed, legacy){
+  const mn = legacy ? RATING_K_LEGACY.min : RATING_K_MIN, tau = legacy ? RATING_K_LEGACY.tau : RATING_K_TAU;
+  return mn + (RATING_K_START - mn) * Math.exp(-matchesPlayed / tau);
 }
 // Applique les ajustements de cote pour tous les matchs joués (avec score)
 // de la session, tous groupes confondus. Les invités (hors ligue) n'ont pas
@@ -8962,6 +8965,7 @@ function applyRatingUpdates(session){
       });
     });
   });
+  session.ratingK = 2;            // réglages de vitesse de la V669
   session.ratingDeltas = {};      // pour pouvoir annuler l'effet de cette session plus tard
   session.ratingGamesDeltas = {}; // matchs comptés par joueur (pour l'annulation)
   Object.keys(deltas).forEach(pid=>{
@@ -9008,15 +9012,15 @@ function sessionMatchRatingDetail(s, groupId){
     return start[pid];
   };
   const gm = function(pid){ if(!(pid in games)) games[pid] = ratingGamesBeforeSession(pid, s); return games[pid]; };
-  const sums = {};
+  const sums = {}, old = s.ratingK !== 2;
   scored.forEach(function(x){
     const m = x.m, ra = m.teamA.map(rt).filter(function(v){ return v !== null; }), rb = m.teamB.map(rt).filter(function(v){ return v !== null; });
     if(!ra.length || !rb.length) return;
     const A = ra.reduce(function(a, b){ return a + b; }, 0) / ra.length, B = rb.reduce(function(a, b){ return a + b; }, 0) / rb.length;
     const eA = 1 / (1 + Math.pow(10, (B - A) / RATING_SCALE)), sa = Number(m.scoreA), sb = Number(m.scoreB), aA = sa / (sa + sb);
     const d = {};
-    m.teamA.forEach(function(pid){ if(isGuestId(pid) || rt(pid) === null) return; d[pid] = kFactorFor(gm(pid)) * (aA - eA); games[pid]++; sums[pid] = (sums[pid] || 0) + d[pid]; });
-    m.teamB.forEach(function(pid){ if(isGuestId(pid) || rt(pid) === null) return; d[pid] = kFactorFor(gm(pid)) * (eA - aA); games[pid]++; sums[pid] = (sums[pid] || 0) + d[pid]; });
+    m.teamA.forEach(function(pid){ if(isGuestId(pid) || rt(pid) === null) return; d[pid] = kFactorFor(gm(pid), old) * (aA - eA); games[pid]++; sums[pid] = (sums[pid] || 0) + d[pid]; });
+    m.teamB.forEach(function(pid){ if(isGuestId(pid) || rt(pid) === null) return; d[pid] = kFactorFor(gm(pid), old) * (eA - aA); games[pid]++; sums[pid] = (sums[pid] || 0) + d[pid]; });
     out[x.i] = { d: d, eA: eA, aA: aA };
   });
   // Contrôle : le total recalculé doit redonner la variation enregistrée de la session (sinon une cote a été modifiée
