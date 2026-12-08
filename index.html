@@ -8879,11 +8879,13 @@ const RATING_MAX = 8.0;
 // des points (≈ victoire 9-3) ; 0,5 ≈ 64 % (≈ 9-5). Paramètres choisis par
 // simulation (voir classeur « simulation-cote »).
 const RATING_SCALE = 2;
-const RATING_K_START = 0.2;  // vitesse d'un nouveau joueur
-const RATING_K_MIN = 0.08;   // vitesse d'un joueur établi (0,05 avant la V669)
+// V669 : écart réduit entre nouveaux et réguliers (1,5 fois au lieu de 4) et réguliers plus réactifs
+// (choisi en rejouant les soirées des ligues du lundi et du mercredi).
+const RATING_K_START = 0.15; // vitesse d'un nouveau joueur (0,20 avant la V669)
+const RATING_K_MIN = 0.10;   // vitesse d'un joueur établi (0,05 avant la V669)
 const RATING_K_TAU = 50;     // matchs joués pour que le K baisse d'environ 63 % (30 avant la V669)
 // Sessions fermées avant la V669 : leur détail par match se recalcule avec les anciens réglages.
-const RATING_K_LEGACY = { min: 0.05, tau: 30 };
+const RATING_K_LEGACY = { start: 0.2, min: 0.05, tau: 30 };
 // Un remplaçant régulier (bassin) accumule maintenant lui aussi une cote,
 // comme un joueur régulier — seul un invité anonyme (guest::) reste hors
 // système. On cherche donc dans les deux listes selon l'id.
@@ -8910,8 +8912,8 @@ function ratingGamesOf(pid){
 // Facteur K : grand pour un joueur avec peu de matchs (cote encore
 // incertaine), puis il se stabilise. Compté en MATCHS joués.
 function kFactorFor(matchesPlayed, legacy){
-  const mn = legacy ? RATING_K_LEGACY.min : RATING_K_MIN, tau = legacy ? RATING_K_LEGACY.tau : RATING_K_TAU;
-  return mn + (RATING_K_START - mn) * Math.exp(-matchesPlayed / tau);
+  const st = legacy ? RATING_K_LEGACY.start : RATING_K_START, mn = legacy ? RATING_K_LEGACY.min : RATING_K_MIN, tau = legacy ? RATING_K_LEGACY.tau : RATING_K_TAU;
+  return mn + (st - mn) * Math.exp(-matchesPlayed / tau);
 }
 // Applique les ajustements de cote pour tous les matchs joués (avec score)
 // de la session, tous groupes confondus. Les invités (hors ligue) n'ont pas
