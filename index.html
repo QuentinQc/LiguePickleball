@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 662">
+<meta name="app-build" content="Version 663">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -1794,7 +1794,7 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .lgt-l li{display:flex;justify-content:space-between;gap:8px;}
 .lgt-l s{color:var(--muted);text-decoration:line-through;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .lgt-l .to{color:var(--text);font-weight:600;white-space:nowrap;}
-.lgt-l li.warn .to{color:#FFB547;}
+.lgt-l li.warn,.lgt-l li.warn .to{color:#FFB547;} .lgt-l .to.dim{color:var(--muted);font-weight:500;}
 .lgt-foot{margin-top:10px;font-size:13px;color:var(--muted);line-height:1.45;} .lgt-foot b{color:var(--text);font-weight:600;}
 /* Saison */
 .lgs-sum{font-size:14px;color:var(--muted);margin:-4px 0 10px;}
@@ -17320,10 +17320,16 @@ function lgAgo(iso){
   if(min < 60) return 'il y a ' + min + ' min';
   const h = Math.floor(min / 60); return 'il y a ' + h + ' h' + (min % 60 ? ' ' + String(min % 60).padStart(2, '0') : '');
 }
-// Places d'absents sans remplaçant, tous groupes confondus.
+// Places libres d'un groupe ce soir : ce qui manque pour atteindre 5 joueurs (ou le maximum réglé s'il est plus bas),
+// qu'il y ait des absents ou non. Un groupe de 6 avec un absent n'a donc aucune place libre.
+function lgGroupTarget(){ return Math.min(5, GROUP_MAX_PLAYERS()); }
+function lgGroupFree(open, gid){
+  if(!playersInGroup(gid).length) return 0;
+  return Math.max(0, lgGroupTarget() - activeRosterForGroup(open, gid).length);
+}
 function lgOpenSlots(open){
   if(isRecLeague()) return 0;
-  let n = 0; (DATA.groups || []).forEach(function(g){ try{ n += openAbsentSlots(open, g.id).filter(function(id){ return !(DATA.players.find(function(p){ return p.id === id; }) || {}).injured; }).length; }catch(e){} });
+  let n = 0; (DATA.groups || []).forEach(function(g){ try{ n += lgGroupFree(open, g.id); }catch(e){} });
   return n;
 }
 // Prochaine date de jeu proposée quand aucune session n'est ouverte.
@@ -17387,7 +17393,7 @@ function lgHeroHTML(open){
       sub = rec ? 'Les joueurs ne voient pas encore leur terrain.' : 'Les joueurs ne voient pas encore leurs matchs.';
       stats.push(stat(regs.length - absN, 'présents'));
       stats.push(stat(absN, 'absent' + (absN > 1 ? 's' : '')));
-      if(!rec) stats.push(stat(slots, 'place' + (slots > 1 ? 's' : '') + ' sans remplaçant', slots > 0));
+      if(!rec) stats.push(stat(slots, 'place' + (slots > 1 ? 's' : '') + ' libre' + (slots > 1 ? 's' : ''), slots > 0));
       go = `<button type="button" class="lgx-go" onclick="onPublishSession()">Publier la ${w}</button>`;
     } else if(rec){
       chip = 'Publiée'; chipCls = 'on';
@@ -17400,7 +17406,7 @@ function lgHeroHTML(open){
       sub = last ? 'Dernier score ' + lgAgo(last) : 'Aucun score entré pour l\'instant';
       stats.push(stat(dn + '<small>/' + tot + '</small>', 'scores'));
       stats.push(stat(absN + nsN, 'absent' + (absN + nsN > 1 ? 's' : '') + (nsN ? ' (dont ' + nsN + ' non venu' + (nsN > 1 ? 's' : '') + ')' : '')));
-      stats.push(stat(slots, 'place' + (slots > 1 ? 's' : '') + ' sans remplaçant', slots > 0));
+      stats.push(stat(slots, 'place' + (slots > 1 ? 's' : '') + ' libre' + (slots > 1 ? 's' : ''), slots > 0));
       go = `<button type="button" class="lgx-go" onclick="goSessionTab('resultats')">Entrer les scores</button>`;
     } else {
       chip = 'Prête à terminer'; chipCls = 'done';
@@ -17455,8 +17461,10 @@ function lgTonightHTML(open){
       if(subs[p.id]) lines.push(`<li><s>${escapeHTML(p.name)}</s><span class="to">→ ${escapeHTML(subPoolName(subs[p.id]))}</span></li>`);
       else if(open.loans && open.loans[p.id]) return;
       else if(p.injured) return;
-      else lines.push(`<li class="warn"><s>${escapeHTML(p.name)}</s><span class="to">place libre</span></li>`);
+      else lines.push(`<li><s>${escapeHTML(p.name)}</s><span class="to dim">absent${p.gender === 'F' ? 'e' : ''}</span></li>`);
     });
+    const free = lgGroupFree(open, g.id);
+    if(free) lines.push(`<li class="warn"><span>${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}</span><span class="to">${n} joueur${n > 1 ? 's' : ''} sur ${lgGroupTarget()}</span></li>`);
     (gd.extras || []).forEach(function(id){ lines.push(`<li><span>+ ${escapeHTML(subPoolName(id))}</span><span class="to">renfort</span></li>`); });
     nsList(gd).forEach(function(r){ lines.push(`<li class="warn"><s>${escapeHTML(playerName(r.id))}</s><span class="to">pas venu${(DATA.players.find(function(p){ return p.id === r.id; }) || {}).gender === 'F' ? 'e' : ''}</span></li>`); });
     const full = ms.length > 0 && d === ms.length;
