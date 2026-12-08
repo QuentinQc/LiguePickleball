@@ -29,13 +29,14 @@ Toutes les tables commencent par `npb_` ; elles peuvent vivre dans le même proj
 ## Modèle
 
 - **Centres** et **personnel** (`npb_membres` : admin, instructeur, personnel).
-- **Groupes** (ligues avec un niveau) et **joueurs** ; `user_id` relie un joueur à son compte de l'app.
+- **Joueurs** ; `user_id` relie un joueur à son compte de l'app. L'app ne gère pas les ligues : elle sert
+  seulement au processus d'évaluation (les tables `npb_groupes` et `npb_changements_groupe` existent mais ne sont pas utilisées).
 - **Grille** : `npb_niveaux`, `npb_mesures` (ce que l'instructeur compte, une seule fois par évaluation),
   `npb_criteres` (un seuil sur une mesure pour un niveau). Ex. la mesure « service et retour » sert aux
   quatre critères 50 / 60 / 70 / 80 %.
 - **Séances** (type, captation, terrain, horaire, instructeur) et leurs **4 joueurs** en position A, B, C, D.
 - **Évaluations** (une par joueur et par séance), **observations** (une par mesure), **cotes** (écrites seulement
-  par la fonction serveur), historique des **changements de groupe**, **demandes d'évaluation** des joueurs.
+  par la fonction serveur), **demandes d'évaluation** des joueurs.
 
 Sécurité (RLS) : le personnel ne voit que son centre ; un joueur ne voit que sa fiche, et son évaluation
 seulement une fois publiée ; personne ne peut écrire une cote à la main.

@@ -11,7 +11,7 @@
     app.innerHTML = '<div class="connexion"><div class="carte"><div class="avis err">' + String(e.message || e).replace(/</g, '&lt;') + '</div><a class="btn btn-s" href="?demo#/tableau">Voir la démo</a></div></div>';
     return;
   }
-  var E = { user: null, centres: [], centre: null, grille: null, membres: [], groupes: [] };
+  var E = { user: null, centres: [], centre: null, grille: null, membres: [] };
   var ACT = {};          // actions de la page affichée : data-act="nom"
   var SAISIE_MODIFIEE = false;
 
@@ -46,7 +46,6 @@
   var ETATS = { a_venir: ['À venir', 'p-na'], a_saisir: ['À saisir', 'p-suivi'], terminee: ['Terminée', 'p-ok'], annulee: ['Annulée', 'p-ko'] };
   function pastilleEtat(s) { var x = ETATS[etat(s)]; return '<span class="pastille ' + x[1] + '">' + x[0] + '</span>'; }
   function parId(liste) { var o = {}; liste.forEach(function (x) { o[x.id] = x; }); return o; }
-  function aReclasser(j) { return j.cote_actuelle !== null && j.groupe && j.groupe.niveau !== null && Number(j.groupe.niveau) !== Number(j.cote_actuelle); }
   function nomMembre(uid) { var m = E.membres.filter(function (x) { return x.user_id === uid; })[0]; return m ? (m.nom_affiche || 'Membre du personnel') : '—'; }
   function estAdmin() { return E.centre && E.centre.role === 'admin'; }
   function messageErreur(e) {
@@ -107,7 +106,7 @@
   });
 
   /* ---------- coquille ---------- */
-  var NAV = [['tableau', 'Tableau de bord'], ['seances', 'Séances d’évaluation'], ['joueurs', 'Joueurs'], ['groupes', 'Groupes et ligues'], ['grille', 'Grille et paramètres']];
+  var NAV = [['tableau', 'Tableau de bord'], ['seances', 'Séances d’évaluation'], ['joueurs', 'Joueurs'], ['grille', 'Grille et paramètres']];
   function coquille(actif) {
     var choixCentre = E.centres.length > 1
       ? '<label class="sr" for="choix-centre">Centre</label><select id="choix-centre">' + E.centres.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === E.centre.id ? ' selected' : '') + '>' + esc(c.nom) + '</option>'; }).join('') + '</select>'
@@ -145,8 +144,7 @@
   async function choisirCentre(id) {
     E.centre = E.centres.filter(function (c) { return c.id === id; })[0];
     try { localStorage.setItem('npb_centre', id); } catch (e) { /* rien */ }
-    var r = await Promise.all([D.membres(id), D.groupes(id)]);
-    E.membres = r[0]; E.groupes = r[1];
+    E.membres = await D.membres(id);
   }
   function pageConnexion() {
     ACT = {};
@@ -196,7 +194,6 @@
     if (p[0] === 'seances') { m = coquille('seances'); return lancer(pageSeances, m, q); }
     if (p[0] === 'joueurs' && p[1]) { m = coquille('joueurs'); return lancer(pageJoueur, m, p[1]); }
     if (p[0] === 'joueurs') { m = coquille('joueurs'); return lancer(pageJoueurs, m); }
-    if (p[0] === 'groupes') { m = coquille('groupes'); return lancer(pageGroupes, m); }
     if (p[0] === 'grille') { m = coquille('grille'); return lancer(pageGrille, m); }
     m = coquille('tableau'); return lancer(pageTableau, m);
   }
@@ -228,14 +225,14 @@
     var aVenir = seances.filter(function (s) { return etat(s) === 'a_venir'; });
     var aSaisir = seances.filter(function (s) { return etat(s) === 'a_saisir'; });
     var evalues = joueurs.filter(function (j) { return j.cote_actuelle !== null; });
-    var reclasser = joueurs.filter(aReclasser);
+    var brouillons = recentes.filter(function (e) { return e.statut === 'brouillon'; });
     var publiees = recentes.filter(function (e) { return e.statut === 'publiee'; }).slice(0, 6);
 
     var kpis = [
       ['Joueurs évalués', evalues.length, 'sur ' + joueurs.length + ' joueurs inscrits'],
       ['Séances cette semaine', semaine.length, semaine.filter(function (s) { return s.type === 'evaluation'; }).length + ' évaluation(s) payante(s)'],
       ['Séances à saisir', aSaisir.length, aSaisir.length ? 'Filmées, résultats à entrer' : 'Tout est à jour'],
-      ['À reclasser', reclasser.length, 'Cote différente de leur groupe'],
+      ['Évaluations à publier', brouillons.length, brouillons.length ? 'Saisies, pas encore envoyées' : 'Aucun brouillon'],
       ['Demandes d’évaluation', resas.length, resas.length ? 'À planifier' : 'Aucune en attente']
     ];
     var lundiTxt = lundi.getDate() + ' ' + MOIS[lundi.getMonth()];
@@ -255,9 +252,6 @@
           var faits = s.evals.filter(function (e) { return e.statut === 'publiee'; }).length;
           return '<a class="liste-lien" href="#/seances/' + esc(s.id) + '"><span><span class="nomj">' + esc(fmtQuand(s.debut)) + '</span><span class="infoj">' + esc(TYPES[s.type][0]) + ' · ' + esc(captation(s)) + '</span></span><span class="pastille p-suivi">' + faits + ' / ' + s.places.length + ' publiés</span></a>';
         }).join('') : '<div class="vide">Aucune séance en attente de résultats.</div>') + '</section>' +
-        '<section class="carte c2"><h2>À reclasser</h2>' + (reclasser.length ? reclasser.slice(0, 6).map(function (j) {
-          return '<a class="liste-lien" href="#/joueurs/' + esc(j.id) + '"><span><span class="nomj">' + esc(nomJ(j)) + '</span><span class="infoj">' + esc(j.groupe.nom) + ' · niveau ' + fmtCote(j.groupe.niveau) + '</span></span><span class="cote">' + fmtCote(j.cote_actuelle) + '</span></a>';
-        }).join('') : '<div class="vide">Tous les joueurs évalués sont dans un groupe de leur niveau.</div>') + '</section>' +
         '<section class="carte c2"><h2>Demandes d’évaluation</h2>' + (resas.length ? resas.map(function (x) {
           var j = J[x.joueur_id];
           return '<div class="liste-lien"><span><span class="nomj">' + esc(nomJ(j)) + '</span><span class="infoj">' + fmtJour(x.created_at) + (x.message ? ' · « ' + esc(x.message) + ' »' : '') + '</span></span><a class="btn btn-s" href="#/seances/nouvelle?joueur=' + esc(x.joueur_id) + '&demande=' + esc(x.id) + '">Planifier</a></div>';
@@ -299,7 +293,7 @@
   function isoJour(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   var TYPES_DESC = {
     evaluation: 'Le joueur réserve et paie son évaluation ; il reçoit sa cote et son plan.',
-    classement: 'Placer des membres dans le bon groupe ou la bonne ligue.',
+    classement: 'Établir le niveau de départ de plusieurs membres.',
     suivi: 'Un instructeur suit la progression de ses élèves.'
   };
   async function pageNouvelleSeance(main, q) {
@@ -312,12 +306,8 @@
     };
 
     function optionsJoueurs(choisi) {
-      var parGroupe = {}, ordre = [];
-      joueurs.forEach(function (j) { var g = j.groupe ? j.groupe.nom : 'Sans groupe'; if (!parGroupe[g]) { parGroupe[g] = []; ordre.push(g); } parGroupe[g].push(j); });
-      return '<option value="">— Choisir —</option>' + ordre.map(function (g) {
-        return '<optgroup label="' + esc(g) + '">' + parGroupe[g].map(function (j) {
-          return '<option value="' + esc(j.id) + '"' + (j.id === choisi ? ' selected' : '') + '>' + esc(nomJ(j)) + (j.cote_actuelle !== null ? ' · ' + fmtCote(j.cote_actuelle) : ' · non évalué') + '</option>';
-        }).join('') + '</optgroup>';
+      return '<option value="">— Choisir —</option>' + joueurs.map(function (j) {
+        return '<option value="' + esc(j.id) + '"' + (j.id === choisi ? ' selected' : '') + '>' + esc(nomJ(j)) + (j.cote_actuelle !== null ? ' · ' + fmtCote(j.cote_actuelle) : ' · non évalué') + '</option>';
       }).join('') + '<option value="__nouveau">＋ Nouveau joueur…</option>';
     }
 
@@ -410,13 +400,12 @@
     j = j || {};
     return '<div class="champs"><label class="champ">Prénom<input name="prenom" required value="' + esc(j.prenom) + '"></label>' +
       '<label class="champ">Nom<input name="nom" value="' + esc(j.nom) + '"></label></div>' +
-      '<label class="champ">Courriel<input type="email" name="courriel" value="' + esc(j.courriel) + '" autocomplete="off"><span class="aide">Sert à relier la fiche au compte du joueur dans l’app.</span></label>' +
-      (j.id ? '' : '<label class="champ">Groupe<select name="groupe"><option value="">Aucun</option>' + E.groupes.filter(function (g) { return g.actif; }).map(function (g) { return '<option value="' + esc(g.id) + '">' + esc(g.nom) + (g.niveau !== null ? ' · ' + fmtCote(g.niveau) : '') + '</option>'; }).join('') + '</select></label>');
+      '<label class="champ">Courriel<input type="email" name="courriel" value="' + esc(j.courriel) + '" autocomplete="off"><span class="aide">Sert à relier la fiche au compte du joueur dans l’app.</span></label>' ;
   }
   function nouveauJoueur(ensuite) {
     fenetre('Nouveau joueur', champsJoueur(), '<button class="btn btn-p" type="submit">Ajouter</button>', async function (f) {
       if (!f.prenom.value.trim()) throw new Error('Le prénom est obligatoire.');
-      var j = await D.creerJoueur({ centre_id: E.centre.id, prenom: f.prenom.value.trim(), nom: f.nom.value.trim(), courriel: f.courriel.value.trim() || null, groupe_id: f.groupe.value || null });
+      var j = await D.creerJoueur({ centre_id: E.centre.id, prenom: f.prenom.value.trim(), nom: f.nom.value.trim(), courriel: f.courriel.value.trim() || null });
       toast(nomJ(j) + ' ajouté.');
       ensuite(j);
     });
@@ -447,7 +436,7 @@
           : '<span class="pastille p-suivi">Brouillon · ' + (e.cote ? (e.cote.cote === null ? '< 2.0' : fmtCote(e.cote.cote)) : '—') + '</span>';
         var peutSaisir = et !== 'annulee';
         return '<div class="place"><div class="place-tete"><span class="pos">' + p + '</span>' + POSITIONS[p] + (pl.chandail ? ' · chandail ' + esc(pl.chandail.toLowerCase()) : '') + '</div>' +
-          '<div><a class="nomj" href="#/joueurs/' + esc(pl.joueur_id) + '" style="font-size:16px">' + esc(nomJ(j)) + '</a><span class="infoj">' + (j && j.groupe ? esc(j.groupe.nom) + ' · ' : '') + 'cote actuelle ' + (j && j.cote_actuelle !== null ? fmtCote(j.cote_actuelle) : 'aucune') + '</span></div>' +
+          '<div><a class="nomj" href="#/joueurs/' + esc(pl.joueur_id) + '" style="font-size:16px">' + esc(nomJ(j)) + '</a><span class="infoj">' + 'cote actuelle ' + (j && j.cote_actuelle !== null ? fmtCote(j.cote_actuelle) : 'aucune') + '</span></div>' +
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' + etatEval +
           (peutSaisir ? '<a class="btn ' + (e ? 'btn-s' : 'btn-p') + '" href="#/seances/' + esc(s.id) + '/joueur/' + esc(pl.joueur_id) + '">' + (e ? 'Ouvrir' : 'Saisir les critères') + '</a>' : '') + '</div></div>';
       }).join('') + '</div></section>' +
@@ -505,7 +494,7 @@
 
     main.innerHTML = '<div class="page">' +
       '<div class="entete"><div><a class="retour" href="#/seances/' + esc(s.id) + '">← Séance du ' + esc(fmtQuand(s.debut).toLowerCase()) + '</a><h1>' + esc(nomJ(j)) + '</h1>' +
-      '<div class="sous">' + pastilleType(s.type) + ' <span id="statut-eval"></span> · ' + esc(captation(s)) + (j.groupe ? ' · ' + esc(j.groupe.nom) : '') + '</div></div></div>' +
+      '<div class="sous">' + pastilleType(s.type) + ' <span id="statut-eval"></span> · ' + esc(captation(s)) + '</div></div></div>' +
       '<div class="saisie"><div style="display:flex;flex-direction:column;gap:16px;min-width:0">' +
         '<section class="carte"><h2>Vidéo et quiz</h2><div class="champs">' +
           '<label class="champ">Points analysés<input type="number" inputmode="numeric" min="0" step="1" id="in-points" value="' + esc(sv.points) + '"><span class="aide">Moins de 50 : confiance faible ; plus de 150 : élevée.</span></label>' +
@@ -644,47 +633,52 @@
   /* ---------- joueurs ---------- */
   async function pageJoueurs(main) {
     var joueurs = await D.joueurs(E.centre.id);
-    var filtre = { texte: '', groupe: '' };
+    var filtre = { texte: '', etat: '' };
     main.innerHTML = '<div class="page"><div class="entete"><div><h1>Joueurs</h1><div class="sous">' + joueurs.length + ' joueurs inscrits au centre</div></div><button class="btn btn-p" type="button" data-act="nouveau">Nouveau joueur</button></div>' +
       '<div class="carte" style="display:flex;gap:12px;flex-wrap:wrap"><label class="champ" style="flex:2 1 240px"><span class="sr">Rechercher</span><input type="search" id="rech" placeholder="Rechercher un nom ou un courriel"></label>' +
-      '<label class="champ" style="flex:1 1 200px"><span class="sr">Groupe</span><select id="fgroupe"><option value="">Tous les groupes</option><option value="__aucun">Sans groupe</option><option value="__reclasser">À reclasser</option>' + E.groupes.map(function (g) { return '<option value="' + esc(g.id) + '">' + esc(g.nom) + '</option>'; }).join('') + '</select></label></div>' +
+      '<label class="champ" style="flex:1 1 200px"><span class="sr">Filtrer</span><select id="fetat"><option value="">Tous les joueurs</option><option value="evalue">Évalués</option><option value="non">Pas encore évalués</option></select></label></div>' +
       '<section class="carte" id="liste-joueurs"></section></div>';
     function dessiner() {
       var t = filtre.texte.toLowerCase();
       var liste = joueurs.filter(function (j) {
         if (t && (nomJ(j) + ' ' + (j.courriel || '')).toLowerCase().indexOf(t) < 0) return false;
-        if (filtre.groupe === '__aucun') return !j.groupe_id;
-        if (filtre.groupe === '__reclasser') return aReclasser(j);
-        return !filtre.groupe || j.groupe_id === filtre.groupe;
+        if (filtre.etat === 'evalue') return j.cote_actuelle !== null;
+        if (filtre.etat === 'non') return j.cote_actuelle === null;
+        return true;
       });
-      document.getElementById('liste-joueurs').innerHTML = liste.length ? '<div class="table-defile"><table class="t" style="min-width:600px"><thead><tr><th>Joueur</th><th>Groupe</th><th>Cote</th><th>Confiance</th><th>Évalué le</th><th>App</th></tr></thead><tbody>' +
+      document.getElementById('liste-joueurs').innerHTML = liste.length ? '<div class="table-defile"><table class="t" style="min-width:520px"><thead><tr><th>Joueur</th><th>Cote</th><th>Confiance</th><th>Évalué le</th><th>App</th></tr></thead><tbody>' +
         liste.map(function (j) {
           return '<tr class="lien" tabindex="0" data-href="#/joueurs/' + esc(j.id) + '"><td class="fort"><a href="#/joueurs/' + esc(j.id) + '" style="color:inherit">' + esc(nomJ(j)) + '</a></td>' +
-            '<td style="color:var(--encre-2)">' + (j.groupe ? esc(j.groupe.nom) + (aReclasser(j) ? ' <span class="pastille p-suivi">à reclasser</span>' : '') : '—') + '</td>' +
             '<td class="cote" style="font-size:17px">' + fmtCote(j.cote_actuelle) + '</td><td style="color:var(--encre-2)">' + (j.confiance_actuelle ? CONF_COURT[j.confiance_actuelle] : '—') + '</td>' +
             '<td style="color:var(--encre-2)">' + fmtJour(j.cote_le) + '</td><td>' + (j.user_id ? '<span class="pastille p-ok">Relié</span>' : '<span class="pastille p-na">Non</span>') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="vide">Aucun joueur ne correspond.</div>';
     }
     document.getElementById('rech').addEventListener('input', function (e) { filtre.texte = e.target.value; dessiner(); });
-    document.getElementById('fgroupe').addEventListener('change', function (e) { filtre.groupe = e.target.value; dessiner(); });
+    document.getElementById('fetat').addEventListener('change', function (e) { filtre.etat = e.target.value; dessiner(); });
     ACT.nouveau = function () { nouveauJoueur(function (j) { location.hash = '#/joueurs/' + j.id; }); };
     dessiner();
   }
 
   async function pageJoueur(main, jid) {
-    var r = await Promise.all([D.joueur(jid), D.evaluationsJoueur(jid), D.changements(jid)]);
-    var j = r[0], evals = r[1], chg = r[2];
+    var r = await Promise.all([D.joueur(jid), D.evaluationsJoueur(jid)]);
+    var j = r[0], evals = r[1];
     var publiees = evals.filter(function (e) { return e.statut === 'publiee'; });
     var derniere = evals[0] || null, dernPub = publiees[0] || null, precPub = publiees[1] || null;
-    var G = parId(E.groupes);
     var delta = dernPub && precPub && dernPub.cote && precPub.cote && dernPub.cote.cote !== null && precPub.cote.cote !== null ? dernPub.cote.cote - precPub.cote.cote : null;
 
-    var blocCriteres = '<div class="vide">Aucune évaluation pour l’instant.</div>', titreCriteres = '';
+    var blocCriteres = '<div class="vide">Aucune évaluation pour l’instant.</div>', titreCriteres = '', blocProchain = '<div class="vide" style="padding:6px 0 0">Après une première évaluation.</div>';
     if (derniere && derniere.cote) {
       var d = derniere.cote.detail;
       var cible = d.niveaux.filter(function (n) { return !n.atteint; })[0];
       titreCriteres = (d.cote === null ? 'Aucun niveau atteint' : 'Niveau ' + fmtCote(d.cote) + ' atteint') +
         (cible ? ' · vers ' + fmtCote(cible.code) + ' : ' + d.criteres.filter(function (c) { return Number(c.niveau) === Number(cible.code) && c.statut === 'atteint'; }).length + ' sur ' + d.criteres.filter(function (c) { return Number(c.niveau) === Number(cible.code); }).length : '');
+      if (!cible) blocProchain = '<div style="font-weight:700;font-size:17px;margin-top:6px">Grille complétée</div><div class="aide" style="margin-top:6px;font-size:13px">Tous les niveaux jusqu’à 3.5 sont atteints.</div>';
+      else {
+        var csCible = d.criteres.filter(function (c) { return Number(c.niveau) === Number(cible.code); });
+        var manques = csCible.filter(function (c) { return c.statut === 'manque'; });
+        blocProchain = '<div style="font-weight:700;font-size:17px;margin-top:6px">Vers ' + fmtCote(cible.code) + ' · ' + csCible.filter(function (c) { return c.statut === 'atteint'; }).length + ' critères sur ' + csCible.length + '</div>' +
+          (manques.length ? '<ul class="manques" style="margin-top:8px">' + manques.slice(0, 4).map(function (c) { return '<li>' + esc(c.nom) + ' : ' + fmtVal(c.valeur, c.unite) + ' (visé ' + esc(fmtSeuil(c.sens, c.seuil, c.unite)) + ')</li>'; }).join('') + '</ul>' : '<div class="aide" style="margin-top:6px;font-size:13px">Aucun critère manqué ; certains restent à observer.</div>');
+      }
       blocCriteres = (derniere.statut !== 'publiee' ? '<div class="avis" style="margin-bottom:10px">Brouillon du ' + fmtJour(derniere.created_at) + ' : le joueur ne le voit pas encore.</div>' : '') +
         d.niveaux.map(function (n) {
           var cs = d.criteres.filter(function (c) { return Number(c.niveau) === Number(n.code); });
@@ -694,12 +688,6 @@
               return '<div class="critere"><span class="icone ' + ic[1] + '" aria-label="' + (c.statut === 'atteint' ? 'Atteint' : c.statut === 'manque' ? 'Manqué' : 'Non observé') + '">' + ic[0] + '</span><span>' + esc(c.nom) + (c.couche === 'strategie' ? ' <span class="aide">(stratégie)</span>' : '') + '</span><span class="cible">' + esc(fmtSeuil(c.sens, c.seuil, c.unite)) + '</span><span class="v">' + (c.statut === 'non_observe' ? '<span class="aide">n. obs.</span>' : fmtVal(c.valeur, c.unite)) + '</span></div>';
             }).join('');
         }).join('');
-    }
-    var groupeTxt = j.groupe ? esc(j.groupe.nom) + (j.groupe.niveau !== null ? ' · niveau ' + fmtCote(j.groupe.niveau) : '') : 'Aucun groupe';
-    var conseilGroupe = '';
-    if (aReclasser(j)) {
-      var cible2 = E.groupes.filter(function (g) { return g.actif && g.niveau !== null && Number(g.niveau) === Number(j.cote_actuelle); })[0];
-      conseilGroupe = '<div class="avis" style="margin-top:10px">Sa cote ' + (j.cote_actuelle > j.groupe.niveau ? 'dépasse' : 'est sous') + ' le niveau de son groupe.' + (cible2 ? ' Groupe suggéré : ' + esc(cible2.nom) + '.' : '') + '</div>';
     }
     var note = dernPub && dernPub.note_instructeur ? dernPub.note_instructeur : (derniere && derniere.note_instructeur ? derniere.note_instructeur : null);
 
@@ -711,8 +699,7 @@
           '<div class="grande-cote" style="margin-top:6px"><span class="n">' + (dernPub && dernPub.cote ? (dernPub.cote.cote === null ? '< 2.0' : fmtCote(dernPub.cote.cote)) : '—') + '</span>' +
           (delta !== null ? '<span class="pastille ' + (delta > 0 ? 'p-ok' : delta < 0 ? 'p-ko' : 'p-na') + '">' + (delta > 0 ? '+' : '') + fmtNb(delta).replace(',', '.') + ' depuis ' + fmtJour(precPub.publiee_le) + '</span>' : '') + '</div>' +
           '<div class="aide" style="margin-top:8px;font-size:13px">' + (dernPub && dernPub.cote ? CONF[dernPub.cote.confiance] + ' · ' + dernPub.points_analyses + ' points analysés' : 'Pas encore de cote publiée.') + '</div></section>' +
-        '<section class="carte c1"><div class="sous" style="margin:0">Groupe actuel</div><div style="font-weight:700;font-size:17px;margin-top:6px">' + groupeTxt + '</div>' + conseilGroupe +
-          '<button class="btn btn-s" type="button" data-act="groupe" style="margin-top:12px">Changer de groupe</button></section>' +
+        '<section class="carte c1"><div class="sous" style="margin:0">Prochain niveau</div>' + blocProchain + '</section>' +
       '</div>' +
       '<div class="rangee">' +
         '<section class="carte c3"><h2>Critères de la grille</h2>' + (titreCriteres ? '<div class="sous" style="margin:-6px 0 6px">' + esc(titreCriteres) + '</div>' : '') + blocCriteres + '</section>' +
@@ -721,57 +708,14 @@
           '<section class="carte"><h2>Évaluations</h2>' + (evals.length ? evals.map(function (e) {
             return '<a class="liste-lien" href="#/seances/' + esc(e.seance_id) + '/joueur/' + esc(j.id) + '"><span><span class="nomj">' + esc(e.seance ? TYPES[e.seance.type][0] : 'Évaluation') + ' · ' + (e.seance ? fmtJour(e.seance.debut) : '') + '</span><span class="infoj">' + (e.statut === 'publiee' ? 'Publiée' : 'Brouillon') + (e.cote ? ' · ' + CONF_COURT[e.cote.confiance] : '') + ' · ' + e.points_analyses + ' points</span></span><span class="cote">' + (e.cote ? (e.cote.cote === null ? '< 2.0' : fmtCote(e.cote.cote)) : '—') + '</span></a>';
           }).join('') : '<div class="vide">Aucune.</div>') + '</section>' +
-          '<section class="carte"><h2>Changements de groupe</h2>' + (chg.length ? chg.map(function (c) {
-            return '<div class="liste-lien"><span><span class="nomj">' + esc(G[c.de_groupe] ? G[c.de_groupe].nom : 'Aucun') + ' → ' + esc(G[c.vers_groupe] ? G[c.vers_groupe].nom : 'Aucun') + '</span><span class="infoj">' + fmtJour(c.le) + (c.raison ? ' · ' + esc(c.raison) : '') + '</span></span></div>';
-          }).join('') : '<div class="vide">Aucun.</div>') + '</section>' +
         '</div></div></div>';
 
-    ACT.groupe = function () {
-      var sugg = E.groupes.filter(function (g) { return g.actif && j.cote_actuelle !== null && g.niveau !== null && Number(g.niveau) === Number(j.cote_actuelle); })[0];
-      fenetre('Changer de groupe', '<p style="margin:0;font-size:14px">' + esc(nomJ(j)) + ' · ' + (j.cote_actuelle !== null ? 'cote ' + fmtCote(j.cote_actuelle) : 'pas de cote') + ' · actuellement : ' + groupeTxt + '</p>' +
-        '<label class="champ">Nouveau groupe<select name="groupe"><option value="">Aucun groupe</option>' + E.groupes.filter(function (g) { return g.actif || g.id === j.groupe_id; }).map(function (g) {
-          var choisi = sugg ? g.id === sugg.id : g.id === j.groupe_id;
-          return '<option value="' + esc(g.id) + '"' + (choisi ? ' selected' : '') + '>' + esc(g.nom) + (g.niveau !== null ? ' · ' + fmtCote(g.niveau) : '') + (sugg && g.id === sugg.id ? ' (suggéré)' : '') + '</option>';
-        }).join('') + '</select></label>' +
-        '<label class="champ">Raison<input name="raison" value="' + (dernPub && dernPub.cote && dernPub.cote.cote !== null ? 'Cote ' + fmtCote(dernPub.cote.cote) + ' le ' + fmtJour(dernPub.publiee_le) : '') + '" placeholder="Facultatif"></label>',
-        '<button class="btn btn-p" type="submit">Changer</button>', async function (f) {
-          await D.changerGroupe(j.id, f.groupe.value || null, f.raison.value.trim());
-          toast('Groupe changé.'); route();
-        });
-    };
     ACT.modifier = function () {
       fenetre('Modifier le joueur', champsJoueur(j), '<button class="btn btn-p" type="submit">Enregistrer</button>', async function (f) {
         if (!f.prenom.value.trim()) throw new Error('Le prénom est obligatoire.');
         await D.majJoueur(j.id, { prenom: f.prenom.value.trim(), nom: f.nom.value.trim(), courriel: f.courriel.value.trim() || null });
         toast('Fiche mise à jour.'); route();
       });
-    };
-  }
-
-  /* ---------- groupes ---------- */
-  async function pageGroupes(main) {
-    E.groupes = await D.groupes(E.centre.id);
-    var joueurs = await D.joueurs(E.centre.id);
-    main.innerHTML = '<div class="page"><div class="entete"><div><h1>Groupes et ligues</h1><div class="sous">Le niveau d’un groupe sert à repérer les joueurs à reclasser.</div></div>' +
-      (estAdmin() ? '<button class="btn btn-p" type="button" data-act="nouveauGroupe">Nouveau groupe</button>' : '') + '</div>' +
-      '<section class="carte">' + (E.groupes.length ? '<div class="table-defile"><table class="t" style="min-width:520px"><thead><tr><th>Groupe</th><th>Niveau</th><th>Joueurs</th><th>À reclasser</th><th></th></tr></thead><tbody>' +
-        E.groupes.map(function (g) {
-          var js = joueurs.filter(function (j) { return j.groupe_id === g.id; });
-          return '<tr><td class="fort">' + esc(g.nom) + (g.actif ? '' : ' <span class="pastille p-na">archivé</span>') + '</td><td class="cote" style="font-size:17px">' + fmtCote(g.niveau) + '</td><td>' + js.length + '</td><td>' + js.filter(aReclasser).length + '</td><td style="text-align:right">' +
-            (estAdmin() ? '<button class="btn btn-l" type="button" data-act="archiver" data-id="' + esc(g.id) + '">' + (g.actif ? 'Archiver' : 'Réactiver') + '</button>' : '') + '</td></tr>';
-        }).join('') + '</tbody></table></div>' : '<div class="vide">Aucun groupe. Créez vos ligues pour suivre les reclassements.</div>') + '</section></div>';
-    ACT.nouveauGroupe = function () {
-      fenetre('Nouveau groupe', '<label class="champ">Nom<input name="nom" required placeholder="Ligue du mardi"></label>' +
-        '<label class="champ">Niveau<select name="niveau"><option value="">Sans niveau</option>' + E.grille.niveaux.map(function (n) { return '<option value="' + n.code + '">' + fmtCote(n.code) + ' · ' + esc(n.nom) + '</option>'; }).join('') + '</select></label>',
-        '<button class="btn btn-p" type="submit">Créer</button>', async function (f) {
-          if (!f.nom.value.trim()) throw new Error('Le nom est obligatoire.');
-          await D.creerGroupe({ centre_id: E.centre.id, nom: f.nom.value.trim(), niveau: f.niveau.value ? Number(f.niveau.value) : null });
-          toast('Groupe créé.'); route();
-        });
-    };
-    ACT.archiver = async function (b) {
-      var g = E.groupes.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
-      try { await D.majGroupe(g.id, { actif: !g.actif }); route(); } catch (e) { toast(messageErreur(e)); }
     };
   }
 
