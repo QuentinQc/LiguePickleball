@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 673">
+<meta name="app-build" content="Version 674">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -8576,8 +8576,8 @@ function reinforcementHTML(open, g){
     const a = holes[0];
     return h + `<div class="rf-card">
       <div class="rf-t">${escapeHTML(dispo.map(x=>x.name).join(', '))} ${dispo.length>1?'sont disponibles':'est disponible'}</div>
-      <div class="small" style="color:var(--muted);margin:2px 0 8px;">${escapeHTML(playerName(a))} est absent(e) et n'a pas de remplaçant.</div>
-      ${dispo.slice(0,3).map(x=>`<button type="button" class="btn btn-primary" style="width:100%;margin-top:6px;" onclick="onSubSelect('${g.id}','${a}','${x.enc}')">Placer ${escapeHTML(x.name)} à la place de ${escapeHTML(playerName(a))}</button>`).join('')}
+      <div class="small" style="color:var(--muted);margin:2px 0 8px;">${holes.length > 1 ? holes.length + ' places libres' : 'Une place libre'} dans ce ${grpWord()}.</div>
+      ${dispo.slice(0,3).map(x=>`<button type="button" class="btn btn-primary" style="width:100%;margin-top:6px;" onclick="onSubSelect('${g.id}','${a}','${x.enc}')">Placer ${escapeHTML(x.name)} dans le ${escapeHTML(g.name)}</button>`).join('')}
     </div>`;
   }
   // Renfort : seulement un groupe qui n'a que 4 joueurs, sans absent (il manque des joueurs dans la ligue).
@@ -21715,7 +21715,7 @@ function placeSubAt(enc, gid, absentId){
   const g = groupById(gid);
   if(groupHasScores(gd)){ showToast('Des scores sont déjà entrés dans ce ' + grpWord(), true); return false; }
   if(!absentId){ const holes = openAbsentSlots(open, gid); if(holes.length) absentId = holes[0]; }
-  if(absentId){ onSubSelect(gid, absentId, enc); showToast(playerName(enc) + ' remplace ' + playerName(absentId)); return true; }
+  if(absentId){ onSubSelect(gid, absentId, enc); showToast(playerName(enc) + ' est placé(e) dans le ' + (g ? g.name : grpWord())); return true; }
   if(activeRosterForGroup(open, gid).length === 4 && !openAbsentSlots(open, gid).length){ addReinforcement(gid, enc); showToast(playerName(enc) + ' vient en renfort dans le ' + (g ? g.name : grpWord())); return true; }
   showToast('Ce ' + grpWord() + " n'a pas de place pour un remplaçant", true);
   return false;
@@ -22408,11 +22408,8 @@ function emptySpotWarnings(session){
     const gd = session.groupsData.find(x=>x.groupId===g.id);
     if(!gd) return;
     const subs = gd.substitutes || {};
-    playersInGroup(g.id).forEach(p=>{
-      if(isAbsent(session, p.id) && !subs[p.id]){
-        warnings.push(`${g.name} : place de ${p.name} vide (aucun remplaçant)`);
-      }
-    });
+    const n = playersInGroup(g.id).filter(p=>isAbsent(session, p.id) && !subs[p.id]).length;
+    if(n) warnings.push(`${g.name} : ${n > 1 ? n + ' places vides' : '1 place vide'} (aucun remplaçant)`);
   });
   return warnings;
 }
@@ -26933,7 +26930,7 @@ function playerGroupRosterRows(open, gid, members){
   const hideOut = members.length >= 6 && playing >= 5;
   // Ordre logique : présents, remplaçants (et renforts), puis absents non remplacés en dernier.
   members.forEach(function(p){ if(!isOut(p)) h += row(p.id, p.name, '', false); });
-  members.forEach(function(p){ const by = subs[p.id]; if(isOut(p) && by) h += row(by, playerName(by), `<span class="pf-chip on">Remplace ${escapeHTML(String(p.name).split(' ')[0])}</span>`, false); });
+  members.forEach(function(p){ const by = subs[p.id]; if(isOut(p) && by) h += row(by, playerName(by), '<span class="pf-chip on">Remplaçant</span>', false); });
   ((gd && gd.extras) || []).forEach(function(x){ h += row(x, playerName(x), '<span class="pf-chip on">Remplaçant</span>', false); });
   if(!hideOut) members.forEach(function(p){ if(isOut(p) && !subs[p.id]) h += row(p.id, p.name, `<span class="pf-chip warn">${p.injured ? gw(p,'Blessé','Blessée','Blessé(e)') : gw(p,'Absent','Absente','Absent(e)')}</span>`, true); });
   return h;
