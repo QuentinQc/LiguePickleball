@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 672">
+<meta name="app-build" content="Version 673">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -23083,7 +23083,7 @@ function reportsGroupsData(){
         if(by){
           const x = rgPerson(by), home = !isGuestOrSubId(by) ? DATA.players.find(function(q){ return q.id === by; }) : null;
           const hg = home ? groupById(home.groupId) : null;
-          live.push({ id: by, name: x.name, rating: x.rating, tag: isGuestId(by) ? 'Invité' : (home ? 'Prêté' : 'Remplaçant'), sub: 'remplace ' + p.name + (hg && hg.id !== g.id ? ' · vient du ' + hg.name : '') });
+          live.push({ id: by, name: x.name, rating: x.rating, tag: isGuestId(by) ? 'Invité' : (home ? 'Prêté' : 'Remplaçant'), sub: hg && hg.id !== g.id ? 'vient du ' + hg.name : '' });
         }
         absents.push({ id: p.id, name: p.name, rating: p.rating, group: g.name, reason: p.injured ? gw(p,'Blessé','Blessée','Blessé(e)') : gw(p,'Absent','Absente','Absent(e)'), by: by ? rgPerson(by).name : null });
       });
@@ -23094,14 +23094,20 @@ function reportsGroupsData(){
     return { g: g, players: pl, avg: r.length ? r.reduce(function(a,b){ return a+b; }, 0) / r.length : null, min: r.length ? Math.min.apply(null, r) : null, max: r.length ? Math.max.apply(null, r) : null };
   });
   const ids = {}; DATA.groups.forEach(function(g){ ids[g.id] = 1; });
-  const none = DATA.players.filter(function(p){ return !p.groupId || !ids[p.groupId]; }).sort(function(a,b){ return rgRating(b) - rgRating(a) || a.name.localeCompare(b.name); });
+  // Blessés retirés de leur groupe : avec les absents (leur dernier groupe), pas dans « Sans groupe ».
+  const injOut = function(p){ return open && p.injured && (!p.groupId || !ids[p.groupId]); };
+  if(open) DATA.players.filter(injOut).sort(function(a,b){ return a.name.localeCompare(b.name); }).forEach(function(p){
+    const lg = groupById(p.lastGroupId);
+    absents.push({ id: p.id, name: p.name, rating: p.rating, group: lg ? lg.name : 'Sans ' + grpWord(), reason: gw(p,'Blessé','Blessée','Blessé(e)'), by: null });
+  });
+  const none = DATA.players.filter(function(p){ return (!p.groupId || !ids[p.groupId]) && !injOut(p); }).sort(function(a,b){ return rgRating(b) - rgRating(a) || a.name.localeCompare(b.name); });
   return { groups: groups, none: none, open: open, absents: absents };
 }
 // Pour les exports : le statut (remplaçant, prêté…) à côté du nom, et les absents en liste à part.
 function rgExportPlayers(list){ return list.map(function(p){ return { name: p.tag ? p.name + ' (' + p.tag.toLowerCase() + (p.sub ? ', ' + p.sub : '') + ')' : p.name, rating: p.rating, injured: p.injured }; }); }
 function rgExportLists(d){
   const lists = d.groups.map(function(x){ return { name: x.g.name, players: rgExportPlayers(x.players) }; });
-  if(d.absents && d.absents.length) lists.push({ name: 'Absents', players: d.absents.map(function(a){ return { name: a.name + ' (' + a.group + ' · ' + a.reason.toLowerCase() + (a.by ? ', remplacé par ' + a.by : ', non remplacé') + ')', rating: a.rating }; }), none: true });
+  if(d.absents && d.absents.length) lists.push({ name: 'Absents', players: d.absents.map(function(a){ return { name: a.name + ' (' + a.group + ' · ' + a.reason.toLowerCase() + ')', rating: a.rating }; }), none: true });
   if(d.none.length) lists.push({ name: 'Sans ' + grpWord(), players: d.none, none: true });
   return lists;
 }
@@ -23113,7 +23119,7 @@ function reportsGroupsHTML(){
     return `<div class="rg-p"><span class="rg-n">${i+1}</span><span class="rg-name">${escapeHTML(p.name)}${tags ? `<small>${escapeHTML(tags)}</small>` : ''}${p.sub ? `<small class="rg-sub">${escapeHTML(p.sub)}</small>` : ''}</span>${p.tag ? `<span class="rg-tag">${escapeHTML(p.tag)}</span>` : ''}${showR ? `<span class="rg-r">${rgFmt(rgRating(p))}</span>` : ''}</div>`;
   };
   const absRow = function(a){
-    return `<div class="rg-p"><span class="rg-name">${escapeHTML(a.name)}<small>${escapeHTML(a.group)} · ${a.by ? 'remplacé(e) par ' + escapeHTML(a.by) : 'non remplacé(e)'}</small></span><span class="rg-tag">${escapeHTML(a.reason)}</span></div>`;
+    return `<div class="rg-p"><span class="rg-name">${escapeHTML(a.name)}<small>${escapeHTML(a.group)}</small></span><span class="rg-tag">${escapeHTML(a.reason)}</span></div>`;
   };
   let h = `<div class="rg-head">
       <div class="rg-kpis"><div><b>${d.groups.length}</b><span>${grpWord(d.groups.length > 1)}</span></div><div><b>${placed}</b><span>${d.open ? 'jouent' : 'placé' + (placed>1?'s':'')}</span></div>${d.open ? `<div><b>${d.absents.length}</b><span>absent${d.absents.length>1?'s':''}</span></div>` : `<div><b>${d.none.length}</b><span>sans ${grpWord()}</span></div>`}</div>
@@ -23136,7 +23142,7 @@ function groupsReportText(){
     t += '\n' + x.g.name + ' (' + x.players.length + ' joueur' + (x.players.length > 1 ? 's' : '') + ')\n';
     rgExportPlayers(x.players).forEach(function(p, i){ t += (i+1) + '. ' + p.name + (showR ? ' — ' + rgFmt(rgRating(p)) : '') + (p.injured ? ' (blessé·e)' : '') + '\n'; });
   });
-  if(d.absents && d.absents.length){ t += '\nAbsents\n'; d.absents.forEach(function(a){ t += '- ' + a.name + ' (' + a.group + (a.by ? ', remplacé par ' + a.by : ', non remplacé') + ')\n'; }); }
+  if(d.absents && d.absents.length){ t += '\nAbsents\n'; d.absents.forEach(function(a){ t += '- ' + a.name + ' (' + a.group + ' · ' + a.reason.toLowerCase() + ')\n'; }); }
   if(d.none.length){ t += '\nSans ' + grpWord() + '\n'; d.none.forEach(function(p){ t += '- ' + p.name + (showR ? ' — ' + rgFmt(rgRating(p)) : '') + '\n'; }); }
   return t;
 }
