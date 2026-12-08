@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 677">
+<meta name="app-build" content="Version 678">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4952,7 +4952,7 @@ function sheetModalHTML(){
       <div class="chat-head">
         <div class="chat-head-ico">${ico}</div>
         <div class="chat-head-txt"><div class="chat-head-title">${title}</div><div class="chat-head-sub">${sub}</div></div>
-        <button type="button" class="chat-head-btn" onclick="closeModal()" aria-label="Fermer">✕</button>
+        <button type="button" class="chat-head-btn" onclick="${og && MODAL.backTo ? 'orgSheetX()' : 'closeModal()'}" aria-label="${og && MODAL.backTo ? 'Retour' : 'Fermer'}">✕</button>
       </div>
       <div class="sheet-body" data-key="${escapeHTML(k + '|' + (VIEW.orgSubTab||''))}">${body}</div>
     </div>
@@ -9324,6 +9324,7 @@ function navCanGoBack(){ return !!MODAL || navDepth() > 0; }
 function navBack(){
   if(MODAL){
     if(MODAL.sheet === 'wizard' && WIZ){ if(WIZ.si > 0) wizBack(); else closeWizard(); return true; }
+    if(MODAL.backTo && /^org-/.test(MODAL.sheet || '')){ orgSheetX(); return true; }
     closeModal(); return true;
   }
   if(!SESSION_USER) return false;
@@ -24579,16 +24580,24 @@ async function openOrgSheetFor(orgId, tab){
   if(orgId && orgId !== CURRENT_ORGANIZATION_ID){ await switchToOrganization(orgId); }
   openOrgSheet(tab);
 }
-function openOrgSheet(tab){
+function openOrgSheet(tab, backTo){
   const safe = f=>Promise.resolve().then(f).catch(e=>console.error(e));
   Promise.all([
     safe(loadAllProfiles), safe(loadAllProfilePlayers), safe(loadOrgRoster), safe(loadOrgMembers), safe(loadOrgOrganizers)
   ]).then(()=>{
     VIEW.orgSubTab = tab; VIEW.orgHub = false;
     MODAL_UNDER = null;
-    MODAL = { kind:'content', sheet:'org-'+tab, title:tab };
+    MODAL = { kind:'content', sheet:'org-'+tab, title:tab, backTo: backTo || null };
     render();
   });
+}
+// ✕ d'une page de l'organisation ouverte depuis une autre (ex. Paramètres › Membres) : revient à celle-ci ; sinon ferme.
+function orgSheetX(){
+  const b = MODAL && MODAL.backTo;
+  if(!b){ closeModal(); return; }
+  VIEW.orgSubTab = b; MODAL_UNDER = null;
+  MODAL = { kind:'content', sheet:'org-'+b, title:b };
+  render();
 }
 function closeOrganizationPage(){ ADMIN_SHOWING_ORG = false; render(); }
 function setOrgSubTab(t){ VIEW.orgSubTab = t; VIEW.orgHub = false; render(); }
@@ -24683,7 +24692,7 @@ function organizationGeneralHTML(){
   const currentOrg = MY_ORGANIZATIONS.find(o=>o.id===CURRENT_ORGANIZATION_ID);
   const canDelete = MY_ORGANIZATIONS.length > 1;
   // Dans un panneau (nouvelle navigation) on ouvre le panneau voulu ; dans la page classique, l'onglet.
-  const go = function(t){ return (MODAL && MODAL.sheet) ? `openOrgSheet('${t}')` : `setOrgSubTab('${t}')`; };
+  const go = function(t){ return (MODAL && MODAL.sheet) ? `openOrgSheet('${t}','general')` : `setOrgSubTab('${t}')`; };
   let html = stGroup('Organisation', [
     settingsRow('', "Nom de l'organisation", currentOrg ? currentOrg.name : '—', 'openOrganizationModal()')
   ]);
