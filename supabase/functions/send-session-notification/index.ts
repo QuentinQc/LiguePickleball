@@ -244,7 +244,7 @@ async function tournamentNotify(supabase: any, uid: string, teamId: string, kind
     if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ta place est réservée : ouvre Dinkeo pour rejoindre l'équipe.`, null]);
     if (tt.p2_email) emailed = await invitePartnerByEmail(supabase, uid, tt, t, div);
   } else if (kind === 'partner_accepted' && isMember) {
-    out.push([[tt.p1_profile], 'Ton partenaire a rejoint l\'équipe', `${tt.p2_name} a rejoint votre équipe pour ${t.name} (${div}).`, null]);
+    // Le partenaire a rejoint l'équipe : aucun avis (la place était déjà réservée).
   } else if (kind === 'partner_declined' && isMember) {
     out.push([[tt.p1_profile], 'Partenaire non disponible', `${tt.p2_name} ne peut pas jouer à ${t.name}. Ton inscription est retirée : tu peux t'inscrire de nouveau avec un autre partenaire.`, null]);
     out.push([toAdmins, 'Équipe retirée du tournoi', `${team} · ${div} (${t.name}) : le partenaire a refusé.`, 'admin_alerts']);
