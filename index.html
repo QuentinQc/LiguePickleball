@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 682">
+<meta name="app-build" content="Version 683">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3417,6 +3417,11 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tr-next li b{font-size:14.5px;}
 .tr-next li small{font-size:12.5px;color:var(--muted);line-height:1.4;}
 .tr-next li .btn{flex:none;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;}
+.tr-mine.tr-payall{border-color:rgba(207,234,92,.45);background:rgba(207,234,92,.06);}
+.tr-pa-rows{margin-top:8px;}
+.tr-pa-r{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--line-soft);font-size:13.5px;}
+.tr-pa-r b{font-variant-numeric:tabular-nums;}
+.tr-pa-r.tot b{font-family:var(--font-display);font-size:17px;color:var(--ball);}
 .tr-mine{border:1px solid var(--line-soft-strong);border-radius:16px;padding:14px;margin-bottom:10px;background:rgba(255,255,255,.03);}
 .tr-mine.inv{border-color:rgba(207,234,92,.55);background:rgba(207,234,92,.06);}
 .tr-mine-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;}
@@ -12597,12 +12602,15 @@ function stripeBackAfterRender(){
   });
 }
 // Joueur : payer son inscription par carte (page de paiement Stripe du centre), puis retour dans Dinkeo.
-async function trPayCard(teamId, btn){
+// teamIds : une inscription, ou plusieurs séparées par des virgules (un seul paiement pour toutes les catégories).
+async function trPayCard(teamIds, btn){
   const tid = (TREG && TREG.id) || (TOURN_PUB && TOURN_PUB.id);
+  const ids = String(teamIds || '').split(',').filter(Boolean);
+  const label = btn ? btn.textContent : '';
   if(btn){ btn.disabled = true; btn.textContent = 'Ouverture du paiement…'; }
-  const r = await dkFn('stripe-checkout', { action: 'pay', team_id: teamId, return_url: tournLink(tid) });
+  const r = await dkFn('stripe-checkout', ids.length > 1 ? { action: 'pay', team_ids: ids, return_url: tournLink(tid) } : { action: 'pay', team_id: ids[0], return_url: tournLink(tid) });
   if(r && r.url){ location.href = r.url; return; }
-  if(btn){ btn.disabled = false; btn.textContent = 'Payer par carte'; }
+  if(btn){ btn.disabled = false; btn.textContent = label || 'Payer par carte'; }
   showAlert((r && r.error) || 'Le paiement n\'a pas pu être ouvert.');
 }
 // ---- Avancé : mode test, suppression ----
@@ -16813,7 +16821,26 @@ function trMinesHTML(p, mines){
       <div class="tr-mine-acts">${acts.join('')}<button type="button" class="tn-linkbtn tn-danger" onclick="tournWithdrawMine('${m.id}')">Retirer ${solo ? 'mon inscription' : 'mon équipe'}</button></div></section>`;
   }).join('');
   const more = p.reg_open && trOpenDivs(p).length;
-  return `<p class="tr-lead">Tes inscriptions</p>${cards}
+  // Plusieurs catégories à payer par carte : un seul paiement pour tout (une ligne par catégorie chez Stripe).
+  const payable = p.stripe && pay0 && pay0.amount ? mines.filter(function(m){
+    const inv = (MY_TOURNS || []).some(function(x){ return x.team_id === m.id && !x.i_am_p1; });
+    return !m.paid && m.status !== 'waitlist' && m.status !== 'withdrawn' && m.i_am_p1 !== false && !inv;
+  }) : [];
+  let all = '';
+  if(payable.length > 1){
+    const items = payable.map(function(m){
+      const solo = !m.p2_name, m1 = typeof m.member === 'boolean' ? m.member : trMemberPref(p), m2 = typeof m.member2 === 'boolean' ? m.member2 : null;
+      const due = trPayGroups(pay0, trPayers(pay0, solo, m1, m2)).reduce(function(s, g){ return s + g.amount; }, 0);
+      return { id: m.id, name: (trDiv(p, m.division_id) || {}).name || '', due: due };
+    });
+    const total = items.reduce(function(s, x){ return s + x.due; }, 0);
+    all = `<section class="tr-mine tr-payall"><div class="tr-mine-h"><b>Tout payer en une fois</b><span>${payable.length} catégories</span></div>
+      <div class="tr-pa-rows">${items.map(function(x){ return `<div class="tr-pa-r"><span>${escapeHTML(x.name)}</span><b>${escapeHTML(tournMoney(x.due))}</b></div>`; }).join('')}
+      <div class="tr-pa-r tot"><span>Total</span><b>${escapeHTML(tournMoney(total))}</b></div></div>
+      <div class="tr-mine-acts"><button type="button" class="btn btn-primary" onclick="trPayCard('${items.map(function(x){ return x.id; }).join(',')}', this)">Payer ${escapeHTML(tournMoney(total))} par carte</button></div>
+      <p class="small" style="margin:8px 0 0;color:var(--muted);">Un seul paiement, une ligne par catégorie sur le reçu. Tu peux aussi payer chaque catégorie séparément ci-dessous.</p></section>`;
+  }
+  return `<p class="tr-lead">Tes inscriptions</p>${all}${cards}
     ${p.event_date ? `<button type="button" class="tr-cal" onclick="tournIcs()">${trIco('cal')}Ajouter le tournoi à mon calendrier</button>` : ''}
     ${trFootHTML(more ? '<button type="button" class="btn btn-secondary" onclick="tournRegMore()">Ajouter une catégorie</button>' : '<span></span>', '<button type="button" class="btn btn-primary" onclick="closeModal()">Fermer</button>')}`;
 }

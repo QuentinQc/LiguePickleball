@@ -4,7 +4,9 @@
 //     + en-tête Stripe-Account (paiement direct au centre, sans commission) ;
 //   - ancien branchement par clé du centre (org_stripe_keys), encore accepté.
 // L'argent et les frais Stripe sont chez le centre ; Dinkeo ne reçoit rien.
-// POST { action: 'pay', team_id, return_url } → { url } : page de paiement Stripe.
+// POST { action: 'pay', team_id | team_ids: [...], return_url } → { url } : page de paiement Stripe.
+//   Plusieurs inscriptions du même tournoi (plusieurs catégories) peuvent être payées en un seul paiement :
+//   une ligne par catégorie, et toutes passent à « Payé » ensemble.
 // POST { action: 'sync', team_id } → { paid } : relit chez Stripe les paiements en attente de l'équipe
 //   (filet de sécurité si l'avis automatique de Stripe n'est pas encore arrivé).
 // Le montant est toujours recalculé ici, à partir des prix du tournoi (jamais envoyé par l'app).
@@ -68,19 +70,29 @@ export function teamLines(pay: any, team: any) {
   return lines;
 }
 
-// Paiement confirmé : on note le paiement et l'équipe passe à « Payé ».
+// Inscriptions couvertes par un paiement : toutes celles du paiement groupé, sinon la seule équipe.
+// deno-lint-ignore no-explicit-any
+export function paymentTeams(p: any): string[] {
+  const ids = Array.isArray(p && p.team_ids) && p.team_ids.length ? p.team_ids : (p && p.team_id ? [p.team_id] : []);
+  return ids.filter((x: unknown, i: number, a: unknown[]) => typeof x === 'string' && a.indexOf(x) === i);
+}
+// Paiement confirmé : on note le paiement et chaque inscription couverte passe à « Payé ».
 // deno-lint-ignore no-explicit-any
 async function markPaid(admin: any, sessionId: string) {
-  const { data: p } = await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', sessionId).neq('status', 'paid').select('team_id').maybeSingle();
-  const teamId = p && p.team_id;
-  if (teamId) await admin.from('tournament_teams').update({ paid: true, paid_at: new Date().toISOString(), paid_by: 'Carte (Stripe)' }).eq('id', teamId).eq('paid', false);
+  const { data: p } = await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', sessionId).neq('status', 'paid').select('team_id, team_ids').maybeSingle();
+  const ids = paymentTeams(p);
+  if (ids.length) await admin.from('tournament_teams').update({ paid: true, paid_at: new Date().toISOString(), paid_by: 'Carte (Stripe)' }).in('id', ids).eq('paid', false);
 }
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     const body = await req.json().catch(() => ({}));
-    const teamId = String(body.team_id || '');
+    const wanted: string[] = (Array.isArray(body.team_ids) && body.team_ids.length ? body.team_ids : [body.team_id])
+      .map((x: unknown) => String(x || '')).filter((x: string, i: number, a: string[]) => /^[0-9a-f-]{36}$/i.test(x) && a.indexOf(x) === i);
+    if (!wanted.length) return json({ error: 'Inscription introuvable.' }, 404);
+    if (wanted.length > 10) return json({ error: 'Trop d\'inscriptions dans un même paiement.' }, 400);
+    const teamId = wanted[0];
     const user = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: req.headers.get('Authorization') || '' } } });
     const { data: u } = await user.auth.getUser();
     const uid = u && u.user && u.user.id;
@@ -90,7 +102,7 @@ Deno.serve(async (req) => {
     if (!team || (team.p1_profile !== uid && team.p2_profile !== uid)) return json({ error: 'Inscription introuvable.' }, 404);
 
     if (body.action === 'sync') {
-      const { data: pend } = await admin.from('tournament_payments').select('checkout_session_id, organization_id, stripe_account_id').eq('team_id', teamId).eq('status', 'pending');
+      const { data: pend } = await admin.from('tournament_payments').select('checkout_session_id, organization_id, stripe_account_id').or(`team_id.eq.${teamId},team_ids.cs.{${teamId}}`).eq('status', 'pending');
       for (const p of pend || []) {
         let d: Dest | null = null;
         if (/^acct_/.test(p.stripe_account_id || '')) d = PLATFORM_KEY ? { key: PLATFORM_KEY, account: p.stripe_account_id } : null;
@@ -108,8 +120,13 @@ Deno.serve(async (req) => {
     }
 
     if (body.action !== 'pay') return json({ error: 'Action inconnue.' }, 400);
-    if (team.paid) return json({ error: 'Cette inscription est déjà payée.' }, 409);
-    if (team.status !== 'registered') return json({ error: 'Le paiement se fait une fois l\'inscription confirmée (pas en liste d\'attente).' }, 409);
+    // Toutes les inscriptions demandées : à moi, du même tournoi, confirmées et pas encore payées.
+    const { data: teamRows } = await admin.from('tournament_teams').select('*').in('id', wanted);
+    // deno-lint-ignore no-explicit-any
+    const teams: any[] = wanted.map((id) => (teamRows || []).find((x: any) => x.id === id)).filter(Boolean);
+    if (teams.length !== wanted.length || teams.some((x) => (x.p1_profile !== uid && x.p2_profile !== uid) || x.tournament_id !== team.tournament_id)) return json({ error: 'Inscription introuvable.' }, 404);
+    if (teams.some((x) => x.paid)) return json({ error: wanted.length > 1 ? 'Une de ces inscriptions est déjà payée. Recharge la page.' : 'Cette inscription est déjà payée.' }, 409);
+    if (teams.some((x) => x.status !== 'registered')) return json({ error: 'Le paiement se fait une fois l\'inscription confirmée (pas en liste d\'attente).' }, 409);
     const { data: t } = await admin.from('tournaments').select('id, name, organization_id, settings').eq('id', team.tournament_id).maybeSingle();
     const pay = t && t.settings && t.settings.pay;
     if (!t || !pay || !pay.stripe) return json({ error: 'Ce tournoi n\'accepte pas le paiement par carte.' }, 409);
@@ -121,27 +138,34 @@ Deno.serve(async (req) => {
       if (acct && acct.webhook_secret) { dest = { key: acct.secret_key }; label = 'cle …' + acct.key_last4; }
     }
     if (!dest) return json({ error: 'Le compte Stripe du centre n\'est pas encore connecté.' }, 409);
-    const lines = teamLines(pay, team);
-    if (!lines.length) return json({ error: 'Aucun montant à payer.' }, 409);
-    const { data: div } = await admin.from('tournament_divisions').select('name').eq('id', team.division_id).maybeSingle();
-    const what = `${t.name} · ${(div && div.name) || 'Inscription'}`;
+    const { data: divs } = await admin.from('tournament_divisions').select('id, name').in('id', teams.map((x) => x.division_id));
+    // deno-lint-ignore no-explicit-any
+    const divName = (id: string) => { const d = (divs || []).find((x: any) => x.id === id); return (d && d.name) || 'Inscription'; };
+    const what = teams.length > 1 ? `${t.name} · ${teams.length} catégories` : `${t.name} · ${divName(team.division_id)}`;
     const back = safeReturn(body.return_url);
+    // Une ou plusieurs lignes par inscription (prix membre / non-membre), nommées par catégorie.
     // deno-lint-ignore no-explicit-any
     const line_items: Record<string, any> = {};
-    lines.forEach((l, i) => {
-      line_items[i] = { quantity: l.qty, price_data: { currency: 'cad', unit_amount: l.cents, product_data: { name: what + (l.label ? ` (${l.label})` : ''), description: team.p2_name ? `${team.p1_name} et ${team.p2_name}` : team.p1_name } } };
-    });
+    let n = 0, cents = 0;
+    for (const x of teams) {
+      const ls = teamLines(pay, x);
+      if (!ls.length) return json({ error: 'Aucun montant à payer.' }, 409);
+      for (const l of ls) {
+        line_items[n++] = { quantity: l.qty, price_data: { currency: 'cad', unit_amount: l.cents, product_data: { name: `${t.name} · ${divName(x.division_id)}` + (l.label ? ` (${l.label})` : ''), description: x.p2_name ? `${x.p1_name} et ${x.p2_name}` : x.p1_name } } };
+        cents += l.cents * l.qty;
+      }
+    }
+    const ids = teams.map((x) => x.id);
     const session = await stripe('POST', '/checkout/sessions', {
       mode: 'payment', locale: 'fr-CA', line_items,
       success_url: back + (back.indexOf('?') === -1 ? '?' : '&') + 'paye=' + teamId,
       cancel_url: back,
       customer_email: (u.user && u.user.email) || undefined,
       client_reference_id: teamId,
-      metadata: { team_id: teamId, tournament_id: t.id },
-      payment_intent_data: { description: what, metadata: { team_id: teamId, tournament_id: t.id } },
+      metadata: { team_id: teamId, team_ids: ids.join(','), tournament_id: t.id },
+      payment_intent_data: { description: what, metadata: { team_id: teamId, team_ids: ids.join(','), tournament_id: t.id } },
     }, dest);
-    const cents = lines.reduce((s, l) => s + l.cents * l.qty, 0);
-    const { error } = await admin.from('tournament_payments').insert({ tournament_id: t.id, team_id: teamId, organization_id: t.organization_id, stripe_account_id: label, checkout_session_id: session.id, amount_cents: cents, payer_profile: uid });
+    const { error } = await admin.from('tournament_payments').insert({ tournament_id: t.id, team_id: teamId, team_ids: ids, organization_id: t.organization_id, stripe_account_id: label, checkout_session_id: session.id, amount_cents: cents, payer_profile: uid });
     if (error) return json({ error: 'Enregistrement impossible : ' + error.message }, 500);
     return json({ url: session.url });
   } catch (e) {

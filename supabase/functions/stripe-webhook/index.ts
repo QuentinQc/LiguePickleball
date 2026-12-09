@@ -4,7 +4,7 @@
 //     secret dans app_secrets ; l'avis porte le compte du centre (event.account), qui doit être celui du paiement ;
 //   stripe-webhook?org=<organisation> : ancien branchement par clé du centre (secret dans org_stripe_keys).
 // Vérifie la signature Stripe, puis :
-//   checkout.session.completed (payé) / async_payment_succeeded → l'inscription passe à « Payé » ;
+//   checkout.session.completed (payé) / async_payment_succeeded → l'inscription (ou toutes celles d'un paiement groupé) passe à « Payé » ;
 //   checkout.session.expired → paiement abandonné ;
 //   account.application.deauthorized → le centre a retiré l'accès à Dinkeo dans Stripe : il n'est plus connecté.
 // Appelée par Stripe, sans compte Dinkeo : la signature remplace la connexion (verify_jwt désactivé).
@@ -52,10 +52,12 @@ Deno.serve(async (req) => {
   try {
     if ((ev.type === 'checkout.session.completed' && obj.payment_status === 'paid') || ev.type === 'checkout.session.async_payment_succeeded') {
       // Le paiement doit appartenir à ce centre.
-      const { data: p } = await admin.from('tournament_payments').select('team_id, organization_id, stripe_account_id, status').eq('checkout_session_id', obj.id).maybeSingle();
+      const { data: p } = await admin.from('tournament_payments').select('team_id, team_ids, organization_id, stripe_account_id, status').eq('checkout_session_id', obj.id).maybeSingle();
       if (p && mine(p) && p.status !== 'paid') {
         await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', obj.id);
-        if (p.team_id) await admin.from('tournament_teams').update({ paid: true, paid_at: new Date().toISOString(), paid_by: 'Carte (Stripe)' }).eq('id', p.team_id).eq('paid', false);
+        // Paiement groupé (plusieurs catégories) : toutes les inscriptions couvertes passent à « Payé ».
+        const ids = (Array.isArray(p.team_ids) && p.team_ids.length ? p.team_ids : (p.team_id ? [p.team_id] : [])) as string[];
+        if (ids.length) await admin.from('tournament_teams').update({ paid: true, paid_at: new Date().toISOString(), paid_by: 'Carte (Stripe)' }).in('id', ids).eq('paid', false);
       }
     } else if (ev.type === 'checkout.session.expired') {
       const { data: p } = await admin.from('tournament_payments').select('organization_id, stripe_account_id').eq('checkout_session_id', obj.id).maybeSingle();
