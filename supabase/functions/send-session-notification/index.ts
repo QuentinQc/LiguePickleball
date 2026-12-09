@@ -14,7 +14,10 @@
 // Chaque envoi est aussi gardé 14 jours dans l'historique de la cloche (notif_inbox),
 // et peut créer une annonce d'accueil (welcome: true, admins et organisateurs seulement).
 //
-// Secrets : VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT. SUPABASE_URL,
+// Inscription à un tournoi avec le courriel d'un partenaire qui n'a pas de compte Dinkeo :
+// un courriel d'invitation lui est envoyé par Resend (une seule fois par équipe, 10 par jour et par joueur au plus).
+// Secrets : VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT ; RESEND_API_KEY (sans elle, aucun courriel) ;
+// RESEND_FROM facultatif (par défaut « Dinkeo <noreply@dinkeo.ca> »). SUPABASE_URL,
 // SUPABASE_ANON_KEY et SUPABASE_SERVICE_ROLE_KEY sont fournis par la plateforme.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -28,6 +31,49 @@ const VAPID_PRIVATE_KEY = Deno.env.get('VAPID_PRIVATE_KEY')!;
 const VAPID_SUBJECT = Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@example.com';
 
 webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+const RESEND_API_KEY = (Deno.env.get('RESEND_API_KEY') || '').trim();
+const RESEND_FROM = (Deno.env.get('RESEND_FROM') || '').trim() || 'Dinkeo <noreply@dinkeo.ca>';
+
+function escHtml(v: unknown) { return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]); }
+// Courriel d'invitation au partenaire sans compte : une fois par équipe, et au plus 10 par jour pour un même joueur.
+// deno-lint-ignore no-explicit-any
+async function invitePartnerByEmail(supabase: any, uid: string, tt: any, t: any, div: string) {
+  if (!RESEND_API_KEY || !tt.p2_email || tt.p2_profile || tt.partner_invited_at || tt.p1_profile !== uid) return false;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(tt.p2_email)) return false;
+  const since = new Date(Date.now() - 86400000).toISOString();
+  const { count } = await supabase.from('tournament_teams').select('id', { count: 'exact', head: true }).eq('p1_profile', uid).gte('partner_invited_at', since);
+  if ((count || 0) >= 10) return false;
+  // On réserve l'envoi d'abord : deux appels simultanés n'enverront qu'un courriel.
+  const { data: claim } = await supabase.from('tournament_teams').update({ partner_invited_at: new Date().toISOString() }).eq('id', tt.id).is('partner_invited_at', null).select('id');
+  if (!claim || !claim.length) return false;
+  const link = 'https://dinkeo.ca/?t=' + t.id;
+  const who = escHtml(tt.p1_name || 'Un joueur'), tn = escHtml(t.name), dn = escHtml(div), pn = escHtml(tt.p2_name || '');
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1d2a24;max-width:520px">
+<p>Bonjour${pn ? ' ' + pn : ''},</p>
+<p><b>${who}</b> t'a inscrit(e) comme partenaire au tournoi <b>${tn}</b>, catégorie <b>${dn}</b>.</p>
+<p>Pour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (<b>${escHtml(tt.p2_email)}</b>). L'invitation t'attendra dans l'app.</p>
+<p><a href="${link}" style="display:inline-block;background:#d7f24a;color:#14261d;padding:12px 20px;border-radius:10px;font-weight:bold;text-decoration:none">Voir le tournoi et confirmer</a></p>
+<p style="font-size:13px;color:#5b6b63">Si tu ne connais pas ${who}, tu peux ignorer ce courriel : aucun compte n'a été créé.</p>
+</div>`;
+  const text = `Bonjour${tt.p2_name ? ' ' + tt.p2_name : ''},\n\n${tt.p1_name || 'Un joueur'} t'a inscrit(e) comme partenaire au tournoi ${t.name}, catégorie ${div}.\n\nPour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (${tt.p2_email}). L'invitation t'attendra dans l'app :\n${link}\n\nSi tu ne connais pas ${tt.p1_name || 'cette personne'}, tu peux ignorer ce courriel.`;
+  try {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + RESEND_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: RESEND_FROM, to: [tt.p2_email], subject: `${tt.p1_name || 'Un joueur'} t'invite au tournoi ${t.name}`, html, text }),
+    });
+    if (!r.ok) {
+      console.error('Resend', r.status, await r.text());
+      await supabase.from('tournament_teams').update({ partner_invited_at: null }).eq('id', tt.id);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error('Resend', e);
+    await supabase.from('tournament_teams').update({ partner_invited_at: null }).eq('id', tt.id);
+    return false;
+  }
+}
 
 // Abonnement à retirer : disparu (410 / 404), ou fait avec l'ancienne clé publique (changée le 4 décembre 2026)
 // et refusé pour cette raison par Apple, Windows, Google ou Mozilla. Seuls les abonnements créés avant ce
@@ -130,10 +176,12 @@ async function tournamentNotify(supabase: any, uid: string, teamId: string, kind
   const team = teamLabel(tt);
   const url = '/?go=' + encodeURIComponent('tournoi:' + t.id);
   const out: [string[], string, string, string | null][] = [];
+  let emailed = false;
   const toAdmins = [...admins].filter((id) => id !== uid);
   if (kind === 'registered' && isMember) {
     out.push([toAdmins, 'Nouvelle inscription au tournoi', `${team} · ${div} (${t.name})${tt.status === 'waitlist' ? " · liste d'attente" : ''}`, 'admin_alerts']);
     if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ouvre Dinkeo pour confirmer.`, null]);
+    else if (!solo && !tt.p2_profile && tt.p2_email) emailed = await invitePartnerByEmail(supabase, uid, tt, t, div);
   } else if (kind === 'partner_accepted' && isMember) {
     out.push([[tt.p1_profile], 'Partenaire confirmé', `${tt.p2_name} a confirmé votre inscription à ${t.name} (${div}).`, null]);
   } else if (kind === 'partner_declined' && isMember) {
@@ -150,8 +198,8 @@ async function tournamentNotify(supabase: any, uid: string, teamId: string, kind
   } else return json({ error: 'Avis inconnu' }, 400);
   let sent = 0;
   for (const m of out) sent += await deliver(supabase, m[0], m[1], m[2], url, m[3]);
-  console.log('tournoi', JSON.stringify({ team: teamId, kind, envois: sent }));
-  return json({ sent });
+  console.log('tournoi', JSON.stringify({ team: teamId, kind, envois: sent, courriel: emailed }));
+  return json({ sent, emailed });
 }
 
 // Comptes des joueurs d'un côté du match : l'équipe, ou les joueurs inscrits seuls d'une paire de ronde.
