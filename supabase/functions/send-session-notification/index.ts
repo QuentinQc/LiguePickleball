@@ -16,7 +16,7 @@
 // Annonce à réponse obligatoire : choices (2 à 4 réponses) + required: true ; elle reste 45 jours.
 //
 // Inscription à un tournoi avec le courriel d'un partenaire : un courriel d'invitation lui est envoyé
-// (avec compte : se connecter pour confirmer ; sans compte : créer son compte avec ce courriel) par Resend (une seule fois par équipe, 10 par jour et par joueur au plus).
+// (avec compte : se connecter pour rejoindre l'équipe ; sans compte : créer son compte avec ce courriel) par Resend (une seule fois par équipe, 10 par jour et par joueur au plus).
 // Secrets : VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT ; RESEND_API_KEY (sans elle, aucun courriel) ;
 // RESEND_FROM facultatif (par défaut « Dinkeo <noreply@dinkeo.ca> »). SUPABASE_URL,
 // SUPABASE_ANON_KEY et SUPABASE_SERVICE_ROLE_KEY sont fournis par la plateforme.
@@ -59,8 +59,8 @@ async function invitePartnerByEmail(supabase: any, uid: string, tt: any, t: any,
   const orgName = (org && org.name) || '';
   const who = escHtml(tt.p1_name || 'Un joueur'), tn = escHtml(t.name), pn = escHtml(tt.p2_name || '');
   const confirmHtml = hasAccount
-    ? `Pour confirmer ta participation, connecte-toi à Dinkeo avec ton compte (<b>${escHtml(tt.p2_email)}</b>) : l'invitation t'attend dans l'app.`
-    : `Pour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (<b>${escHtml(tt.p2_email)}</b>). L'invitation t'attendra dans l'app.`;
+    ? `Votre place est réservée. Connecte-toi à Dinkeo avec ton compte (<b>${escHtml(tt.p2_email)}</b>) pour rejoindre l'équipe : tu verras l'horaire et recevras les appels de match.`
+    : `Votre place est réservée. Crée ton compte Dinkeo avec ce courriel (<b>${escHtml(tt.p2_email)}</b>) pour rejoindre l'équipe : tu verras l'horaire et recevras les appels de match.`;
   const rowHtml = rows.map((r) => `<tr><td style="padding:6px 12px 6px 0;color:#5b6b63;vertical-align:top;white-space:nowrap">${escHtml(r[0])}</td><td style="padding:6px 0;color:#1d2a24;vertical-align:top"><b>${escHtml(r[1])}</b>${r[0] === 'Adresse' && mapUrl ? ` · <a href="${mapUrl}" style="color:#2f6b4f">Voir sur la carte</a>` : ''}</td></tr>`).join('');
   const notesHtml = T.notes ? `<p style="margin:16px 0 0;padding:12px 14px;background:#f3f6f4;border-radius:10px;color:#1d2a24"><span style="color:#5b6b63;font-size:13px">Mot de l'organisateur</span><br>${escHtml(T.notes).replace(/\n/g, '<br>')}</p>` : '';
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1d2a24;max-width:560px">
@@ -69,7 +69,7 @@ async function invitePartnerByEmail(supabase: any, uid: string, tt: any, t: any,
 <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:8px 0 4px;font-size:15px">${rowHtml}</table>
 ${notesHtml}
 <p style="margin-top:18px">${confirmHtml}</p>
-<p><a href="${link}" style="display:inline-block;background:#d7f24a;color:#14261d;padding:12px 20px;border-radius:10px;font-weight:bold;text-decoration:none">Voir le tournoi et confirmer</a></p>
+<p><a href="${link}" style="display:inline-block;background:#d7f24a;color:#14261d;padding:12px 20px;border-radius:10px;font-weight:bold;text-decoration:none">Rejoindre l'équipe</a></p>
 <p style="font-size:13px;color:#5b6b63">Si tu ne connais pas ${who}, tu peux ignorer ce courriel : aucun compte n'a été créé.</p>
 </div>`;
   const text = [
@@ -78,7 +78,7 @@ ${notesHtml}
     ...rows.map((r) => `${r[0]} : ${r[1]}`),
     ...(mapUrl ? ['Carte : ' + mapUrl] : []),
     ...(T.notes ? ['', "Mot de l'organisateur :", String(T.notes)] : []), '',
-    hasAccount ? `Pour confirmer ta participation, connecte-toi à Dinkeo avec ton compte (${tt.p2_email}) : l'invitation t'attend dans l'app :` : `Pour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (${tt.p2_email}). L'invitation t'attendra dans l'app :`,
+    hasAccount ? `Votre place est réservée. Connecte-toi à Dinkeo avec ton compte (${tt.p2_email}) pour rejoindre l'équipe :` : `Votre place est réservée. Crée ton compte Dinkeo avec ce courriel (${tt.p2_email}) pour rejoindre l'équipe :`,
     link, '',
     `Si tu ne connais pas ${tt.p1_name || 'cette personne'}, tu peux ignorer ce courriel.`,
   ].join('\n');
@@ -237,14 +237,14 @@ async function tournamentNotify(supabase: any, uid: string, teamId: string, kind
   const toAdmins = [...admins].filter((id) => id !== uid);
   if (kind === 'registered' && isMember) {
     out.push([toAdmins, 'Nouvelle inscription au tournoi', `${team} · ${div} (${t.name})${tt.status === 'waitlist' ? " · liste d'attente" : ''}`, 'admin_alerts']);
-    if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ouvre Dinkeo pour confirmer.`, null]);
+    if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ta place est réservée : ouvre Dinkeo pour rejoindre l'équipe.`, null]);
     if (!solo && tt.p2_email) emailed = await invitePartnerByEmail(supabase, uid, tt, t, div);
   } else if (kind === 'partner_email' && tt.p1_profile === uid && !solo) {
     // Courriel du partenaire corrigé après l'inscription : l'invitation repart, sans nouvel avis aux organisateurs.
-    if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ouvre Dinkeo pour confirmer.`, null]);
+    if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ta place est réservée : ouvre Dinkeo pour rejoindre l'équipe.`, null]);
     if (tt.p2_email) emailed = await invitePartnerByEmail(supabase, uid, tt, t, div);
   } else if (kind === 'partner_accepted' && isMember) {
-    out.push([[tt.p1_profile], 'Partenaire confirmé', `${tt.p2_name} a confirmé votre inscription à ${t.name} (${div}).`, null]);
+    out.push([[tt.p1_profile], 'Ton partenaire a rejoint l\'équipe', `${tt.p2_name} a rejoint votre équipe pour ${t.name} (${div}).`, null]);
   } else if (kind === 'partner_declined' && isMember) {
     out.push([[tt.p1_profile], 'Partenaire non disponible', `${tt.p2_name} ne peut pas jouer à ${t.name}. Ton inscription est retirée : tu peux t'inscrire de nouveau avec un autre partenaire.`, null]);
     out.push([toAdmins, 'Équipe retirée du tournoi', `${team} · ${div} (${t.name}) : le partenaire a refusé.`, 'admin_alerts']);
