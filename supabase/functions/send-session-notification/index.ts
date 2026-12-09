@@ -13,6 +13,7 @@
 // Une inscription individuelle (formule « partenaires qui changent ») n'a pas de joueur 2.
 // Chaque envoi est aussi gardé 14 jours dans l'historique de la cloche (notif_inbox),
 // et peut créer une annonce d'accueil (welcome: true, admins et organisateurs seulement).
+// Annonce à réponse obligatoire : choices (2 à 4 réponses) + required: true ; elle reste 45 jours.
 //
 // Inscription à un tournoi avec le courriel d'un partenaire : un courriel d'invitation lui est envoyé
 // (avec compte : se connecter pour confirmer ; sans compte : créer son compte avec ce courriel) par Resend (une seule fois par équipe, 10 par jour et par joueur au plus).
@@ -274,7 +275,7 @@ Deno.serve(async (req) => {
     const { data: userData, error: userError } = await supabaseAuth.auth.getUser();
     if (userError || !userData?.user) return json({ error: 'Non authentifié' }, 401);
 
-    const { league_id, league_ids, profile_id, organization_id, profile_ids, audience, category, title, body, url, welcome, inbox, tournament_team_id, kind, match_id } = await req.json();
+    const { league_id, league_ids, profile_id, organization_id, profile_ids, audience, category, title, body, url, welcome, inbox, tournament_team_id, kind, match_id, choices, required } = await req.json();
     if (match_id && (kind === 'called' || kind === 'prepare')) return await tournamentCallNotify(createClient(SUPABASE_URL, SERVICE_ROLE_KEY), userData.user.id, String(match_id), String(kind));
     if (tournament_team_id) return await tournamentNotify(createClient(SUPABASE_URL, SERVICE_ROLE_KEY), userData.user.id, String(tournament_team_id), String(kind || ''));
     if (!league_id && !profile_id && !organization_id) return json({ error: 'league_id, profile_id ou organization_id requis' }, 400);
@@ -470,13 +471,18 @@ Deno.serve(async (req) => {
       await supabase.from('notif_inbox').delete().lt('created_at', new Date(Date.now() - 14 * 86400000).toISOString());
     }
     // Annonce d'accueil : affichée à l'ouverture de l'app pour tous les destinataires (14 jours).
+    // Avec 2 à 4 choix de réponse et required: true, la réponse est obligatoire et l'annonce reste 45 jours.
     if (welcome === true && (profile.role === 'admin' || organizerOk) && allTargets.length) {
       const { data: me } = await supabase.from('profiles').select('display_name, email').eq('id', userData.user.id).single();
       const author = (me && (me.display_name || String(me.email || '').split('@')[0])) || null;
-      const { error: wErr } = await supabase.from('welcome_announcements').insert({
+      const ch = Array.isArray(choices) ? [...new Set(choices.map((c: unknown) => String(c || '').trim().slice(0, 80)).filter(Boolean))].slice(0, 4) : [];
+      const ask = required === true && ch.length >= 2;
+      const row: Record<string, unknown> = {
         organization_id: orgId, title: finalTitle, body: finalBody, author_name: author,
         created_by: userData.user.id, target_profiles: allTargets,
-      });
+      };
+      if (ask) { row.choices = ch; row.required = true; row.expires_at = new Date(Date.now() + 45 * 86400000).toISOString(); }
+      const { error: wErr } = await supabase.from('welcome_announcements').insert(row);
       if (wErr) console.error('annonce accueil', wErr.message);
       await supabase.from('welcome_announcements').delete().lt('expires_at', new Date().toISOString());
     }
