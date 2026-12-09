@@ -49,15 +49,39 @@ async function invitePartnerByEmail(supabase: any, uid: string, tt: any, t: any,
   const { data: claim } = await supabase.from('tournament_teams').update({ partner_invited_at: new Date().toISOString() }).eq('id', tt.id).is('partner_invited_at', null).select('id');
   if (!claim || !claim.length) return false;
   const link = 'https://dinkeo.ca/?t=' + t.id;
-  const who = escHtml(tt.p1_name || 'Un joueur'), tn = escHtml(t.name), dn = escHtml(div), pn = escHtml(tt.p2_name || '');
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1d2a24;max-width:520px">
+  // Détails du tournoi pour le courriel : date, heure de la catégorie, lieu, adresse, prix, date limite, organisateur.
+  const { data: full } = await supabase.from('tournaments').select('name, event_date, end_date, start_time, venue, address, reg_deadline, notes, settings').eq('id', t.id).maybeSingle();
+  const { data: dv } = await supabase.from('tournament_divisions').select('period').eq('id', tt.division_id).maybeSingle();
+  const { data: org } = await supabase.from('organizations').select('name').eq('id', t.organization_id).maybeSingle();
+  const T = full || {};
+  const rows = mailRows(T, dv && dv.period, tt).map((r) => (r[0] === 'Catégorie' ? [r[0], div] : r) as [string, string]);
+  const mapUrl = T.venue || T.address ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([T.venue, T.address].filter(Boolean).join(', ')) : '';
+  const orgName = (org && org.name) || '';
+  const who = escHtml(tt.p1_name || 'Un joueur'), tn = escHtml(t.name), pn = escHtml(tt.p2_name || '');
+  const confirmHtml = hasAccount
+    ? `Pour confirmer ta participation, connecte-toi à Dinkeo avec ton compte (<b>${escHtml(tt.p2_email)}</b>) : l'invitation t'attend dans l'app.`
+    : `Pour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (<b>${escHtml(tt.p2_email)}</b>). L'invitation t'attendra dans l'app.`;
+  const rowHtml = rows.map((r) => `<tr><td style="padding:6px 12px 6px 0;color:#5b6b63;vertical-align:top;white-space:nowrap">${escHtml(r[0])}</td><td style="padding:6px 0;color:#1d2a24;vertical-align:top"><b>${escHtml(r[1])}</b>${r[0] === 'Adresse' && mapUrl ? ` · <a href="${mapUrl}" style="color:#2f6b4f">Voir sur la carte</a>` : ''}</td></tr>`).join('');
+  const notesHtml = T.notes ? `<p style="margin:16px 0 0;padding:12px 14px;background:#f3f6f4;border-radius:10px;color:#1d2a24"><span style="color:#5b6b63;font-size:13px">Mot de l'organisateur</span><br>${escHtml(T.notes).replace(/\n/g, '<br>')}</p>` : '';
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1d2a24;max-width:560px">
 <p>Bonjour${pn ? ' ' + pn : ''},</p>
-<p><b>${who}</b> t'a inscrit(e) comme partenaire au tournoi <b>${tn}</b>, catégorie <b>${dn}</b>.</p>
-<p>${hasAccount ? `Pour confirmer ta participation, connecte-toi à Dinkeo avec ton compte (<b>${escHtml(tt.p2_email)}</b>) : l'invitation t'attend dans l'app.` : `Pour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (<b>${escHtml(tt.p2_email)}</b>). L'invitation t'attendra dans l'app.`}</p>
+<p><b>${who}</b> t'a inscrit(e) comme partenaire au tournoi <b>${tn}</b>${orgName ? ` organisé par ${escHtml(orgName)}` : ''}.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:8px 0 4px;font-size:15px">${rowHtml}</table>
+${notesHtml}
+<p style="margin-top:18px">${confirmHtml}</p>
 <p><a href="${link}" style="display:inline-block;background:#d7f24a;color:#14261d;padding:12px 20px;border-radius:10px;font-weight:bold;text-decoration:none">Voir le tournoi et confirmer</a></p>
 <p style="font-size:13px;color:#5b6b63">Si tu ne connais pas ${who}, tu peux ignorer ce courriel : aucun compte n'a été créé.</p>
 </div>`;
-  const text = `Bonjour${tt.p2_name ? ' ' + tt.p2_name : ''},\n\n${tt.p1_name || 'Un joueur'} t'a inscrit(e) comme partenaire au tournoi ${t.name}, catégorie ${div}.\n\n${hasAccount ? `Pour confirmer ta participation, connecte-toi à Dinkeo avec ton compte (${tt.p2_email}) : l'invitation t'attend dans l'app :` : `Pour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (${tt.p2_email}). L'invitation t'attendra dans l'app :`}\n${link}\n\nSi tu ne connais pas ${tt.p1_name || 'cette personne'}, tu peux ignorer ce courriel.`;
+  const text = [
+    `Bonjour${tt.p2_name ? ' ' + tt.p2_name : ''},`, '',
+    `${tt.p1_name || 'Un joueur'} t'a inscrit(e) comme partenaire au tournoi ${t.name}${orgName ? ' organisé par ' + orgName : ''}.`, '',
+    ...rows.map((r) => `${r[0]} : ${r[1]}`),
+    ...(mapUrl ? ['Carte : ' + mapUrl] : []),
+    ...(T.notes ? ['', "Mot de l'organisateur :", String(T.notes)] : []), '',
+    hasAccount ? `Pour confirmer ta participation, connecte-toi à Dinkeo avec ton compte (${tt.p2_email}) : l'invitation t'attend dans l'app :` : `Pour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (${tt.p2_email}). L'invitation t'attendra dans l'app :`,
+    link, '',
+    `Si tu ne connais pas ${tt.p1_name || 'cette personne'}, tu peux ignorer ce courriel.`,
+  ].join('\n');
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -75,6 +99,37 @@ async function invitePartnerByEmail(supabase: any, uid: string, tt: any, t: any,
     await supabase.from('tournament_teams').update({ partner_invited_at: null }).eq('id', tt.id);
     return false;
   }
+}
+
+// ---- Courriel d'invitation : lignes de détails (date, heure, lieu, adresse, prix, date limite).
+function frDate(iso: string, withYear = true) {
+  try { return new Date(iso + 'T12:00:00Z').toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'long', year: withYear ? 'numeric' : undefined, timeZone: 'UTC' }); } catch { return iso; }
+}
+function frHour(hm: unknown) { const m = /^(\d{1,2}):(\d{2})/.exec(String(hm || '')); if (!m) return ''; return parseInt(m[1], 10) + ' h' + (m[2] !== '00' ? ' ' + m[2] : ''); }
+function frMoney(v: number) { return (Math.round(v * 100) / 100).toFixed(2).replace('.', ',').replace(',00', '') + ' $'; }
+// deno-lint-ignore no-explicit-any
+function mailRows(T: any, period: string | null | undefined, tt: any): [string, string][] {
+  const rows: [string, string][] = [];
+  rows.push(['Catégorie', '']);
+  rows.push(['Équipe', `${tt.p1_name || '?'} et ${tt.p2_name || '?'}`]);
+  // Jour et heure de la catégorie (clé « AAAA-MM-JJ|HHMM »), sinon date et heure du tournoi.
+  const m = /^(\d{4}-\d{2}-\d{2})\|(\d{4})$/.exec(String(period || ''));
+  if (m) rows.push(['Date', frDate(m[1])]), rows.push(['Heure', 'Dès ' + frHour(m[2].slice(0, 2) + ':' + m[2].slice(2))]);
+  else if (T.event_date) {
+    rows.push(['Date', T.end_date && T.end_date > T.event_date ? `Du ${frDate(T.event_date, false)} au ${frDate(T.end_date)}` : frDate(T.event_date)]);
+    if (T.start_time) rows.push(['Heure', 'Dès ' + frHour(T.start_time)]);
+  }
+  if (T.venue) rows.push(['Lieu', String(T.venue)]);
+  if (T.address) rows.push(['Adresse', String(T.address)]);
+  const pay = T.settings && T.settings.pay;
+  if (pay) {
+    const a = parseFloat(pay.amount) > 0 ? parseFloat(pay.amount) : 0, b = parseFloat(pay.amount_nm) > 0 ? parseFloat(pay.amount_nm) : 0;
+    const unit = pay.unit === 'player' ? ' par joueur' : ' par équipe';
+    if (a && b && a !== b) rows.push(['Prix', `${frMoney(a)}${unit} (membre) · ${frMoney(b)} (non-membre)`]);
+    else if (a || b) rows.push(['Prix', frMoney(a || b) + unit]);
+  }
+  if (T.reg_deadline) rows.push(['Inscriptions jusqu\'au', frDate(T.reg_deadline)]);
+  return rows;
 }
 
 // Abonnement à retirer : disparu (410 / 404), ou fait avec l'ancienne clé publique (changée le 4 décembre 2026)

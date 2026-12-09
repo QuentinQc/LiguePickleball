@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 684">
+<meta name="app-build" content="Version 685">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3317,6 +3317,9 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tr-meta{display:flex;flex-wrap:wrap;gap:6px;}
 .tr-meta span{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid var(--line-soft);color:var(--text);}
 .tr-meta span.hot{border-color:rgba(233,106,60,.55);color:#ffb08f;}
+.tr-meta .tr-addr{font-weight:inherit;display:inline;min-width:0;}
+.tr-meta span svg{flex:none;}
+.tr-meta span a{color:inherit;text-decoration:underline;text-decoration-color:var(--muted);text-underline-offset:2px;overflow-wrap:anywhere;}
 .tr-meta svg{width:14px;height:14px;flex:none;color:var(--ball);}
 .tr-steps{display:flex;gap:6px;margin:0 0 14px;}
 .tr-steps span{flex:1;display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:var(--muted);padding:0 0 9px;border-bottom:3px solid var(--line-soft-strong);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -12260,6 +12263,7 @@ function openTournEvent(tid){
     ${tournField('Nom du tournoi', `<input id="tfName" maxlength="80" value="${escapeHTML(t.name || '')}">`)}
     ${tournDatesHTML(t, t)}
     ${tournField('Lieu', `<input id="tfVenue" maxlength="120" value="${escapeHTML(t.venue || '')}" placeholder="Centre Pickleball Jonquière">`)}
+    ${tournField('Adresse', `<input id="tfAddr" maxlength="160" value="${escapeHTML(t.address || '')}" placeholder="2655, boul. du Royaume, Jonquière">`, 'Facultatif. Affichée aux joueurs avec un lien vers la carte, et dans le courriel d\'invitation.')}
     ${tcfgFoot(tid, 'saveTournEvent')}</div>`;
   setModal({ kind:'content', title:'Événement', htmlContent: html }); render();
 }
@@ -12268,7 +12272,7 @@ async function saveTournEvent(tid){
   const name = tfVal('tfName'); if(!name){ showToast('Donne un nom au tournoi', true); return; }
   const dt = tournDatesRead(); if(dt.err){ showToast(dt.err, true); return; }
   const oldT = { event_date: t.event_date, end_date: t.end_date };
-  const ok = await tcfgSave(tid, { name: name, event_date: dt.event_date, end_date: dt.end_date, venue: tfVal('tfVenue') || null }, null);
+  const ok = await tcfgSave(tid, { name: name, event_date: dt.event_date, end_date: dt.end_date, venue: tfVal('tfVenue') || null, address: tfVal('tfAddr') || null }, null);
   if(!ok) return;
   let lost = 0;
   if(oldT.event_date && (oldT.event_date !== dt.event_date || (oldT.end_date || null) !== (dt.end_date || null))) lost = await tournShiftDays(t, oldT, dt.event_date, dt.end_date);
@@ -15605,6 +15609,7 @@ function openTournForm(id){
     ${tournField('Nom du tournoi', `<input id="tfName" maxlength="80" value="${escapeHTML(v.name || '')}" placeholder="Omnium d'hiver 2027">`)}
     ${tournDatesHTML(v, t)}
     ${tournField('Lieu', `<input id="tfVenue" maxlength="120" value="${escapeHTML(v.venue || '')}" placeholder="Centre Pickleball Saguenay">`)}
+    ${tournField('Adresse', `<input id="tfAddr" maxlength="160" value="${escapeHTML(v.address || '')}" placeholder="2655, boul. du Royaume, Jonquière">`, 'Facultatif. Affichée aux joueurs avec un lien vers la carte, et dans le courriel d\'invitation.')}
     ${t ? `${tournField('Terrains', `<input id="tfCourts" maxlength="400" value="${escapeHTML((Array.isArray(v.courts) ? v.courts : []).join(', '))}" placeholder="Pulsar, P3B, Optique Santé">`, 'Noms séparés par des virgules. Ils serviront à l\'horaire.')}
     <div class="tn-grp"><div class="tn-grp-t">Inscriptions</div>
       ${tournSeg('tfStatus', [['draft','<b>Brouillon</b><small>Invisible au public</small>'],['open','<b>Ouvertes</b><small>Le lien fonctionne</small>'],['closed','<b>Fermées</b><small>Plus d\'inscriptions</small>'],['done','<b>Terminé</b><small>Tournoi joué</small>']], v.status, null, 'tn-seg-st')}
@@ -15690,7 +15695,7 @@ async function tournSave(id){
   const dt = tournDatesRead(); if(dt.err){ showToast(dt.err, true); return; }
   const row = {
     name: name, event_date: dt.event_date, end_date: dt.end_date,
-    venue: tfVal('tfVenue') || null, courts: tfVal('tfCourts').split(',').map(function(s){ return s.trim(); }).filter(Boolean).slice(0, 40),
+    venue: tfVal('tfVenue') || null, address: tfVal('tfAddr') || null, courts: tfVal('tfCourts').split(',').map(function(s){ return s.trim(); }).filter(Boolean).slice(0, 40),
     pool_points: parseInt(tfVal('tfPool'), 10) || 11, bracket_points: parseInt(tfVal('tfBracket'), 10) || 15, final_best_of: parseInt(tfVal('tfFinal'), 10) || 3,
     status: status, reg_open: status === 'open', reg_deadline: tfVal('tfDeadline') || null, notes: tfVal('tfNotes') || null, updated_at: new Date().toISOString()
   };
@@ -16555,13 +16560,15 @@ function trIco(k){
     tag:'<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>', clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' };
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[k] || ''}</svg>`;
 }
+// Lien vers la carte (Google Maps) à partir du lieu et de l'adresse du tournoi.
+function tournMapUrl(p){ return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([p && p.venue, p && p.address].filter(Boolean).join(', ')); }
 // En-tête : le tournoi, ses infos clés, en grand.
 function trHeroHTML(p, compact){
   if(compact) return `<div class="tr-hero sm"><div class="tn-k">${escapeHTML(p.organization || 'Tournoi')}</div><h3>${escapeHTML(p.name)}</h3></div>`;
   const pay = tournPay(p), dl = trDeadline(p);
   const chips = [
     `<span>${trIco('cal')}${escapeHTML(tournDateLabel(p))}${tournHoursTxt(p) ? ' · ' + escapeHTML(tournHoursTxt(p).toLowerCase()) : ''}</span>`,
-    p.venue ? `<span>${trIco('pin')}${escapeHTML(p.venue)}</span>` : '',
+    p.venue || p.address ? `<span>${trIco('pin')}<b class="tr-addr">${escapeHTML(p.venue || '')}${p.address ? (p.venue ? ' · ' : '') + `<a href="${tournMapUrl(p)}" target="_blank" rel="noopener">${escapeHTML(p.address)}</a>` : ''}</b></span>` : '',
     pay && pay.amount ? `<span>${trIco('tag')}${escapeHTML(tournPayRangeTxt(pay))}</span>` : '',
     dl ? `<span class="${/plus que|dernier/.test(dl) ? 'hot' : ''}">${trIco('clock')}${escapeHTML(dl)}</span>` : ''
   ].filter(Boolean).join('');
@@ -16863,7 +16870,7 @@ function tournIcs(){
   const mine = trMines(p).map(function(m){ const x = trDiv(p, m.division_id); return x ? x.name : ''; }).filter(Boolean);
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dinkeo//Tournoi//FR', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
     'UID:' + p.id + '@dinkeo.ca', 'DTSTAMP:' + now, 'DTSTART:' + d(p.event_date, p.start_time), 'DTEND:' + d(p.end_date || p.event_date, p.end_time || '17:00'),
-    'SUMMARY:' + esc(p.name), p.venue ? 'LOCATION:' + esc(p.venue) : '', 'DESCRIPTION:' + esc((mine.length ? 'Catégories : ' + mine.join(', ') + '\n' : '') + tournLink(p.id)), 'URL:' + tournLink(p.id),
+    'SUMMARY:' + esc(p.name), p.venue || p.address ? 'LOCATION:' + esc([p.venue, p.address].filter(Boolean).join(', ')) : '', 'DESCRIPTION:' + esc((mine.length ? 'Catégories : ' + mine.join(', ') + '\n' : '') + tournLink(p.id)), 'URL:' + tournLink(p.id),
     'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
   const a = document.createElement('a');
   a.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
