@@ -6,7 +6,7 @@
 // Les organisateurs de ligue (league_organizers) peuvent envoyer pour leurs ligues
 // et sont les seuls à recevoir les alertes « admins » de leurs ligues (les admins de
 // l'organisation seulement si la ligue n'a aucun organisateur).
-// Tournois : tournament_team_id + kind (registered, partner_accepted, partner_declined,
+// Tournois : tournament_team_id + kind (registered, partner_email, partner_accepted, partner_declined,
 // withdrawn, promoted, paid) — messages rédigés ici, destinataires tirés de l'équipe.
 // Matchs de tournoi : match_id + kind (called : match appelé sur un terrain ; prepare :
 // « Prépare-toi », envoyé une seule fois par match grâce à prep_notified_at).
@@ -239,6 +239,10 @@ async function tournamentNotify(supabase: any, uid: string, teamId: string, kind
     out.push([toAdmins, 'Nouvelle inscription au tournoi', `${team} · ${div} (${t.name})${tt.status === 'waitlist' ? " · liste d'attente" : ''}`, 'admin_alerts']);
     if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ouvre Dinkeo pour confirmer.`, null]);
     if (!solo && tt.p2_email) emailed = await invitePartnerByEmail(supabase, uid, tt, t, div);
+  } else if (kind === 'partner_email' && tt.p1_profile === uid && !solo) {
+    // Courriel du partenaire corrigé après l'inscription : l'invitation repart, sans nouvel avis aux organisateurs.
+    if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ouvre Dinkeo pour confirmer.`, null]);
+    if (tt.p2_email) emailed = await invitePartnerByEmail(supabase, uid, tt, t, div);
   } else if (kind === 'partner_accepted' && isMember) {
     out.push([[tt.p1_profile], 'Partenaire confirmé', `${tt.p2_name} a confirmé votre inscription à ${t.name} (${div}).`, null]);
   } else if (kind === 'partner_declined' && isMember) {

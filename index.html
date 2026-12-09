@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 685">
+<meta name="app-build" content="Version 686">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3368,6 +3368,14 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tr-revs{display:flex;flex-direction:column;border:1px solid var(--line-soft-strong);border-radius:16px;overflow:hidden;}
 .tr-rev{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;}
 .tr-rev + .tr-rev{border-top:1px solid var(--line-soft);}
+.tr-rev-mail{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere;}
+.tr-rev-mail b{color:var(--ball);font-weight:600;}
+.tr-rev-mail.none{font-style:italic;}
+.tr-pe-hint{margin:-4px 2px 8px;font-size:13px;color:#ffcf8a;}
+.tr-pe-hint b{color:var(--text);}
+.tr-mine-mail{margin:6px 0 0;color:var(--muted);overflow-wrap:anywhere;}
+.tr-mine-mail b{color:var(--text);font-weight:600;}
+.tr-mail-edit{margin-top:10px;}
 .tr-rev > div{min-width:0;display:flex;flex-direction:column;gap:2px;}
 .tr-rev b{font-size:15px;}
 .tr-rev small{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere;}
@@ -16670,7 +16678,8 @@ function trPartnersHTML(R, p){
     return `<section class="tr-pcard">
       <div class="tr-pcard-h"><b>${escapeHTML(d.name)}</b>${trWhen(p, d) ? `<span>${escapeHTML(trWhen(p, d))}</span>` : ''}</div>
       ${same.length ? `<div class="tr-same">${same.map(function(o){ return `<button type="button" onclick="trSame('${d.id}','${o.id}')">Comme en ${escapeHTML(o.name)} : ${escapeHTML(R.sel[o.id].pn)}</button>`; }).join('')}</div>` : ''}
-      <div class="tn-row2">${tournField('Nom du partenaire', `<input id="trPn_${d.id}" maxlength="60" autocomplete="off" value="${escapeHTML(f.pn || '')}" oninput="TREG.sel['${d.id}'].pn=this.value" placeholder="Prénom et nom">`)}${tournField('Son courriel', `<input id="trPe_${d.id}" type="email" inputmode="email" autocomplete="off" maxlength="120" value="${escapeHTML(f.pe || '')}" oninput="TREG.sel['${d.id}'].pe=this.value" placeholder="Pour qu'il ou elle confirme">`)}</div>
+      <div class="tn-row2">${tournField('Nom du partenaire', `<input id="trPn_${d.id}" maxlength="60" autocomplete="off" value="${escapeHTML(f.pn || '')}" oninput="TREG.sel['${d.id}'].pn=this.value" placeholder="Prénom et nom">`)}${tournField('Son courriel', `<input id="trPe_${d.id}" type="email" inputmode="email" autocomplete="off" maxlength="120" value="${escapeHTML(f.pe || '')}" oninput="trPeInput('${d.id}', this.value)" placeholder="Pour qu'il ou elle confirme">`)}</div>
+      <p class="tr-pe-hint" id="trPeHint_${d.id}" ${trPeHintHTML(d.id, f.pe) ? '' : 'hidden'}>${trPeHintHTML(d.id, f.pe)}</p>
       ${perPlayer ? `<div class="tr-ptariff">${trTariffHTML(pay0, f.pm, "trPMember.bind(null,'" + d.id + "')", 'Tarif de ton partenaire')}</div>` : ''}
     </section>`;
   }).join('');
@@ -16680,6 +16689,42 @@ function trPartnersHTML(R, p){
     ${cards}
     ${solo.length ? `<p class="small" style="color:var(--muted);margin:4px 2px 0;">${escapeHTML(solo.map(function(d){ return d.name; }).join(', '))} : inscription individuelle, pas de partenaire à indiquer.</p>` : ''}
     ${trFootHTML('<button type="button" class="btn btn-secondary" onclick="trBack()">Retour</button>', '<button type="button" class="btn btn-primary" onclick="trNext()">Continuer</button>')}`;
+}
+// Fautes de frappe courantes dans le domaine d'un courriel : propose la bonne orthographe.
+const TR_MAIL_DOMAINS = ['gmail.com','hotmail.com','hotmail.ca','hotmail.fr','outlook.com','outlook.fr','live.ca','live.com','msn.com','yahoo.com','yahoo.ca','yahoo.fr','icloud.com','me.com','videotron.ca','globetrotter.net','cgocable.ca','sympatico.ca','bell.net','telus.net','cooptel.qc.ca','derytele.com'];
+function trEditDist(a, b){
+  if(Math.abs(a.length - b.length) > 2) return 9;
+  const d = []; for(let i = 0; i <= a.length; i++){ d.push([i]); }
+  for(let j = 1; j <= b.length; j++) d[0][j] = j;
+  for(let i = 1; i <= a.length; i++) for(let j = 1; j <= b.length; j++){
+    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    if(i > 1 && j > 1 && a[i-1] === b[j-2] && a[i-2] === b[j-1]) d[i][j] = Math.min(d[i][j], d[i-2][j-2] + 1);
+  }
+  return d[a.length][b.length];
+}
+function trMailTypo(e){
+  const m = /^([^\s@]+)@([^\s@]+)$/.exec(String(e || '').trim().toLowerCase()); if(!m) return '';
+  let dom = m[2];
+  if(TR_MAIL_DOMAINS.indexOf(dom) !== -1) return '';
+  const fixedTld = dom.replace(/\.(con|cmo|ocm|vom|xom|comm|co)$/, '.com').replace(/\.(cs|caa)$/, '.ca');
+  if(TR_MAIL_DOMAINS.indexOf(fixedTld) !== -1) return m[1] + '@' + fixedTld;
+  let best = '', bd = 3;
+  TR_MAIL_DOMAINS.forEach(function(d){ const x = trEditDist(dom, d); if(x < bd){ bd = x; best = d; } });
+  return best && bd <= (dom.length > 8 ? 2 : 1) ? m[1] + '@' + best : '';
+}
+function trPeHintHTML(divId, pe){
+  const s = trMailTypo(pe);
+  return s ? `Voulais-tu dire <b>${escapeHTML(s)}</b> ? <button type="button" class="tn-linkbtn" onclick="trPeFix('${divId}')">Corriger</button>` : '';
+}
+function trPeInput(divId, v){
+  const R = TREG; if(!R || !R.sel[divId]) return;
+  R.sel[divId].pe = v;
+  const h = document.getElementById('trPeHint_' + divId); if(h){ const html = trPeHintHTML(divId, v); h.innerHTML = html; h.hidden = !html; }
+}
+function trPeFix(divId){
+  const R = TREG; if(!R || !R.sel[divId]) return;
+  const s = trMailTypo(R.sel[divId].pe); if(!s) return;
+  R.sel[divId].pe = s; R.sel[divId].peOk = s; R.err = ''; render();
 }
 function trPMember(divId, v){ const R = TREG; if(!R || !R.sel[divId]) return; R.sel[divId].pm = !!v; R.err = ''; render(); }
 function trSame(toId, fromId){ const R = TREG; if(!R || !R.sel[toId] || !R.sel[fromId]) return; R.sel[toId].pn = R.sel[fromId].pn; R.sel[toId].pe = R.sel[fromId].pe; if(typeof R.sel[fromId].pm === 'boolean') R.sel[toId].pm = R.sel[fromId].pm; R.err = ''; render(); }
@@ -16694,7 +16739,9 @@ function trReviewHTML(R, p){
     const due = pay0 && pay0.amount ? trDue(pay0, solo, R.member, f.pm) : 0;
     if(!full) trPayers(pay0, solo, R.member, f.pm).forEach(function(m){ payers.push(m); });
     const who = solo ? 'Inscription individuelle' + tag(R.member) : 'Toi' + tag(R.member) + ' et ' + String(f.pn || '').trim() + (pay0 && pay0.unit === 'player' ? tag(f.pm) : '');
-    return `<div class="tr-rev"><div><b>${escapeHTML(d.name)}</b><small>${escapeHTML([trWhen(p, d), who].filter(Boolean).join(' · '))}</small></div><div class="tr-rev-r"><em class="${full ? 'w' : 'ok'}">${full ? 'Liste d\'attente' : 'Place disponible'}</em>${due && !full ? `<span class="tr-amt">${escapeHTML(tournMoney(due))}</span>` : ''}</div></div>`;
+    const pe = solo ? '' : String(f.pe || '').trim().toLowerCase();
+    const mail = solo ? '' : pe ? `<span class="tr-rev-mail">L'invitation partira à <b>${escapeHTML(pe)}</b></span>` : `<span class="tr-rev-mail none">Aucun courriel : tu lui enverras le lien à la fin</span>`;
+    return `<div class="tr-rev"><div><b>${escapeHTML(d.name)}</b><small>${escapeHTML([trWhen(p, d), who].filter(Boolean).join(' · '))}</small>${mail}</div><div class="tr-rev-r"><em class="${full ? 'w' : 'ok'}">${full ? 'Liste d\'attente' : 'Place disponible'}</em>${due && !full ? `<span class="tr-amt">${escapeHTML(tournMoney(due))}</span>` : ''}</div></div>`;
   }).join('');
   const needMe = dual && R.member === null;
   const groups = pay0 && pay0.amount ? trPayGroups(pay0, payers) : [];
@@ -16725,6 +16772,8 @@ function trNext(){
       if(!pn){ R.err = 'Indique ton partenaire en ' + d.name + '.'; return true; }
       if(pe && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pe)){ R.err = 'Le courriel de ton partenaire en ' + d.name + ' ne semble pas valide.'; return true; }
       if(pe && pe === me){ R.err = 'En ' + d.name + ', le courriel du partenaire doit être différent du tien.'; return true; }
+      // Faute de frappe probable dans le domaine : on prévient une fois ; « Continuer » à nouveau garde le courriel tel quel.
+      if(pe && trMailTypo(pe) && f.peOk !== pe){ f.peOk = pe; R.err = 'Vérifie le courriel de ton partenaire en ' + d.name + ' : voulais-tu dire ' + trMailTypo(pe) + ' ? Touche « Corriger », ou « Continuer » pour le garder tel quel.'; return true; }
       if(dual && pay0.unit === 'player' && typeof f.pm !== 'boolean'){ R.err = 'Indique le tarif de ton partenaire en ' + d.name + ' : membre ou non-membre.'; return true; }
       return false;
     });
@@ -16818,12 +16867,20 @@ function trMinesHTML(p, mines){
     ];
     if(pay0) st.push({ on: !!m.paid, w: !m.paid, t: m.paid ? 'Payé' : 'À payer' + (due ? ' · ' + tournMoney(due) : '') });
     const acts = [];
+    const canMail = !solo && !m.partner_confirmed && iAmP1;
+    const editing = canMail && VIEW.trMailEdit === m.id;
+    const mailBlock = !canMail ? '' : editing
+      ? `<div class="tr-mail-edit">${tournField('Courriel de ' + escapeHTML(String(m.p2_name || 'ton partenaire').split(' ')[0]), `<input id="trMailEd_${m.id}" type="email" inputmode="email" autocomplete="off" maxlength="120" value="${escapeHTML(m.p2_email || '')}" oninput="trMailEdHint('${m.id}', this.value)">`)}
+          <p class="tr-pe-hint" id="trMailEdHint_${m.id}" hidden></p>
+          <div class="tr-mine-acts"><button type="button" class="btn btn-secondary" onclick="VIEW.trMailEdit=null;render()">Annuler</button><button type="button" class="btn btn-primary" onclick="trMailSave('${m.id}', this)">Enregistrer et renvoyer l'invitation</button></div></div>`
+      : `<p class="small tr-mine-mail">${m.p2_email ? 'Invitation envoyée à <b>' + escapeHTML(m.p2_email) + '</b>' : 'Aucun courriel indiqué pour ton partenaire'} · <button type="button" class="tn-linkbtn" onclick="VIEW.trMailEdit='${m.id}';render();setTimeout(function(){ const el = document.getElementById('trMailEd_${m.id}'); if(el) el.focus(); }, 40)">${m.p2_email ? 'Corriger' : 'Ajouter'}</button></p>`;
     if(!solo && !m.partner_confirmed && iAmP1) acts.push(`<button type="button" class="btn btn-secondary" onclick="trShare('${p.id}')">Relancer ${escapeHTML(String(m.p2_name || '').split(' ')[0])}</button>`);
     if(p.stripe && pay0 && pay0.amount && !m.paid && !wait && iAmP1) acts.push(`<button type="button" class="btn btn-primary" onclick="trPayCard('${m.id}', this)">Payer par carte${due ? ' · ' + escapeHTML(tournMoney(due)) : ''}</button>`);
     else if(pay0 && pay0.url && !m.paid && !wait && iAmP1) acts.push(trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]));
     const detail = dual ? trPayDetail(pay0, groups) : '';
     return `<section class="tr-mine"><div class="tr-mine-h"><b>${escapeHTML(d.name || '')}</b>${trWhen(p, d) ? `<span>${escapeHTML(trWhen(p, d))}</span>` : ''}</div>
       <p class="small" style="margin:4px 0 0;color:var(--muted);">${solo ? 'Nouveau partenaire à chaque ronde' : 'Avec ' + escapeHTML(iAmP1 ? m.p2_name : m.p1_name)}</p>
+      ${mailBlock}
       <div class="tr-prog">${st.map(function(x){ return `<span class="${x.w ? 'w' : x.on ? 'ok' : ''}"><i aria-hidden="true">${x.w ? '' : '✓'}</i>${escapeHTML(x.t)}</span>`; }).join('')}</div>
       ${pay0 && !m.paid && !wait && (pay0.note || detail) ? `<p class="small" style="color:var(--muted);margin:8px 0 0;">${escapeHTML([detail, pay0.note].filter(Boolean).join(' · '))}</p>` : ''}
       ${dual && !m.paid ? (function(){ const myM = iAmP1 ? m.member : m.member2; return `<p class="small" style="margin:6px 0 0;color:var(--muted);">Ton tarif : <b style="color:var(--text);">${myM === true ? 'membre' : myM === false ? 'non-membre' : 'à indiquer'}</b> · <button type="button" class="tn-linkbtn" onclick="tournChangeTariff('${m.id}','${p.id}')">Modifier</button></p>`; })() : ''}
@@ -16876,6 +16933,28 @@ function tournIcs(){
   a.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
   a.download = dupNorm(p.name || 'tournoi').replace(/[^a-z0-9]+/g, '-') + '.ics';
   document.body.appendChild(a); a.click(); a.remove();
+}
+function trMailEdHint(teamId, v){
+  const h = document.getElementById('trMailEdHint_' + teamId); if(!h) return;
+  const s = trMailTypo(v);
+  h.innerHTML = s ? `Voulais-tu dire <b>${escapeHTML(s)}</b> ? <button type="button" class="tn-linkbtn" onclick="const el = document.getElementById('trMailEd_${teamId}'); el.value = '${escapeHTML(s)}'; trMailEdHint('${teamId}', el.value)">Corriger</button>` : '';
+  h.hidden = !s;
+}
+// Corriger le courriel du partenaire après l'inscription : l'invitation repart à la nouvelle adresse.
+async function trMailSave(teamId, btn){
+  const el = document.getElementById('trMailEd_' + teamId); if(!el) return;
+  const v = String(el.value || '').trim().toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){ showToast('Ce courriel ne semble pas valide', true); el.focus(); return; }
+  if(trMailTypo(v) && el.getAttribute('data-ok') !== v){ el.setAttribute('data-ok', v); trMailEdHint(teamId, v); showToast('Vérifie le domaine : voulais-tu dire ' + trMailTypo(v) + ' ? Touche encore pour garder.', true); return; }
+  if(btn){ btn.disabled = true; btn.textContent = 'Envoi…'; }
+  const r = await sb.rpc('tournament_set_partner_email', { p_team: teamId, p_email: v });
+  const x = r && r.data;
+  if(r.error || !x || !x.ok){ if(btn){ btn.disabled = false; btn.textContent = 'Enregistrer et renvoyer l\'invitation'; } showAlert((x && x.error) || (r.error && r.error.message) || 'Impossible pour l\'instant.'); return; }
+  invokeSendNotification({ tournament_team_id: teamId, kind: 'partner_email' });
+  const R = TREG, mines = R && R.data && Array.isArray(R.data.mines) ? R.data.mines : [];
+  mines.forEach(function(m){ if(m.id === teamId) m.p2_email = x.email; });
+  VIEW.trMailEdit = null; render();
+  showToast('Invitation renvoyée à ' + x.email);
 }
 function tournWithdrawMine(teamId){
   showConfirm('Retirer ton équipe de ce tournoi ? Ton partenaire et l\'organisateur seront prévenus.', async function(){
