@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 690">
+<meta name="app-build" content="Version 691">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3371,6 +3371,20 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tr-rev-mail{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere;}
 .tr-rev-mail b{color:var(--ball);font-weight:600;}
 .tr-rev-mail.none{font-style:italic;}
+.addr-wrap{position:relative;}
+.addr-list{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:40;max-height:300px;overflow:auto;padding:6px;border-radius:16px;background:#17332a;border:1px solid var(--line-soft-strong);box-shadow:0 18px 40px rgba(0,0,0,.45);}
+.addr-list[hidden]{display:none;}
+.addr-opt{display:flex;align-items:center;gap:12px;width:100%;padding:10px;border:0;border-radius:12px;background:none;color:var(--text);text-align:left;cursor:pointer;font:inherit;}
+.addr-opt:hover,.addr-opt.on{background:rgba(255,255,255,.07);}
+.addr-ico{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:rgba(207,234,92,.12);color:var(--ball);}
+.addr-ico.k{background:rgba(255,255,255,.07);color:var(--muted);}
+.addr-ico svg{width:16px;height:16px;}
+.addr-t{display:flex;flex-direction:column;min-width:0;line-height:1.3;}
+.addr-t b{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.addr-t small{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.addr-msg{display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:13px;color:var(--muted);}
+.addr-spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line-soft-strong);border-top-color:var(--ball);animation:addrspin .8s linear infinite;}
+@keyframes addrspin{to{transform:rotate(360deg);}}
 .tr-pe-hint{display:flex;align-items:center;gap:10px;margin:-2px 0 10px;padding:8px 8px 8px 12px;border-radius:12px;background:rgba(255,207,138,.08);border:1px solid rgba(255,207,138,.22);font-size:13px;color:#ffcf8a;}
 .tr-pe-hint[hidden]{display:none;}
 .tr-pe-hint .tr-hint-txt{flex:1;min-width:0;overflow-wrap:anywhere;}
@@ -12350,7 +12364,7 @@ function openTournEvent(tid){
     ${tournField('Nom du tournoi', `<input id="tfName" maxlength="80" value="${escapeHTML(t.name || '')}">`)}
     ${tournDatesHTML(t, t)}
     ${tournField('Lieu', `<input id="tfVenue" maxlength="120" value="${escapeHTML(t.venue || '')}" placeholder="Centre Pickleball Jonquière">`)}
-    ${tournField('Adresse', `<input id="tfAddr" maxlength="160" value="${escapeHTML(t.address || '')}" placeholder="2655, boul. du Royaume, Jonquière">`, 'Facultatif. Affichée aux joueurs avec un lien vers la carte, et dans le courriel d\'invitation.')}
+    ${tournField('Adresse', `${addrInputHTML('tfAddr', t.address)}`, 'Facultatif. Affichée aux joueurs avec un lien vers la carte, et dans le courriel d\'invitation.')}
     ${tcfgFoot(tid, 'saveTournEvent')}</div>`;
   setModal({ kind:'content', title:'Événement', htmlContent: html }); render();
 }
@@ -15566,6 +15580,90 @@ function tournNextStepHTML(t, tab){
 }
 
 // ---- Créer / modifier un tournoi ----
+// ---- Adresse intelligente : adresses déjà utilisées par l'organisation, puis suggestions OpenStreetMap (Photon),
+// limitées au Québec et centrées sur le Saguenay. Le champ reste libre si rien ne convient.
+var ADDR = { t: null, req: 0, items: [], i: -1, id: null };
+function addrInputHTML(id, val){
+  return `<div class="addr-wrap"><input id="${id}" maxlength="160" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}_list" value="${escapeHTML(val || '')}" placeholder="Commence à taper l'adresse…" oninput="addrInput(this)" onfocus="addrInput(this, true)" onkeydown="addrKey(event, this)" onblur="addrBlur(this)"><div class="addr-list" id="${id}_list" role="listbox" hidden></div></div>`;
+}
+function addrKnown(){
+  const seen = {}, out = [];
+  (TOURNS || []).slice().sort(function(a, b){ return String(b.event_date || '').localeCompare(String(a.event_date || '')); }).forEach(function(t){
+    const a = String(t.address || '').trim(); if(!a) return;
+    const k = a.toLowerCase(); if(seen[k]) return; seen[k] = 1;
+    out.push({ main: a, sub: t.venue ? String(t.venue) : 'Déjà utilisée', value: a, venue: t.venue || '', known: true });
+  });
+  return out;
+}
+function addrNorm(v){ return String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+function addrFormat(f){
+  const p = f.properties || {};
+  const line1 = p.housenumber && p.street ? p.housenumber + ', ' + p.street : (p.street || '');
+  const city = p.city || p.town || p.village || p.locality || p.district || '';
+  const prov = /qu[eé]bec/i.test(p.state || '') ? 'QC' : (p.state || '');
+  const tail = [city, [prov, p.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const isPlace = p.name && p.name !== p.street && !(p.osm_key === 'place');
+  const value = [line1 || (isPlace ? '' : p.name), tail].filter(Boolean).join(', ');
+  if(!value) return null;
+  return { main: isPlace ? p.name : (line1 || p.name || city), sub: isPlace ? value : tail, value: value, venue: isPlace ? p.name : '' };
+}
+function addrInput(el, focus){
+  const q = String(el.value || '').trim();
+  ADDR.id = el.id;
+  const known = addrKnown().filter(function(x){ return !q || addrNorm(x.value + ' ' + x.sub).indexOf(addrNorm(q)) >= 0; }).slice(0, 3);
+  if(focus && q.length >= 3 && ADDR.items.length) { addrShow(el, ADDR.items); return; }
+  addrShow(el, known, q.length >= 3);
+  clearTimeout(ADDR.t);
+  if(q.length < 3) return;
+  const n = ++ADDR.req;
+  ADDR.t = setTimeout(function(){
+    const url = 'https://photon.komoot.io/api/?lang=fr&limit=6&lat=48.42&lon=-71.07&bbox=-79.8,44.9,-57.0,62.6&q=' + encodeURIComponent(q);
+    fetch(url).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      if(n !== ADDR.req || document.activeElement !== el) return;
+      const seen = {}; known.forEach(function(x){ seen[addrNorm(x.value)] = 1; });
+      const found = ((j && j.features) || []).map(addrFormat).filter(function(x){
+        if(!x) return false; const k = addrNorm(x.value); if(seen[k]) return false; seen[k] = 1; return true;
+      }).slice(0, 5);
+      addrShow(el, known.concat(found), false, !found.length && !known.length);
+    }).catch(function(){ if(n === ADDR.req) addrShow(el, known, false); });
+  }, 280);
+}
+function addrShow(el, items, loading, none){
+  const box = document.getElementById(el.id + '_list'); if(!box) return;
+  ADDR.items = items; ADDR.i = -1;
+  const pin = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+  const clock = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+  let h = items.map(function(x, k){
+    return `<button type="button" class="addr-opt" role="option" id="${el.id}_o${k}" onmousedown="event.preventDefault()" onclick="addrPick('${el.id}', ${k})"><span class="addr-ico${x.known ? ' k' : ''}">${x.known ? clock : pin}</span><span class="addr-t"><b>${escapeHTML(x.main)}</b>${x.sub ? `<small>${escapeHTML(x.sub)}</small>` : ''}</span></button>`;
+  }).join('');
+  if(loading) h += '<div class="addr-msg"><span class="addr-spin"></span>Recherche d\'adresses…</div>';
+  else if(none) h += '<div class="addr-msg">Aucune adresse trouvée : tu peux l\'écrire au complet.</div>';
+  box.innerHTML = h;
+  box.hidden = !h;
+  el.setAttribute('aria-expanded', h ? 'true' : 'false');
+}
+function addrPick(id, k){
+  const el = document.getElementById(id), x = ADDR.items[k]; if(!el || !x) return;
+  el.value = x.value;
+  const v = document.getElementById('tfVenue');
+  if(v && !String(v.value || '').trim() && x.venue) v.value = x.venue;
+  ADDR.req++; ADDR.items = [];
+  const box = document.getElementById(id + '_list'); if(box){ box.hidden = true; box.innerHTML = ''; }
+  el.setAttribute('aria-expanded', 'false');
+}
+function addrKey(e, el){
+  const box = document.getElementById(el.id + '_list'); if(!box || box.hidden || !ADDR.items.length) return;
+  if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+    e.preventDefault();
+    ADDR.i = (ADDR.i + (e.key === 'ArrowDown' ? 1 : -1) + ADDR.items.length) % ADDR.items.length;
+    Array.prototype.forEach.call(box.querySelectorAll('.addr-opt'), function(b, k){ b.classList.toggle('on', k === ADDR.i); });
+    el.setAttribute('aria-activedescendant', el.id + '_o' + ADDR.i);
+  } else if(e.key === 'Enter' && ADDR.i >= 0){ e.preventDefault(); addrPick(el.id, ADDR.i); }
+  else if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); box.hidden = true; el.setAttribute('aria-expanded', 'false'); }
+}
+function addrBlur(el){
+  setTimeout(function(){ const box = document.getElementById(el.id + '_list'); if(box && document.activeElement !== el){ box.hidden = true; el.setAttribute('aria-expanded', 'false'); } }, 150);
+}
 function tournField(label, input, hint){ return `<div class="field" style="margin:0 0 12px;"><label>${label}</label>${input}${hint ? `<div class="small" style="color:var(--muted);margin-top:4px;">${hint}</div>` : ''}</div>`; }
 function tournSel(id, opts, cur){ return `<select id="${id}">${opts.map(function(o){ return `<option value="${o[0]}"${String(o[0]) === String(cur) ? ' selected' : ''}>${o[1]}</option>`; }).join('')}</select>`; }
 // ---- Paiement : l'inscription se fait dans Dinkeo, le paiement sur une autre plateforme (site du club). ----
@@ -15694,7 +15792,7 @@ function openTournForm(id){
     ${tournField('Nom du tournoi', `<input id="tfName" maxlength="80" value="${escapeHTML(v.name || '')}" placeholder="Omnium d'hiver 2027">`)}
     ${tournDatesHTML(v, t)}
     ${tournField('Lieu', `<input id="tfVenue" maxlength="120" value="${escapeHTML(v.venue || '')}" placeholder="Centre Pickleball Saguenay">`)}
-    ${tournField('Adresse', `<input id="tfAddr" maxlength="160" value="${escapeHTML(v.address || '')}" placeholder="2655, boul. du Royaume, Jonquière">`, 'Facultatif. Affichée aux joueurs avec un lien vers la carte, et dans le courriel d\'invitation.')}
+    ${tournField('Adresse', `${addrInputHTML('tfAddr', v.address)}`, 'Facultatif. Affichée aux joueurs avec un lien vers la carte, et dans le courriel d\'invitation.')}
     ${t ? `${tournField('Terrains', `<input id="tfCourts" maxlength="400" value="${escapeHTML((Array.isArray(v.courts) ? v.courts : []).join(', '))}" placeholder="Pulsar, P3B, Optique Santé">`, 'Noms séparés par des virgules. Ils serviront à l\'horaire.')}
     <div class="tn-grp"><div class="tn-grp-t">Inscriptions</div>
       ${tournSeg('tfStatus', [['draft','<b>Brouillon</b><small>Invisible au public</small>'],['open','<b>Ouvertes</b><small>Le lien fonctionne</small>'],['closed','<b>Fermées</b><small>Plus d\'inscriptions</small>'],['done','<b>Terminé</b><small>Tournoi joué</small>']], v.status, null, 'tn-seg-st')}
