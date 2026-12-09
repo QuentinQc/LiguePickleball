@@ -14,8 +14,8 @@
 // Chaque envoi est aussi gardé 14 jours dans l'historique de la cloche (notif_inbox),
 // et peut créer une annonce d'accueil (welcome: true, admins et organisateurs seulement).
 //
-// Inscription à un tournoi avec le courriel d'un partenaire qui n'a pas de compte Dinkeo :
-// un courriel d'invitation lui est envoyé par Resend (une seule fois par équipe, 10 par jour et par joueur au plus).
+// Inscription à un tournoi avec le courriel d'un partenaire : un courriel d'invitation lui est envoyé
+// (avec compte : se connecter pour confirmer ; sans compte : créer son compte avec ce courriel) par Resend (une seule fois par équipe, 10 par jour et par joueur au plus).
 // Secrets : VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT ; RESEND_API_KEY (sans elle, aucun courriel) ;
 // RESEND_FROM facultatif (par défaut « Dinkeo <noreply@dinkeo.ca> »). SUPABASE_URL,
 // SUPABASE_ANON_KEY et SUPABASE_SERVICE_ROLE_KEY sont fournis par la plateforme.
@@ -35,10 +35,11 @@ const RESEND_API_KEY = (Deno.env.get('RESEND_API_KEY') || '').trim();
 const RESEND_FROM = (Deno.env.get('RESEND_FROM') || '').trim() || 'Dinkeo <noreply@dinkeo.ca>';
 
 function escHtml(v: unknown) { return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]); }
-// Courriel d'invitation au partenaire sans compte : une fois par équipe, et au plus 10 par jour pour un même joueur.
+// Courriel d'invitation au partenaire (avec ou sans compte) : une fois par équipe, et au plus 10 par jour pour un même joueur.
 // deno-lint-ignore no-explicit-any
 async function invitePartnerByEmail(supabase: any, uid: string, tt: any, t: any, div: string) {
-  if (!RESEND_API_KEY || !tt.p2_email || tt.p2_profile || tt.partner_invited_at || tt.p1_profile !== uid) return false;
+  if (!RESEND_API_KEY || !tt.p2_email || tt.partner_confirmed || tt.partner_invited_at || tt.p1_profile !== uid || tt.p2_profile === uid) return false;
+  const hasAccount = !!tt.p2_profile;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(tt.p2_email)) return false;
   const since = new Date(Date.now() - 86400000).toISOString();
   const { count } = await supabase.from('tournament_teams').select('id', { count: 'exact', head: true }).eq('p1_profile', uid).gte('partner_invited_at', since);
@@ -51,11 +52,11 @@ async function invitePartnerByEmail(supabase: any, uid: string, tt: any, t: any,
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1d2a24;max-width:520px">
 <p>Bonjour${pn ? ' ' + pn : ''},</p>
 <p><b>${who}</b> t'a inscrit(e) comme partenaire au tournoi <b>${tn}</b>, catégorie <b>${dn}</b>.</p>
-<p>Pour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (<b>${escHtml(tt.p2_email)}</b>). L'invitation t'attendra dans l'app.</p>
+<p>${hasAccount ? `Pour confirmer ta participation, connecte-toi à Dinkeo avec ton compte (<b>${escHtml(tt.p2_email)}</b>) : l'invitation t'attend dans l'app.` : `Pour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (<b>${escHtml(tt.p2_email)}</b>). L'invitation t'attendra dans l'app.`}</p>
 <p><a href="${link}" style="display:inline-block;background:#d7f24a;color:#14261d;padding:12px 20px;border-radius:10px;font-weight:bold;text-decoration:none">Voir le tournoi et confirmer</a></p>
 <p style="font-size:13px;color:#5b6b63">Si tu ne connais pas ${who}, tu peux ignorer ce courriel : aucun compte n'a été créé.</p>
 </div>`;
-  const text = `Bonjour${tt.p2_name ? ' ' + tt.p2_name : ''},\n\n${tt.p1_name || 'Un joueur'} t'a inscrit(e) comme partenaire au tournoi ${t.name}, catégorie ${div}.\n\nPour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (${tt.p2_email}). L'invitation t'attendra dans l'app :\n${link}\n\nSi tu ne connais pas ${tt.p1_name || 'cette personne'}, tu peux ignorer ce courriel.`;
+  const text = `Bonjour${tt.p2_name ? ' ' + tt.p2_name : ''},\n\n${tt.p1_name || 'Un joueur'} t'a inscrit(e) comme partenaire au tournoi ${t.name}, catégorie ${div}.\n\n${hasAccount ? `Pour confirmer ta participation, connecte-toi à Dinkeo avec ton compte (${tt.p2_email}) : l'invitation t'attend dans l'app :` : `Pour confirmer ta participation, crée ton compte Dinkeo avec ce courriel (${tt.p2_email}). L'invitation t'attendra dans l'app :`}\n${link}\n\nSi tu ne connais pas ${tt.p1_name || 'cette personne'}, tu peux ignorer ce courriel.`;
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -181,7 +182,7 @@ async function tournamentNotify(supabase: any, uid: string, teamId: string, kind
   if (kind === 'registered' && isMember) {
     out.push([toAdmins, 'Nouvelle inscription au tournoi', `${team} · ${div} (${t.name})${tt.status === 'waitlist' ? " · liste d'attente" : ''}`, 'admin_alerts']);
     if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ouvre Dinkeo pour confirmer.`, null]);
-    else if (!solo && !tt.p2_profile && tt.p2_email) emailed = await invitePartnerByEmail(supabase, uid, tt, t, div);
+    if (!solo && tt.p2_email) emailed = await invitePartnerByEmail(supabase, uid, tt, t, div);
   } else if (kind === 'partner_accepted' && isMember) {
     out.push([[tt.p1_profile], 'Partenaire confirmé', `${tt.p2_name} a confirmé votre inscription à ${t.name} (${div}).`, null]);
   } else if (kind === 'partner_declined' && isMember) {
