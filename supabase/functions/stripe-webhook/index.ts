@@ -15,6 +15,33 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const LIVE = /^(sk|rk)_live_/.test((Deno.env.get('STRIPE_SECRET_KEY') || '').trim());
 
+// Copie de stripe-checkout (paymentTeams, markPaid) : garder les deux pareilles.
+// Inscriptions couvertes par un paiement : toutes celles du paiement groupé, sinon la seule équipe.
+// deno-lint-ignore no-explicit-any
+export function paymentTeams(p: any): string[] {
+  const ids = Array.isArray(p && p.team_ids) && p.team_ids.length ? p.team_ids : (p && p.team_id ? [p.team_id] : []);
+  return ids.filter((x: unknown, i: number, a: unknown[]) => typeof x === 'string' && a.indexOf(x) === i);
+}
+// Paiement confirmé : on note le paiement et chaque inscription couverte passe à « Payé ».
+// Une inscription déjà payée (autre paiement, ou argent comptant) n'est pas comptée deux fois :
+// le montant reçu en trop est noté sur l'équipe (dup_paid_cents) pour que l'organisateur le rembourse.
+// deno-lint-ignore no-explicit-any
+export async function markPaid(admin: any, sessionId: string) {
+  const { data: p } = await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', sessionId).neq('status', 'paid').select('team_id, team_ids, team_cents, amount_cents').maybeSingle();
+  const ids = paymentTeams(p);
+  if (!ids.length) return;
+  const { data: rows } = await admin.from('tournament_teams').select('id, paid, dup_paid_cents').in('id', ids);
+  // deno-lint-ignore no-explicit-any
+  const already = (rows || []).filter((x: any) => x.paid);
+  const fresh = ids.filter((id) => !already.some((x: { id: string }) => x.id === id));
+  if (fresh.length) await admin.from('tournament_teams').update({ paid: true, paid_at: new Date().toISOString(), paid_by: 'Carte (Stripe)' }).in('id', fresh).eq('paid', false);
+  for (const x of already) {
+    const tc = p && p.team_cents && typeof p.team_cents === 'object' ? Number(p.team_cents[x.id]) : NaN;
+    const extra = tc > 0 ? Math.round(tc) : (ids.length === 1 ? Number(p.amount_cents) || 0 : 0);
+    await admin.from('tournament_teams').update({ dup_paid_cents: (Number(x.dup_paid_cents) || 0) + extra }).eq('id', x.id);
+    console.log('paiement en double', JSON.stringify({ session: sessionId, team: x.id, cents: extra }));
+  }
+}
 function hex(buf: ArrayBuffer) { return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join(''); }
 function same(a: string, b: string) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
 // En-tête Stripe-Signature : t=horodatage,v1=signature (HMAC-SHA256 de « t.corps »). Tolérance : 5 minutes.
@@ -52,13 +79,10 @@ Deno.serve(async (req) => {
   try {
     if ((ev.type === 'checkout.session.completed' && obj.payment_status === 'paid') || ev.type === 'checkout.session.async_payment_succeeded') {
       // Le paiement doit appartenir à ce centre.
-      const { data: p } = await admin.from('tournament_payments').select('team_id, team_ids, organization_id, stripe_account_id, status').eq('checkout_session_id', obj.id).maybeSingle();
-      if (p && mine(p) && p.status !== 'paid') {
-        await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', obj.id);
-        // Paiement groupé (plusieurs catégories) : toutes les inscriptions couvertes passent à « Payé ».
-        const ids = (Array.isArray(p.team_ids) && p.team_ids.length ? p.team_ids : (p.team_id ? [p.team_id] : [])) as string[];
-        if (ids.length) await admin.from('tournament_teams').update({ paid: true, paid_at: new Date().toISOString(), paid_by: 'Carte (Stripe)' }).in('id', ids).eq('paid', false);
-      }
+      const { data: p } = await admin.from('tournament_payments').select('organization_id, stripe_account_id, status').eq('checkout_session_id', obj.id).maybeSingle();
+      // Paiement groupé : toutes les inscriptions couvertes passent à « Payé » ; une inscription déjà payée
+      // n'est pas comptée deux fois (montant en trop noté pour remboursement, voir markPaid).
+      if (p && mine(p) && p.status !== 'paid') await markPaid(admin, obj.id);
     } else if (ev.type === 'checkout.session.expired') {
       const { data: p } = await admin.from('tournament_payments').select('organization_id, stripe_account_id').eq('checkout_session_id', obj.id).maybeSingle();
       if (p && mine(p)) await admin.from('tournament_payments').update({ status: 'expired' }).eq('checkout_session_id', obj.id).eq('status', 'pending');

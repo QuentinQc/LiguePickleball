@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 711">
+<meta name="app-build" content="Version 712">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2254,6 +2254,11 @@ body.desk .rix-grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));}
 .tn-tar-t small{color:var(--muted);font-size:12.5px;}
 .tn-tar-bal{margin:8px 0 0;font-size:13px;color:#f5c26b;}
 .tn-tar-lock{margin:6px 0 0;font-size:12px;color:var(--muted);}
+.tn-dup{display:flex;align-items:flex-start;gap:12px;margin:10px 0;padding:12px 14px;border-radius:14px;background:rgba(245,194,107,.12);border:1px solid rgba(245,194,107,.45);}
+.tn-dup-i{flex:0 0 32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(245,194,107,.22);color:#f5c26b;}
+.tn-dup-t{flex:1;min-width:0;font-size:13.5px;line-height:1.4;}
+.tn-dup-t b{display:block;font-family:Oswald,sans-serif;font-size:14px;letter-spacing:.04em;text-transform:uppercase;color:#f5c26b;margin-bottom:2px;}
+.tn-dup-t button{margin-top:8px;}
 .tr-mno .tr-mno-h{font:500 12px/1.4 var(--font-body);color:var(--muted);}
 .ri-form{display:flex;flex-direction:column;}
 .ri-form .wz-lab{margin-top:12px;}
@@ -16600,7 +16605,7 @@ function tournTeamTariffTxt(t, x){
   const unknown = pay0.dual && (typeof x.member !== 'boolean' || (pay0.unit === 'player' && !solo && typeof x.member2 !== 'boolean'));
   const full = unknown ? 0 : trDue(pay0, solo, x.member, x.member2);
   const due = unknown ? '' : tournMoney(full) + (!x.paid && trCredit(x) ? ' (solde ' + tournMoney(trBalance(full, x)) + ')' : '');
-  const txt = [tags ? tags.charAt(0).toUpperCase() + tags.slice(1) : '', due, x.tariff_locked ? 'tarif modifié' : ''].filter(Boolean).join(' · ');
+  const txt = [tags ? tags.charAt(0).toUpperCase() + tags.slice(1) : '', due, x.tariff_locked ? 'tarif modifié' : '', Number(x.dup_paid_cents) > 0 ? 'payé en double' : ''].filter(Boolean).join(' · ');
   return txt;
 }
 // Autres catégories du tournoi où joue un des joueurs de cette équipe (même compte ou même courriel).
@@ -16671,7 +16676,9 @@ function tournPayToggle(id, fromPanel){
     return true;
   };
   if(x.paid){
-    showConfirm('Retirer le paiement de ' + name + ' ?' + (x.paid_at ? ' Il avait été confirmé le ' + tournPaidWhen(x.paid_at) + (x.paid_by ? ' par ' + x.paid_by : '') + '.' : ''), async function(){
+    const card = x.paid_by === 'Carte (Stripe)';
+    showConfirm(card ? 'Ce paiement a été fait par carte. Rembourse-le d\'abord dans Stripe : sinon, l\'équipe pourra payer une 2e fois. Retirer le paiement de ' + name + ' ?'
+      : 'Retirer le paiement de ' + name + ' ?' + (x.paid_at ? ' Il avait été confirmé le ' + tournPaidWhen(x.paid_at) + (x.paid_by ? ' par ' + x.paid_by : '') + '.' : ''), async function(){
       if(!(await save({ paid:false, paid_at:null, paid_by:null }))) return;
       back(); showToast('Paiement retiré');
     });
@@ -16710,6 +16717,7 @@ function tournTeamPanelHTML(id){
     ${who(x.p1_name, x.p1_email, x.p1_profile)}${x.p2_name ? who(x.p2_name, x.p2_email, x.p2_profile) : ''}
     ${tournField('Catégorie', `<select onchange="tournTeamPatch('${x.id}', { division_id: this.value })">${divs.map(function(d){ return `<option value="${d.id}"${d.id === x.division_id ? ' selected' : ''}>${escapeHTML(d.name)}</option>`; }).join('')}</select>`)}
     ${tournTariffPanelHTML(t, x)}
+    ${tournDupHTML(x)}
     <div class="tn-toggles">
       <button type="button" class="jp-pill ${x.paid ? 'ok' : 'w'}" onclick="tournPayToggle('${x.id}', true)">${x.paid ? 'Payé' : 'À payer'}</button>
     </div>
@@ -16719,6 +16727,21 @@ function tournTeamPanelHTML(id){
       ${x.status === 'waitlist' ? `<button type="button" class="btn btn-primary" onclick="tournPromote('${x.id}')">Donner la place</button>` : ''}
       <button type="button" class="btn btn-secondary tn-danger" onclick="tournTeamWithdraw('${x.id}')">Retirer l'équipe</button>
     </div></div>`;
+}
+// Paiement reçu en double (deux pages de paiement, ou carte après un paiement comptant) : à rembourser dans Stripe.
+function tournDupHTML(x){
+  const c = Number(x.dup_paid_cents) || 0; if(c <= 0) return '';
+  return `<div class="tn-dup"><span class="tn-dup-i"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></span>
+    <div class="tn-dup-t"><b>Paiement en double</b>Cette équipe a payé <strong>${escapeHTML(tournMoney(c / 100))}</strong> de trop par carte. Rembourse ce montant dans Stripe, puis indique-le ici.
+    <div><button type="button" class="rc-mini" onclick="tournDupDone('${x.id}')">C'est remboursé</button></div></div></div>`;
+}
+function tournDupDone(id){
+  const x = (TTEAMS || []).find(function(y){ return y.id === id; }); if(!x) return;
+  showConfirm('Le paiement en trop (' + tournMoney((Number(x.dup_paid_cents) || 0) / 100) + ') a bien été remboursé dans Stripe ?', async function(){
+    const r = await sb.from('tournament_teams').update({ dup_paid_cents: null }).eq('id', id);
+    if(r && r.error){ showAlert('Modification impossible : ' + r.error.message); return; }
+    x.dup_paid_cents = null; tournBackToSheet(); openTournTeam(id); showToast('Remboursement noté');
+  });
 }
 // Tarif de chaque joueur dans la fiche de l'équipe, avec son numéro de membre, et le passage au tarif non-membre.
 function tournTariffPanelHTML(t, x){

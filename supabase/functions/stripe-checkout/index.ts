@@ -77,11 +77,31 @@ export function paymentTeams(p: any): string[] {
   return ids.filter((x: unknown, i: number, a: unknown[]) => typeof x === 'string' && a.indexOf(x) === i);
 }
 // Paiement confirmé : on note le paiement et chaque inscription couverte passe à « Payé ».
+// Une inscription déjà payée (autre paiement, ou argent comptant) n'est pas comptée deux fois :
+// le montant reçu en trop est noté sur l'équipe (dup_paid_cents) pour que l'organisateur le rembourse.
 // deno-lint-ignore no-explicit-any
-async function markPaid(admin: any, sessionId: string) {
-  const { data: p } = await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', sessionId).neq('status', 'paid').select('team_id, team_ids').maybeSingle();
+export async function markPaid(admin: any, sessionId: string) {
+  const { data: p } = await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', sessionId).neq('status', 'paid').select('team_id, team_ids, team_cents, amount_cents').maybeSingle();
   const ids = paymentTeams(p);
-  if (ids.length) await admin.from('tournament_teams').update({ paid: true, paid_at: new Date().toISOString(), paid_by: 'Carte (Stripe)' }).in('id', ids).eq('paid', false);
+  if (!ids.length) return;
+  const { data: rows } = await admin.from('tournament_teams').select('id, paid, dup_paid_cents').in('id', ids);
+  // deno-lint-ignore no-explicit-any
+  const already = (rows || []).filter((x: any) => x.paid);
+  const fresh = ids.filter((id) => !already.some((x: { id: string }) => x.id === id));
+  if (fresh.length) await admin.from('tournament_teams').update({ paid: true, paid_at: new Date().toISOString(), paid_by: 'Carte (Stripe)' }).in('id', fresh).eq('paid', false);
+  for (const x of already) {
+    const tc = p && p.team_cents && typeof p.team_cents === 'object' ? Number(p.team_cents[x.id]) : NaN;
+    const extra = tc > 0 ? Math.round(tc) : (ids.length === 1 ? Number(p.amount_cents) || 0 : 0);
+    await admin.from('tournament_teams').update({ dup_paid_cents: (Number(x.dup_paid_cents) || 0) + extra }).eq('id', x.id);
+    console.log('paiement en double', JSON.stringify({ session: sessionId, team: x.id, cents: extra }));
+  }
+}
+// Compte Stripe d'un paiement déjà enregistré.
+// deno-lint-ignore no-explicit-any
+async function destOf(admin: any, p: any): Promise<Dest | null> {
+  if (/^acct_/.test(p.stripe_account_id || '')) return PLATFORM_KEY ? { key: PLATFORM_KEY, account: p.stripe_account_id } : null;
+  const { data: k } = await admin.from('org_stripe_keys').select('secret_key').eq('organization_id', p.organization_id).maybeSingle();
+  return k ? { key: k.secret_key } : null;
 }
 
 Deno.serve(async (req) => {
@@ -104,12 +124,7 @@ Deno.serve(async (req) => {
     if (body.action === 'sync') {
       const { data: pend } = await admin.from('tournament_payments').select('checkout_session_id, organization_id, stripe_account_id').or(`team_id.eq.${teamId},team_ids.cs.{${teamId}}`).eq('status', 'pending');
       for (const p of pend || []) {
-        let d: Dest | null = null;
-        if (/^acct_/.test(p.stripe_account_id || '')) d = PLATFORM_KEY ? { key: PLATFORM_KEY, account: p.stripe_account_id } : null;
-        else {
-          const { data: k } = await admin.from('org_stripe_keys').select('secret_key').eq('organization_id', p.organization_id).maybeSingle();
-          d = k ? { key: k.secret_key } : null;
-        }
+        const d = await destOf(admin, p);
         if (!d) continue;
         const s = await stripe('GET', '/checkout/sessions/' + p.checkout_session_id, null, d);
         if (s.payment_status === 'paid') await markPaid(admin, p.checkout_session_id);
@@ -147,6 +162,7 @@ Deno.serve(async (req) => {
     // deno-lint-ignore no-explicit-any
     const line_items: Record<string, any> = {};
     let n = 0, cents = 0;
+    const teamCents: Record<string, number> = {};
     for (const x of teams) {
       let ls = teamLines(pay, x);
       if (!ls.length) return json({ error: 'Aucun montant à payer.' }, 409);
@@ -160,9 +176,25 @@ Deno.serve(async (req) => {
       for (const l of ls) {
         line_items[n++] = { quantity: l.qty, price_data: { currency: 'cad', unit_amount: l.cents, product_data: { name: `${t.name} · ${divName(x.division_id)}` + (l.label ? ` (${l.label})` : ''), description: x.p2_name ? `${x.p1_name} et ${x.p2_name}` : x.p1_name } } };
         cents += l.cents * l.qty;
+        teamCents[x.id] = (teamCents[x.id] || 0) + l.cents * l.qty;
       }
     }
     const ids = teams.map((x) => x.id);
+    // Une page de paiement est déjà ouverte pour ces inscriptions : on la réutilise (même montant), sinon on la
+    // ferme chez Stripe avant d'en créer une nouvelle. Un paiement déjà passé est pris en compte tout de suite.
+    const { data: open } = await admin.from('tournament_payments').select('checkout_session_id, organization_id, stripe_account_id, team_id, team_ids, amount_cents')
+      .or(ids.map((id) => `team_id.eq.${id},team_ids.cs.{${id}}`).join(',')).eq('status', 'pending');
+    const sameSet = (p: { team_id?: string; team_ids?: string[] }) => { const a = paymentTeams(p).slice().sort().join(','); return a === ids.slice().sort().join(','); };
+    for (const p of open || []) {
+      const d = await destOf(admin, p);
+      if (!d) continue;
+      let s;
+      try { s = await stripe('GET', '/checkout/sessions/' + p.checkout_session_id, null, d); } catch (_) { continue; }
+      if (s.payment_status === 'paid') { await markPaid(admin, p.checkout_session_id); return json({ error: 'Ce paiement vient d\'être reçu. Recharge la page.' }, 409); }
+      if (s.status === 'open' && sameSet(p) && Number(p.amount_cents) === cents && s.url) return json({ url: s.url });
+      if (s.status === 'open') { try { await stripe('POST', '/checkout/sessions/' + p.checkout_session_id + '/expire', {}, d); } catch (_) { /* déjà fermée */ } }
+      await admin.from('tournament_payments').update({ status: 'expired' }).eq('checkout_session_id', p.checkout_session_id).eq('status', 'pending');
+    }
     const session = await stripe('POST', '/checkout/sessions', {
       mode: 'payment', locale: 'fr-CA', line_items,
       success_url: back + (back.indexOf('?') === -1 ? '?' : '&') + 'paye=' + teamId,
@@ -172,7 +204,7 @@ Deno.serve(async (req) => {
       metadata: { team_id: teamId, team_ids: ids.join(','), tournament_id: t.id },
       payment_intent_data: { description: what, metadata: { team_id: teamId, team_ids: ids.join(','), tournament_id: t.id } },
     }, dest);
-    const { error } = await admin.from('tournament_payments').insert({ tournament_id: t.id, team_id: teamId, team_ids: ids, organization_id: t.organization_id, stripe_account_id: label, checkout_session_id: session.id, amount_cents: cents, payer_profile: uid });
+    const { error } = await admin.from('tournament_payments').insert({ tournament_id: t.id, team_id: teamId, team_ids: ids, organization_id: t.organization_id, stripe_account_id: label, checkout_session_id: session.id, amount_cents: cents, team_cents: teamCents, payer_profile: uid });
     if (error) return json({ error: 'Enregistrement impossible : ' + error.message }, 500);
     return json({ url: session.url });
   } catch (e) {
