@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 697">
+<meta name="app-build" content="Version 698">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -8841,101 +8841,73 @@ function finalizeSession(session){
   // En Poules fixes ou Division unique, les groupes ne bougent jamais.
   const isLadderFormat = DATA.leagueFormat !== 'pools' && DATA.leagueFormat !== 'single' && DATA.leagueFormat !== 'social';
   if(isLadderFormat){
-    // Nombre d'absents (sans prêt) par groupe d'origine : chacun descend
-    // automatiquement plus bas, donc ça compte déjà comme une place qui se
-    // libère — pas besoin de faire descendre quelqu'un d'autre en plus pour ça.
-    const absentNoLoanByGroup = {};
-    (session.absences || []).forEach(pid=>{
-      if(session.loans && session.loans[pid]) return;
-      const pl = DATA.players.find(p=>p.id===pid);
-      if(!pl) return;
-      absentNoLoanByGroup[pl.groupId] = (absentNoLoanByGroup[pl.groupId] || 0) + 1;
+    // Échelle avec équilibrage (V698). Du groupe du haut vers le bas, à chaque frontière :
+    // 1) base : jusqu'à swapCount montées et descentes. Les absents (sans prêt) descendent d'un
+    //    groupe et comptent comme des descentes. Les remplaçants sont sautés : on prend les joueurs
+    //    de la ligue suivants au classement, sans perdre la place.
+    // 2) équilibrage : le groupe du haut doit finir à sa taille cible (répartition égale des joueurs,
+    //    les groupes du haut prennent le surplus). Trop plein : d'abord une montée de moins (jamais
+    //    sous le minimum), puis une descente de plus (dernier classé). Trop petit : une montée de plus.
+    // Un absent ne descend jamais plus d'un groupe. Les blessés gardent leur groupe et ne comptent pas.
+    // Un joueur prêté compte dans le groupe où il a joué.
+    const loans = session.loans || {};
+    const idx = {}; sorted.forEach(function(g, i){ idx[g.id] = i; });
+    const playedIn = function(gid, pid){ return !!(standingsByGroup[gid] && standingsByGroup[gid].some(function(r){ return r.playerId === pid; })); };
+    const home = {}, start = {}, cur = {};
+    sorted.forEach(function(g){ cur[g.id] = []; });
+    DATA.players.forEach(function(p){
+      if(!p.groupId || idx[p.groupId] === undefined || p.injured) return;
+      let g = p.groupId;
+      const h = loans[p.id];
+      if(h && idx[h] !== undefined && h !== p.groupId && playedIn(h, p.id)) g = h;
+      home[p.id] = p.groupId; start[p.id] = g; cur[g].push(p.id);
     });
-
-    // Un même joueur ne doit jamais être à la fois monté et descendu : un
-    // groupe intermédiaire agit tour à tour comme groupe "inférieur" (paire
-    // précédente) puis "supérieur" (paire suivante) dans cette boucle, avec
-    // le même classement des deux côtés — sans ce filtre, un joueur du haut
-    // de ce groupe déjà monté vers le groupe au-dessus pouvait aussi être
-    // repris parmi les descendants vers le groupe en-dessous (et inversement),
-    // et le dernier mouvement appliqué écrasait silencieusement le premier.
-    const movedPlayerIds = new Set();
-    // Joueur prêté : il change de groupe pour de bon (de son groupe d'origine au groupe où il a joué).
-    // Pour garder la taille des groupes, chaque frontière entre ces deux groupes fait passer
-    // une personne de plus dans l'autre sens (ex. prêté de D vers B : une descente de plus B→C et C→D).
-    const extraDown = {}, extraUp = {};
-    Object.keys(session.loans || {}).forEach(pid=>{
-      const pl = DATA.players.find(p=>p.id===pid);
-      const hostGid = session.loans[pid];
-      if(!pl || !standingsByGroup[hostGid] || !standingsByGroup[hostGid].some(r=>r.playerId===pid)) return;
-      const hi = sorted.findIndex(g=>g.id===hostGid), ho = sorted.findIndex(g=>g.id===pl.groupId);
-      if(hi < 0 || ho < 0 || hi === ho) return;
-      if(ho > hi){ for(let k=hi;k<ho;k++) extraDown[k] = (extraDown[k]||0) + 1; }
-      else { for(let k=ho;k<hi;k++) extraUp[k] = (extraUp[k]||0) + 1; }
-    });
-    for(let i=0;i<sorted.length-1;i++){
-      const upper = sorted[i];   // meilleur groupe (order plus petit)
-      const lower = sorted[i+1];
-      // Les remplaçants réguliers (joueurs prêtés) suivent les règles normales du
-      // groupe où ils ont joué. Seuls les invités hors ligue ne sont jamais éligibles.
-      // Règle de la ligue : on vise le maximum (swapCount, ex. 2) de montées et de descentes et on
-      // garantit le minimum (swapMin, ex. 1). Places réelles : le classement compte tout le monde,
-      // remplaçants compris ; seuls les joueurs de la ligue classés dans les « maximum » premières places
-      // peuvent monter et ceux des « maximum » dernières places descendre (le suivant reste dans son groupe).
-      // Si des remplaçants occupent ces places, on va chercher plus loin seulement pour atteindre le minimum.
-      // Autant de montées que de descentes à chaque frontière : les groupes gardent leur taille.
-      // Un absent du groupe du haut descend de toute façon et compte comme une des descentes.
-      const eligible = function(r){ return !isGuestOrSubId(r.playerId) && !movedPlayerIds.has(r.playerId); };
-      const upperAll = standingsByGroup[upper.id] || [], lowerAll = standingsByGroup[lower.id] || [];
-      const nUpWin = DATA.swapCount + (extraUp[i]||0), nDownWin = DATA.swapCount + (extraDown[i]||0), nMin = swapMin();
-      const absentFromUpper = absentNoLoanByGroup[upper.id] || 0;
-      let upCand = lowerAll.slice(0, nUpWin).filter(eligible);
-      if(upCand.length < nMin){ lowerAll.slice(nUpWin).filter(eligible).forEach(function(r){ if(upCand.length < nMin) upCand.push(r); }); }
-      let downCand = upperAll.slice(Math.max(0, upperAll.length - nDownWin)).filter(eligible).reverse();
-      if(downCand.length + absentFromUpper < nMin){
-        upperAll.slice(0, Math.max(0, upperAll.length - nDownWin)).filter(eligible).reverse().forEach(function(r){
-          if(downCand.length + absentFromUpper < nMin && upCand.indexOf(r) === -1) downCand.push(r); });
+    const absentHere = function(pid){ return isAbsent(session, pid) && !loans[pid]; };
+    const n = Object.keys(home).length, k = sorted.length, base = Math.floor(n / k), extra = n % k;
+    const target = {}; sorted.forEach(function(g, i){ target[g.id] = base + (i < extra ? 1 : 0); });
+    const nSwap = DATA.swapCount || 1, nMin = swapMin();
+    const moved = new Set(), absMoved = new Set();
+    for(let i = 0; i < sorted.length - 1; i++){
+      const up = sorted[i].id, lo = sorted[i+1].id;
+      const ranked = function(gid){ return (standingsByGroup[gid] || []).map(function(r){ return r.playerId; })
+        .filter(function(pid){ return !isGuestOrSubId(pid) && !moved.has(pid) && cur[gid].indexOf(pid) !== -1; }); };
+      const playedUp = ranked(up), playedLo = ranked(lo);
+      const ups = playedLo.slice(0, nSwap);
+      const downs = cur[up].filter(function(pid){ return absentHere(pid) && !moved.has(pid); });
+      for(let j = playedUp.length - 1; j >= 0 && downs.length < nSwap; j--){ if(downs.indexOf(playedUp[j]) === -1) downs.push(playedUp[j]); }
+      let size = cur[up].length - downs.length + ups.length;
+      while(size > target[up] && ups.length > nMin){ ups.pop(); size--; }
+      while(size > target[up]){
+        const c = playedUp.slice().reverse().find(function(pid){ return downs.indexOf(pid) === -1; })
+          || cur[up].slice().reverse().find(function(pid){ return downs.indexOf(pid) === -1 && !absentHere(pid); });
+        if(!c) break;
+        downs.push(c); size--;
       }
-      // Autant de montées que de descentes (absents compris), sans dépasser les places prévues.
-      const nUp = Math.min(upCand.length, Math.max(nMin, absentFromUpper + downCand.length));
-      const nDown = Math.min(downCand.length, Math.max(0, nUp - absentFromUpper));
-      const ups = upCand.slice(0, nUp), downs = downCand.slice(0, nDown);
-      ups.forEach(function(r){ movements.push({ playerId: r.playerId, fromGroupId: lower.id, toGroupId: upper.id }); movedPlayerIds.add(r.playerId); });
-      downs.forEach(function(r){ movements.push({ playerId: r.playerId, fromGroupId: upper.id, toGroupId: lower.id }); movedPlayerIds.add(r.playerId); });
+      while(size < target[up]){
+        const c = playedLo.find(function(pid){ return ups.indexOf(pid) === -1; })
+          || cur[lo].find(function(pid){ return ups.indexOf(pid) === -1 && !moved.has(pid) && !absentHere(pid); });
+        if(!c) break;
+        ups.push(c); size++;
+      }
+      downs.forEach(function(pid){ cur[up].splice(cur[up].indexOf(pid), 1); cur[lo].push(pid); moved.add(pid); if(absentHere(pid)) absMoved.add(pid); });
+      ups.forEach(function(pid){ cur[lo].splice(cur[lo].indexOf(pid), 1); cur[up].push(pid); moved.add(pid); });
     }
-    // Un joueur prêté est traité comme un régulier du groupe où il a joué, sans égard à son
-    // groupe d'origine : il monte ou descend à partir de ce groupe, sinon il y reste.
-    // homeGroupId garde son groupe d'origine pour pouvoir annuler la session.
     const loanTransfers = [];
-    movements.forEach(m=>{
-      const pl = DATA.players.find(p=>p.id===m.playerId);
-      if(!pl) return;
-      if(pl.groupId !== m.fromGroupId) m.homeGroupId = pl.groupId;
-      pl.groupId = m.toGroupId;
-    });
-    Object.keys(session.loans || {}).forEach(pid=>{
-      const hostGid = session.loans[pid];
-      if(movedPlayerIds.has(pid) || !standingsByGroup[hostGid] || !standingsByGroup[hostGid].some(r=>r.playerId===pid)) return;
-      const pl = DATA.players.find(p=>p.id===pid);
-      if(!pl || pl.groupId === hostGid) return;
-      loanTransfers.push({ playerId: pid, fromGroupId: pl.groupId, toGroupId: hostGid });
-      pl.groupId = hostGid;
+    sorted.forEach(function(g){
+      cur[g.id].forEach(function(pid){
+        const pl = DATA.players.find(function(p){ return p.id === pid; }); if(!pl) return;
+        if(g.id !== start[pid]){
+          const m = { playerId: pid, fromGroupId: start[pid], toGroupId: g.id };
+          if(absMoved.has(pid)) m.reason = 'absence';
+          if(home[pid] !== start[pid]) m.homeGroupId = home[pid];
+          movements.push(m);
+        } else if(home[pid] !== start[pid]){
+          loanTransfers.push({ playerId: pid, fromGroupId: home[pid], toGroupId: g.id });
+        }
+        pl.groupId = g.id;
+      });
     });
     session.loanTransfers = loanTransfers;
-
-    // Un joueur absent qui n'a pas été prêté ailleurs (donc n'a joué nulle part
-    // cette session) descend automatiquement d'un groupe pour la session suivante.
-    (session.absences || []).forEach(pid=>{
-      if(session.loans && session.loans[pid]) return; // il jouait ailleurs comme remplaçant : pas pénalisé
-      const pl = DATA.players.find(p=>p.id===pid);
-      if(!pl) return;
-      const fromGroupId = pl.groupId;
-      const below = groupBelow(fromGroupId);
-      if(below){
-        movements.push({ playerId: pid, fromGroupId, toGroupId: below, reason:'absence' });
-        pl.groupId = below;
-      }
-    });
   }
 
   applyRatingUpdates(session);
