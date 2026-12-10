@@ -16,7 +16,7 @@
 // Annonce à réponse obligatoire : choices (2 à 4 réponses) + required: true ; elle reste 45 jours.
 //
 // Inscription à un tournoi avec le courriel d'un partenaire : un courriel d'invitation lui est envoyé
-// (avec compte : se connecter pour rejoindre l'équipe ; sans compte : créer son compte avec ce courriel) par Resend (une seule fois par équipe, 10 par jour et par joueur au plus).
+// (avec compte : se connecter pour voir l'horaire ; sans compte : créer son compte avec ce courriel ; rien à confirmer) par Resend (une seule fois par équipe, 10 par jour et par joueur au plus).
 // Secrets : VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT ; RESEND_API_KEY (sans elle, aucun courriel) ;
 // RESEND_FROM facultatif (par défaut « Dinkeo <noreply@dinkeo.ca> »). SUPABASE_URL,
 // SUPABASE_ANON_KEY et SUPABASE_SERVICE_ROLE_KEY sont fournis par la plateforme.
@@ -39,7 +39,7 @@ function escHtml(v: unknown) { return String(v == null ? '' : v).replace(/[&<>"'
 // Courriel d'invitation au partenaire (avec ou sans compte) : une fois par équipe, et au plus 10 par jour pour un même joueur.
 // deno-lint-ignore no-explicit-any
 async function invitePartnerByEmail(supabase: any, uid: string, tt: any, t: any, div: string) {
-  if (!RESEND_API_KEY || !tt.p2_email || tt.partner_confirmed || tt.partner_invited_at || tt.p1_profile !== uid || tt.p2_profile === uid) return false;
+  if (!RESEND_API_KEY || !tt.p2_email || tt.partner_invited_at || tt.p1_profile !== uid || tt.p2_profile === uid) return false;
   const hasAccount = !!tt.p2_profile;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(tt.p2_email)) return false;
   const since = new Date(Date.now() - 86400000).toISOString();
@@ -59,8 +59,8 @@ async function invitePartnerByEmail(supabase: any, uid: string, tt: any, t: any,
   const orgName = (org && org.name) || '';
   const who = escHtml(tt.p1_name || 'Un joueur'), tn = escHtml(t.name), pn = escHtml(tt.p2_name || '');
   const confirmHtml = hasAccount
-    ? `Votre place est réservée. Connecte-toi à Dinkeo avec ton compte (<b>${escHtml(tt.p2_email)}</b>) pour rejoindre l'équipe : tu verras l'horaire et recevras les appels de match.`
-    : `Votre place est réservée. Crée ton compte Dinkeo avec ce courriel (<b>${escHtml(tt.p2_email)}</b>) pour rejoindre l'équipe : tu verras l'horaire et recevras les appels de match.`;
+    ? `Votre inscription est faite : tu n'as rien à confirmer. Connecte-toi à Dinkeo avec ton compte (<b>${escHtml(tt.p2_email)}</b>) pour voir l'horaire et recevoir les appels de match.`
+    : `Votre inscription est faite : tu n'as rien à confirmer. Crée ton compte Dinkeo avec ce courriel (<b>${escHtml(tt.p2_email)}</b>) pour voir l'horaire et recevoir les appels de match.`;
   const rowHtml = rows.map((r) => `<tr><td style="padding:6px 12px 6px 0;color:#5b6b63;vertical-align:top;white-space:nowrap">${escHtml(r[0])}</td><td style="padding:6px 0;color:#1d2a24;vertical-align:top"><b>${escHtml(r[1])}</b>${r[0] === 'Adresse' && mapUrl ? ` · <a href="${mapUrl}" style="color:#2f6b4f">Voir sur la carte</a>` : ''}</td></tr>`).join('');
   const notesHtml = T.notes ? `<p style="margin:16px 0 0;padding:12px 14px;background:#f3f6f4;border-radius:10px;color:#1d2a24"><span style="color:#5b6b63;font-size:13px">Mot de l'organisateur</span><br>${escHtml(T.notes).replace(/\n/g, '<br>')}</p>` : '';
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1d2a24;max-width:560px">
@@ -69,7 +69,7 @@ async function invitePartnerByEmail(supabase: any, uid: string, tt: any, t: any,
 <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:8px 0 4px;font-size:15px">${rowHtml}</table>
 ${notesHtml}
 <p style="margin-top:18px">${confirmHtml}</p>
-<p><a href="${link}" style="display:inline-block;background:#d7f24a;color:#14261d;padding:12px 20px;border-radius:10px;font-weight:bold;text-decoration:none">Rejoindre l'équipe</a></p>
+<p><a href="${link}" style="display:inline-block;background:#d7f24a;color:#14261d;padding:12px 20px;border-radius:10px;font-weight:bold;text-decoration:none">Voir le tournoi</a></p>
 <p style="font-size:13px;color:#5b6b63">Si tu ne connais pas ${who}, tu peux ignorer ce courriel : aucun compte n'a été créé.</p>
 </div>`;
   const text = [
@@ -78,7 +78,7 @@ ${notesHtml}
     ...rows.map((r) => `${r[0]} : ${r[1]}`),
     ...(mapUrl ? ['Carte : ' + mapUrl] : []),
     ...(T.notes ? ['', "Mot de l'organisateur :", String(T.notes)] : []), '',
-    hasAccount ? `Votre place est réservée. Connecte-toi à Dinkeo avec ton compte (${tt.p2_email}) pour rejoindre l'équipe :` : `Votre place est réservée. Crée ton compte Dinkeo avec ce courriel (${tt.p2_email}) pour rejoindre l'équipe :`,
+    hasAccount ? `Votre inscription est faite : tu n'as rien à confirmer. Connecte-toi à Dinkeo avec ton compte (${tt.p2_email}) pour voir l'horaire et recevoir les appels de match :` : `Votre inscription est faite : tu n'as rien à confirmer. Crée ton compte Dinkeo avec ce courriel (${tt.p2_email}) pour voir l'horaire et recevoir les appels de match :`,
     link, '',
     `Si tu ne connais pas ${tt.p1_name || 'cette personne'}, tu peux ignorer ce courriel.`,
   ].join('\n');
@@ -86,7 +86,7 @@ ${notesHtml}
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + RESEND_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: RESEND_FROM, to: [tt.p2_email], subject: `${tt.p1_name || 'Un joueur'} t'invite au tournoi ${t.name}`, html, text }),
+      body: JSON.stringify({ from: RESEND_FROM, to: [tt.p2_email], subject: `${tt.p1_name || 'Un joueur'} t'a inscrit(e) au tournoi ${t.name}`, html, text }),
     });
     if (!r.ok) {
       console.error('Resend', r.status, await r.text());
@@ -237,11 +237,11 @@ async function tournamentNotify(supabase: any, uid: string, teamId: string, kind
   const toAdmins = [...admins].filter((id) => id !== uid);
   if (kind === 'registered' && isMember) {
     out.push([toAdmins, 'Nouvelle inscription au tournoi', `${team} · ${div} (${t.name})${tt.status === 'waitlist' ? " · liste d'attente" : ''}`, 'admin_alerts']);
-    if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ta place est réservée : ouvre Dinkeo pour rejoindre l'équipe.`, null]);
+    if (tt.p2_profile && tt.p2_profile !== uid) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Tu n'as rien à confirmer : l'horaire et les appels de match seront dans Dinkeo.`, null]);
     if (!solo && tt.p2_email) emailed = await invitePartnerByEmail(supabase, uid, tt, t, div);
   } else if (kind === 'partner_email' && tt.p1_profile === uid && !solo) {
     // Courriel du partenaire corrigé après l'inscription : l'invitation repart, sans nouvel avis aux organisateurs.
-    if (tt.p2_profile && tt.p2_profile !== uid && !tt.partner_confirmed) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Ta place est réservée : ouvre Dinkeo pour rejoindre l'équipe.`, null]);
+    if (tt.p2_profile && tt.p2_profile !== uid) out.push([[tt.p2_profile], 'Inscription au tournoi', `${tt.p1_name} t'a inscrit(e) comme partenaire à ${t.name} (${div}). Tu n'as rien à confirmer : l'horaire et les appels de match seront dans Dinkeo.`, null]);
     if (tt.p2_email) emailed = await invitePartnerByEmail(supabase, uid, tt, t, div);
   } else if (kind === 'partner_accepted' && isMember) {
     // Le partenaire a rejoint l'équipe : aucun avis (la place était déjà réservée).
