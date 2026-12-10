@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 701">
+<meta name="app-build" content="Version 702">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2212,6 +2212,29 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .rt-out.on{border-color:#f87171;background:rgba(248,113,113,.09);}
 .ri-tile.on .rt-top{color:var(--text);}
 @media (max-width:640px){.ri-tiles{gap:8px;}.ri-tile{padding:12px 10px 10px;border-radius:18px;}.ri-tile b{font-size:34px;}.ri-tile small{font-size:11px;}.rt-top{font-size:12px;gap:5px;}}
+.ri-cols{display:none;}
+@media (min-width:641px){
+  .ri-mob{display:none;}
+  .ri-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start;}
+  .ri-col{min-width:0;padding:12px 10px 10px;border-radius:20px;border:1px solid var(--line-soft);border-top:4px solid var(--line-soft);background:var(--court-elevated);}
+  .ri-col.rt-in{border-top-color:#5BD08A;}.ri-col.rt-wait{border-top-color:#F5B94A;}.ri-col.rt-out{border-top-color:#f87171;}
+  .rc-head{display:flex;flex-direction:column;gap:1px;padding:0 4px 8px;border-bottom:1px solid var(--line-soft);margin-bottom:4px;}
+  .rc-head b{font-family:var(--font-display);font-size:36px;line-height:1.05;}
+  .rc-head small{font-size:12px;color:var(--muted);min-height:15px;}
+  .ri-col .ri-row{gap:8px;padding:7px 4px;font-size:14px;}
+  .ri-col .ri-av{flex-basis:30px;height:30px;font-size:11px;}
+  .ri-col .ri-n{overflow:hidden;}
+  .ri-col .ri-n,.ri-col .ri-n small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ri-col .ri-n small{font-size:11.5px;}
+  .ri-col .ch{display:none;}
+  .ri-col .ri-empty{padding:10px 4px;font-size:13px;}
+  .ri-col .ri-addwl{padding:8px;gap:8px;font-size:13.5px;}
+  .ri-col .ri-addico{flex-basis:30px;height:30px;font-size:18px;}
+  .ri-col .ri-addwl .ri-n,.ri-col .ri-addwl .ri-n small{white-space:normal;overflow:visible;line-height:1.25;}
+  .ri-col .ri-note{font-size:12px;padding:0 4px;}
+  .ri-head .ri-acts .btn{min-height:42px;padding-top:8px;padding-bottom:8px;font-size:14.5px;}
+  .ri-wrap{gap:12px;}
+}
 .ri-form{display:flex;flex-direction:column;}
 .ri-form .wz-lab{margin-top:12px;}
 .ri-ta{min-height:140px;resize:vertical;font:inherit;line-height:1.45;}
@@ -18396,6 +18419,10 @@ function regTabHTML(){
   const prevC = REG_CNT; REG_CNT = { 'in': st.inn.length + st.added.length, wait: st.none.length, out: st.out.length };
   const tile = function(k, label, num, small){ return `<button type="button" class="ri-tile rt-${k}${z === k ? ' on' : ''}${prevC && prevC[k] < num ? ' rt-bump' : ''}" onclick="REG_Z='${k}';render()" aria-pressed="${z === k}">
       <span class="rt-top"><span class="rt-dot"></span>${label}</span><b>${num}</b><small>${small}</small></button>`; };
+  const col = function(k, label, list, small, empty, extra){ return `<section class="ri-col rt-${k}${prevC && prevC[k] < list.length ? ' rt-bump' : ''}">
+      <div class="rc-head"><span class="rt-top"><span class="rt-dot"></span>${label}</span><b>${list.length}</b><small>${list.length ? small : ''}</small></div>
+      ${list.length ? `<div class="ri-rows">${list.map(function(x){ return regRowHTML(x, closed); }).join('')}</div>` : `<div class="ri-empty">${empty}</div>`}
+      ${extra || ''}</section>`; };
   return `<div class="ri-wrap">
     <section class="lgh-card ri-head">
       <div class="ri-top"><div><div class="ri-t">${escapeHTML(c.title)}</div>
@@ -18414,14 +18441,19 @@ function regTabHTML(){
       <button type="button" role="tab" class="${sub === 'grp' ? 'on' : ''}" onclick="REG_SUB='grp';render()">${RD_ICO}Groupes${regDraftGet(c) ? '<i class="ri-seg-dot" title="Brouillon en cours"></i>' : ''}</button>
     </div>`}
     ${sub === 'grp' ? regBoardHTML(st, closed) + regDraftHTML(c, st, closed) : `
-    <div class="ri-tiles">
+    <div class="ri-mob"><div class="ri-tiles">
       ${tile('in', 'Confirmés', st.inn.length + st.added.length, st.added.length ? 'dont ' + st.added.length + ' nouveau' + (st.added.length > 1 ? 'x' : '') : 'joueurs actuels')}
       ${tile('wait', 'En attente', st.none.length, st.none.length ? 'pas encore répondu' : 'tout le monde a répondu')}
       ${tile('out', 'Refusés', st.out.length, st.out.length ? 'place' + (st.out.length > 1 ? 's' : '') + ' libérée' + (st.out.length > 1 ? 's' : '') : 'aucun pour l\'instant')}
     </div>
     ${z === 'wait' ? regZoneHTML('wait', 'En attente de réponse', st.none, closed, 'Tout le monde a répondu.', regNote)
       : z === 'out' ? regZoneHTML('out', 'Ne continuent pas', st.out, closed, 'Personne pour l\'instant.', '')
-      : regZoneHTML('in', 'Confirmés', st.inn.concat(st.added), closed, 'Personne pour l\'instant.', regAdd)}`}
+      : regZoneHTML('in', 'Confirmés', st.inn.concat(st.added), closed, 'Personne pour l\'instant.', regAdd)}</div>
+    <div class="ri-cols">
+      ${col('in', 'Confirmés', st.inn.concat(st.added), st.added.length ? 'dont ' + st.added.length + ' nouveau' + (st.added.length > 1 ? 'x' : '') : 'joueurs actuels', 'Personne pour l\'instant.', regAdd)}
+      ${col('wait', 'En attente', st.none, 'pas encore répondu', 'Tout le monde a répondu.', regNote)}
+      ${col('out', 'Refusés', st.out, 'places libérées', 'Personne pour l\'instant.', '')}
+    </div>`}
     ${sub === 'rep' && st.out.length ? `<section class="lgh-card ri-end">
       <div class="lgh-h"><span>Au début de la nouvelle session</span></div>
       <p class="ri-p">Rien ne change tant que la session actuelle n'est pas terminée. Au début de la nouvelle session, retire les ${st.out.length} refusé${st.out.length > 1 ? 's' : ''} : ${st.out.length > 1 ? 'ils sortent' : 'il sort'} de ${st.out.length > 1 ? 'leur' : 'son'} groupe et ${st.out.length > 1 ? 'leur compte n\'est plus lié' : 'son compte n\'est plus lié'} à la ligue.${st.added.length ? ' Place ensuite les nouveaux depuis l\'onglet Joueurs (liste d\'attente).' : ''}</p>
