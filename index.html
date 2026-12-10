@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 692">
+<meta name="app-build" content="Version 693">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3371,6 +3371,12 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tr-rev-mail{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere;}
 .tr-rev-mail b{color:var(--ball);font-weight:600;}
 .tr-rev-mail.none{font-style:italic;}
+.sub-fee{display:flex;gap:12px;align-items:flex-start;margin:14px 0 4px;padding:12px 14px;border-radius:14px;background:rgba(207,234,92,.07);border:1px solid rgba(207,234,92,.22);}
+.sub-fee-ico{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:rgba(207,234,92,.14);color:var(--ball);}
+.sub-fee-ico svg{width:18px;height:18px;}
+.sub-fee-t{display:block;font-size:14px;color:var(--text);margin-bottom:2px;}
+.sub-fee p{margin:0;font-size:13px;line-height:1.45;color:var(--muted);}
+.sub-fee p b{color:var(--text);font-weight:600;}
 .addr-wrap{position:relative;}
 .addr-list{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:40;max-height:300px;overflow:auto;padding:6px;border-radius:16px;background:#17332a;border:1px solid var(--line-soft-strong);box-shadow:0 18px 40px rgba(0,0,0,.45);}
 .addr-list[hidden]{display:none;}
@@ -25865,6 +25871,18 @@ function playerTabDefs(){
     ? [['equipe','Mon équipe'],['classement','Classement'],['historique','Historique']]
     : [['classement',myGroupLabel()],['stats','Statistiques'],['historique','Historique']];
 }
+// Remplaçants : chaque soirée se paie sur place, en argent comptant, selon le tarif du membership.
+// Les fonds vont au fonds de développement junior du centre (demande du centre, dès le lundi 14 décembre 2026).
+var SUB_FEE_START = '2026-12-14';
+function subFeeNoticeHTML(placed){
+  const soon = fmtDate(new Date()) < SUB_FEE_START;
+  const ico = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="3"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>';
+  const title = soon ? 'Nouveau dès le lundi 14 décembre' : (placed ? 'Apporte ton paiement' : 'Paiement sur place');
+  const txt = placed
+    ? 'Ta soirée de remplacement se paie sur place, <b>en argent comptant seulement</b>, selon le tarif de ton membership.'
+    : 'Chaque soirée de remplacement se paie sur place, <b>en argent comptant seulement</b>, selon le tarif de ton membership.';
+  return `<div class="sub-fee"><span class="sub-fee-ico">${ico}</span><div><b class="sub-fee-t">${title}</b><p>${txt} Les fonds amassés financent le <b>fonds de développement junior</b> du centre.</p></div></div>`;
+}
 function subTabDefs(){
   if(isRecLeague()) return [['dispo','Disponibilité']];
   return [['dispo','Disponibilité'],['historique','Historique']];
@@ -26155,7 +26173,7 @@ function substituteAvailabilityHTML(sub){
       <div class="pf-sec" style="margin:0 0 4px;">Prochaine ${rec?('' + recW('soirée') + ''):'session'}</div>
       <div class="pf-name">${escapeHTML(frDateLong(open.date))}</div>
       <div class="pf-chips">${chip}</div>
-    </div>`;
+    </div>` + subFeeNoticeHTML(!!placedGd);
   if(placedGd){
     html += `<div class="pf-list" style="margin-top:14px;"><div class="pf-row" style="cursor:default;"><span class="t">${open.published ? escapeHTML(placedG ? placedG.name : (rec?'Terrain':'Groupe')) : 'Tu joues le ' + escapeHTML(fdl(open.date))}<small>${open.published ? 'Tu joues dans ce ' + escapeHTML(grpWord()) + ' pour cette ' + (rec ? recW('soirée') : 'session') + '.' + (placedG && courtNameFor(open, placedG.id) ? ' Terrain : <b>' + escapeHTML(courtNameFor(open, placedG.id)) + '</b>.' : '') : 'Le détail (' + escapeHTML(grpWord()) + ' et joueurs) sera affiché à la publication.'}</small></span></div></div>`;
     const warned = SUB_CANT_SENT[open.date + '|' + sub.id];
