@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 699">
+<meta name="app-build" content="Version 700">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -8865,7 +8865,7 @@ function finalizeSession(session){
     const n = Object.keys(home).length, k = sorted.length, base = Math.floor(n / k), extra = n % k;
     const target = {}; sorted.forEach(function(g, i){ target[g.id] = base + (i < extra ? 1 : 0); });
     const nSwap = DATA.swapCount || 1, nMin = swapMin();
-    const moved = new Set(), absMoved = new Set(), absTwice = new Set();
+    const moved = new Set();
     for(let i = 0; i < sorted.length - 1; i++){
       const up = sorted[i].id, lo = sorted[i+1].id;
       // Places réelles du classement (remplaçants compris) : seules les nSwap premières places peuvent
@@ -8880,11 +8880,10 @@ function finalizeSession(session){
       canDown.forEach(function(pid){ if(downs.length < nSwap && downs.indexOf(pid) === -1) downs.push(pid); });
       let size = cur[up].length - downs.length + ups.length;
       // Trop plein : une montée de moins (jusqu'au minimum), une descente de plus parmi les 2 dernières places,
-      // puis un absent arrivé cette semaine descend d'un groupe de plus, et en dernier recours aucune montée.
+      // puis en dernier recours aucune montée. Un absent ne descend jamais de plus d'un groupe.
       while(size > target[up] && ups.length > nMin){ ups.pop(); size--; }
       while(size > target[up]){
-        const c = canDown.find(function(pid){ return downs.indexOf(pid) === -1; })
-          || cur[up].slice().reverse().find(function(pid){ return downs.indexOf(pid) === -1 && absMoved.has(pid) && !absTwice.has(pid); });
+        const c = canDown.find(function(pid){ return downs.indexOf(pid) === -1; });
         if(!c) break;
         downs.push(c); size--;
       }
@@ -8896,7 +8895,7 @@ function finalizeSession(session){
         if(k === -1) break;
         downs.splice(k, 1); size++;
       }
-      downs.forEach(function(pid){ cur[up].splice(cur[up].indexOf(pid), 1); cur[lo].push(pid); if(absMoved.has(pid)) absTwice.add(pid); moved.add(pid); if(absentHere(pid)) absMoved.add(pid); });
+      downs.forEach(function(pid){ cur[up].splice(cur[up].indexOf(pid), 1); cur[lo].push(pid); moved.add(pid); });
       ups.forEach(function(pid){ cur[lo].splice(cur[lo].indexOf(pid), 1); cur[up].push(pid); moved.add(pid); });
     }
     const loanTransfers = [];
@@ -8905,7 +8904,7 @@ function finalizeSession(session){
         const pl = DATA.players.find(function(p){ return p.id === pid; }); if(!pl) return;
         if(g.id !== start[pid]){
           const m = { playerId: pid, fromGroupId: start[pid], toGroupId: g.id };
-          if(absMoved.has(pid)) m.reason = 'absence';
+          if(absentHere(pid)) m.reason = 'absence';
           if(home[pid] !== start[pid]) m.homeGroupId = home[pid];
           movements.push(m);
         } else if(home[pid] !== start[pid]){
