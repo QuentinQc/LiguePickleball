@@ -148,8 +148,15 @@ Deno.serve(async (req) => {
     const line_items: Record<string, any> = {};
     let n = 0, cents = 0;
     for (const x of teams) {
-      const ls = teamLines(pay, x);
+      let ls = teamLines(pay, x);
       if (!ls.length) return json({ error: 'Aucun montant à payer.' }, 409);
+      // Tarif corrigé par l'organisateur après un paiement : on ne fait payer que le solde.
+      const credit = Number(x.paid_cents) > 0 ? Math.round(Number(x.paid_cents)) : 0;
+      if (credit) {
+        const bal = ls.reduce((s, l) => s + l.cents * l.qty, 0) - credit;
+        if (bal <= 0) return json({ error: 'Aucun solde à payer.' }, 409);
+        ls = [{ label: 'solde, tarif non-membre', cents: bal, qty: 1 }];
+      }
       for (const l of ls) {
         line_items[n++] = { quantity: l.qty, price_data: { currency: 'cad', unit_amount: l.cents, product_data: { name: `${t.name} · ${divName(x.division_id)}` + (l.label ? ` (${l.label})` : ''), description: x.p2_name ? `${x.p1_name} et ${x.p2_name}` : x.p1_name } } };
         cents += l.cents * l.qty;
