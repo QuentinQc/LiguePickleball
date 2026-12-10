@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 708">
+<meta name="app-build" content="Version 709">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2245,6 +2245,7 @@ body.desk .rix-grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));}
 .tr-mno input{width:100%;}
 .rc-changed{display:flex;flex-direction:column;gap:3px;margin:10px 0 4px;padding:11px 13px;border-radius:14px;background:rgba(245,194,107,.12);border:1px solid rgba(245,194,107,.45);font-size:13px;line-height:1.45;color:var(--text);}
 .rc-changed b:first-child{color:#f5c26b;font:600 13px var(--font-body);text-transform:uppercase;letter-spacing:.04em;}
+.rc-drawn{margin:0;text-align:center;font-size:12.5px;color:var(--muted);}
 .rc-lock{color:var(--muted);font-size:12px;}
 .tn-tars{margin:4px 0 12px;padding:12px;border:1px solid var(--line-soft);border-radius:14px;background:rgba(255,255,255,.03);}
 .tn-tar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;}
@@ -16812,7 +16813,9 @@ function tournForceNonMember(id, k){
 }
 function tournTeamWithdraw(id){
   const x = (TTEAMS || []).find(function(y){ return y.id === id; }); if(!x) return;
-  showConfirm('Retirer ' + tournTeamFull(x.id) + ' du tournoi ?', async function(){
+  const played = (TMATCHES || []).some(function(m){ return m.team_a === id || m.team_b === id || (function(){ const pr = (TTEAMS || []).find(function(y){ return (y.id === m.team_a || y.id === m.team_b) && Array.isArray(y.members) && y.members.indexOf(id) !== -1; }); return !!pr; })(); });
+  const warn = played ? '\n\nCette équipe a déjà des matchs. Déclare-la forfait dans ses matchs restants pour que les classements restent justes.' : '';
+  showConfirm('Retirer ' + tournTeamFull(x.id) + ' du tournoi ?' + warn, async function(){
     const r = await sb.from('tournament_teams').update({ status:'withdrawn' }).eq('id', id);
     if(r && r.error){ showAlert('Impossible : ' + r.error.message); return; }
     await loadTournaments(true); tournBackToSheet(); render();
@@ -17313,7 +17316,7 @@ function trMinesHTML(p, mines){
       ${tariff}
       ${note ? `<p class="rc-note">${escapeHTML(note)}</p>` : ''}
       ${acts.length ? `<div class="rc-acts n${acts.length}">${acts.join('')}</div>` : ''}
-      <footer class="rc-f"><button type="button" class="rc-quiet" onclick="tournWithdrawMine('${m.id}')">${ICO.trash}Retirer ${solo ? 'mon inscription' : 'mon équipe'}</button></footer></section>`;
+      <footer class="rc-f">${m.drawn ? `<p class="rc-drawn">Les poules sont faites : pour te retirer, contacte l'organisateur.</p>` : `<button type="button" class="rc-quiet" onclick="tournWithdrawMine('${m.id}')">${ICO.trash}Retirer ${solo ? 'mon inscription' : 'mon équipe'}</button>`}</footer></section>`;
   }).join('');
   const more = p.reg_open && trOpenDivs(p).length;
   // Plusieurs catégories à payer par carte : un seul paiement pour tout (une ligne par catégorie chez Stripe).
