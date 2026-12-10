@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 693">
+<meta name="app-build" content="Version 694">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2064,6 +2064,32 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .ri-tag{font-style:normal;font-weight:700;color:var(--ball);}
 .ri-tag.muted{color:var(--muted);font-weight:500;}
 .ri-empty{font-size:14px;color:var(--muted);padding:4px 0;}
+.ri-kpis.k4{grid-template-columns:repeat(4,1fr);}
+.ri-k.k3 b{color:#6FA8FF;}
+.ri-next{font-size:13.5px;color:var(--muted);margin-top:10px;line-height:1.45;}
+.ri-next b{color:var(--text);}
+.ri-fs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -2px 8px;padding:2px;}
+.ri-fs::-webkit-scrollbar{display:none;}
+.ri-f{flex:none;display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line-soft);background:var(--court-elevated-2);color:var(--muted);font:600 13.5px var(--font-body);cursor:pointer;transition:background .15s,color .15s,border-color .15s;}
+.ri-f b{font-variant-numeric:tabular-nums;font-size:12px;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.08);display:inline-flex;align-items:center;justify-content:center;color:var(--text);}
+.ri-f.on{background:var(--ball);border-color:var(--ball);color:var(--court);}
+.ri-f.on b{background:rgba(0,0,0,.16);color:var(--court);}
+.ri-av{flex:0 0 38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 13px var(--font-body);letter-spacing:.02em;background:var(--court-elevated-2);border:1px solid var(--line-soft);color:var(--muted);}
+.ri-row.ris-in .ri-av{background:rgba(91,208,138,.16);border-color:rgba(91,208,138,.45);color:#5BD08A;}
+.ri-row.ris-out .ri-av{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.4);color:#f87171;}
+.ri-row.ris-add .ri-av{background:rgba(111,168,255,.14);border-color:rgba(111,168,255,.45);color:#6FA8FF;}
+.ri-row .ri-n{flex:1;}
+.ri-pill{flex:none;margin-left:auto;font:700 12px var(--font-body);padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.06);color:var(--muted);border:1px solid var(--line-soft);}
+.ris-in .ri-pill{background:rgba(91,208,138,.14);color:#5BD08A;border-color:rgba(91,208,138,.4);}
+.ris-out .ri-pill{background:rgba(248,113,113,.12);color:#f87171;border-color:rgba(248,113,113,.38);}
+.ris-add .ri-pill,.ri-pill.add{background:rgba(111,168,255,.14);color:#6FA8FF;border-color:rgba(111,168,255,.42);}
+.ri-row:not(:disabled):hover{background:rgba(255,255,255,.03);}
+.ri-row{padding-left:4px;padding-right:4px;border-radius:10px;}
+.ri-addwl{display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;padding:10px 12px;border-radius:14px;border:1px dashed rgba(111,168,255,.5);background:rgba(111,168,255,.06);color:var(--text);font:600 15px var(--font-body);text-align:left;cursor:pointer;}
+.ri-addwl:disabled{opacity:.55;cursor:default;}
+.ri-addwl:not(:disabled):hover{background:rgba(111,168,255,.12);}
+.ri-addico{flex:0 0 38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#6FA8FF;color:var(--court);font:700 22px/1 var(--font-body);}
+@media (max-width:640px){.ri-kpis.k4{grid-template-columns:repeat(2,1fr);}}
 .ri-form{display:flex;flex-direction:column;}
 .ri-form .wz-lab{margin-top:12px;}
 .ri-ta{min-height:140px;resize:vertical;font:inherit;line-height:1.45;}
@@ -18222,8 +18248,15 @@ function regStats(c){
     out.all.push(x);
     (r ? (r.status === 'in' ? out.inn : out.out) : out.none).push(x);
   });
+  // Ajouts manuels depuis la liste d'attente (player_id 'wl:<id>') : ne touchent pas aux groupes actuels.
+  out.added = [];
+  Object.keys(ans).forEach(function(k){
+    if(k.indexOf(CURRENT_LEAGUE_ID + '|wl:') !== 0) return;
+    const r = ans[k];
+    out.added.push({ id: r.player_id, wl: r.player_id.slice(3), name: r.name || 'Joueur', group: '', profile: null, nights: 0, row: r });
+  });
   const byName = function(a, b){ return a.name.localeCompare(b.name); };
-  out.inn.sort(byName); out.out.sort(byName); out.none.sort(byName);
+  out.inn.sort(byName); out.out.sort(byName); out.none.sort(byName); out.added.sort(byName); out.all.sort(byName);
   return out;
 }
 // ---- Carte de l'Accueil de la ligue ----
@@ -18237,9 +18270,10 @@ function regCardHTML(){
   const done = n - st.none.length, pct = Math.round(100 * done / n);
   return lghCard(escapeHTML(c.title), `${c.deadline ? `<div class="ar-sum">Date limite : ${escapeHTML(regDay(c.deadline))}</div>` : ''}
     <div class="ar-prog"><div class="ar-bar"><i style="width:${pct}%"></i></div><span><b>${done}</b> / ${n} ont répondu</span></div>
-    <div class="ar-row"><span class="ar-dot c0"></span><span class="ar-c">Réinscrits</span><b>${st.inn.length}</b></div>
-    <div class="ar-row"><span class="ar-dot c1"></span><span class="ar-c">Ne continuent pas</span><b>${st.out.length}</b></div>
-    <div class="ar-row ar-none"><span class="ar-dot"></span><span class="ar-c">Sans réponse</span><b>${st.none.length}</b></div>`,
+    <div class="ar-row"><span class="ar-dot c0"></span><span class="ar-c">Acceptés</span><b>${st.inn.length}</b></div>
+    <div class="ar-row"><span class="ar-dot c1"></span><span class="ar-c">Refusés</span><b>${st.out.length}</b></div>
+    <div class="ar-row ar-none"><span class="ar-dot"></span><span class="ar-c">En attente</span><b>${st.none.length}</b></div>
+    ${st.added.length ? `<div class="ar-row"><span class="ar-dot c3"></span><span class="ar-c">Ajoutés de la liste d'attente</span><b>${st.added.length}</b></div>` : ''}`,
     lghMore('Gérer', "setAdminTab('inscriptions')"), 'ar-card');
 }
 // ---- Onglet Inscriptions ----
@@ -18257,50 +18291,111 @@ function regTabHTML(){
   const closed = !!c.closed_at;
   const late = !closed && c.deadline && c.deadline < fmtDate(new Date());
   const reach = st.none.filter(function(x){ return x.profile; }).length;
+  const f = REG_F || 'all';
+  const stOf = function(x){ return x.wl ? 'add' : (x.row ? (x.row.status === 'in' ? 'in' : 'out') : 'wait'); };
+  const pill = { wait: 'En attente', 'in': 'Accepté', out: 'Refusé', add: 'Ajouté' };
   const row = function(x){
-    const tags = [];
-    if(x.group) tags.push(escapeHTML(x.group));
-    if(x.nights > 1) tags.push(`<em class="ri-tag">${x.nights} soirs</em>`);
-    if(!x.profile) tags.push(`<em class="ri-tag muted">sans compte</em>`);
-    if(x.row && x.row.set_by_admin) tags.push(`<em class="ri-tag muted">noté par un admin</em>`);
-    return `<button type="button" class="ri-row" ${closed ? 'disabled' : `onclick="regPick('${x.id}')"`}><span class="ri-n">${escapeHTML(x.name)}<small>${tags.join(' · ')}</small></span>${closed ? '' : '<span class="ch">›</span>'}</button>`;
+    const k = stOf(x), meta = [];
+    if(x.wl) meta.push('Liste d\'attente');
+    if(x.group) meta.push(escapeHTML(x.group));
+    if(x.nights > 1) meta.push(x.nights + ' soirs');
+    if(!x.wl && !x.profile) meta.push('sans compte');
+    if(x.row && x.row.set_by_admin && !x.wl) meta.push('noté par un admin');
+    return `<button type="button" class="ri-row ris-${k}" ${closed ? 'disabled' : `onclick="${x.wl ? `regWlPick('${x.id}')` : `regPick('${x.id}')`}"`}>
+      <span class="ri-av">${escapeHTML(regIni(x.name))}</span>
+      <span class="ri-n">${escapeHTML(x.name)}${meta.length ? `<small>${meta.join(' · ')}</small>` : ''}</span>
+      <span class="ri-pill">${pill[k]}</span></button>`;
   };
-  const list = function(title, cls, arr, empty){
-    return `<section class="lgh-card ri-list"><div class="lgh-h"><span><i class="ar-dot ${cls}"></i>${title}</span><b class="ri-cnt">${arr.length}</b></div>
-      ${arr.length ? `<div class="ri-rows">${arr.map(row).join('')}</div>` : `<div class="ri-empty">${empty}</div>`}</section>`;
-  };
-  const wl = typeof waitlistFor === 'function' ? waitlistFor(CURRENT_LEAGUE_ID).length : 0;
+  const rows = st.all.concat(st.added).filter(function(x){ const k = stOf(x); return f === 'all' || f === k; });
+  const chip = function(id, label, num){ return `<button type="button" class="ri-f${f === id ? ' on' : ''}" onclick="REG_F='${id}';render()">${label}<b>${num}</b></button>`; };
+  const wlAll = typeof waitlistFor === 'function' ? waitlistFor(CURRENT_LEAGUE_ID) : [];
+  const wlFree = wlAll.filter(function(e){ return !st.added.some(function(x){ return x.wl === e.id; }); });
+  const empty = { all: 'Aucun joueur.', wait: 'Tout le monde a répondu.', 'in': 'Personne pour l\'instant.', out: 'Personne.', add: 'Personne d\'ajouté pour l\'instant.' };
   return `<div class="ri-wrap">
     <section class="lgh-card ri-head">
       <div class="ri-top"><div><div class="ri-t">${escapeHTML(c.title)}</div>
         <div class="ah-meta">${closed ? 'Campagne fermée' : (c.deadline ? (late ? 'Date limite passée : ' : 'Date limite : ') + escapeHTML(regDay(c.deadline)) : 'Sans date limite')} · ${(c.league_ids || []).map(function(id){ return escapeHTML(regLeagueName(id)); }).join(', ')}</div></div>
         <span class="ah-st ${closed ? 'off' : 'on'}">${closed ? 'Fermée' : 'En cours'}</span></div>
-      <div class="ri-kpis">
-        <div class="ri-k k0"><b>${st.inn.length}</b><span>Réinscrits</span></div>
-        <div class="ri-k k1"><b>${st.out.length}</b><span>Ne continuent pas</span></div>
-        <div class="ri-k"><b>${st.none.length}</b><span>Sans réponse</span></div>
+      <div class="ri-kpis k4">
+        <div class="ri-k k0"><b>${st.inn.length}</b><span>Acceptés</span></div>
+        <div class="ri-k k1"><b>${st.out.length}</b><span>Refusés</span></div>
+        <div class="ri-k"><b>${st.none.length}</b><span>En attente</span></div>
+        <div class="ri-k k3"><b>${st.added.length}</b><span>Ajoutés</span></div>
       </div>
       <div class="ar-prog"><div class="ar-bar"><i style="width:${n ? Math.round(100 * done / n) : 0}%"></i></div><span><b>${done}</b> / ${n} ont répondu</span></div>
+      <div class="ri-next">Prochaine session : <b>${st.inn.length + st.added.length}</b> joueur${st.inn.length + st.added.length > 1 ? 's' : ''} confirmé${st.inn.length + st.added.length > 1 ? 's' : ''}${st.none.length ? ` · ${st.none.length} en attente` : ''}. Les groupes actuels ne changent pas.</div>
       <div class="ri-acts">
-        ${!closed && reach ? `<button type="button" class="btn btn-primary" onclick="regRemind('${c.id}')">Relancer les ${reach} sans réponse</button>` : ''}
+        ${!closed && reach ? `<button type="button" class="btn btn-primary" onclick="regRemind('${c.id}')">Relancer les ${reach} en attente</button>` : ''}
         <button type="button" class="btn btn-secondary" onclick="regMsgOpen('${c.id}')">${closed ? 'Voir le message' : 'Message et date limite'}</button>
+        <button type="button" class="btn btn-secondary" onclick="regCopy()">Copier la liste</button>
         ${closed ? `<button type="button" class="btn btn-secondary" onclick="regSetClosed('${c.id}', false)">Rouvrir</button><button type="button" class="btn btn-secondary" onclick="regNewOpen()">Nouvelle campagne</button>`
           : `<button type="button" class="btn btn-secondary" onclick="regSetClosed('${c.id}', true)">Fermer la campagne</button>`}
       </div>
+    </section>
+    <section class="lgh-card ri-list">
+      <div class="ri-fs">${chip('all', 'Tous', n + st.added.length)}${chip('wait', 'En attente', st.none.length)}${chip('in', 'Acceptés', st.inn.length)}${chip('out', 'Refusés', st.out.length)}${st.added.length ? chip('add', 'Ajoutés', st.added.length) : ''}</div>
+      ${rows.length ? `<div class="ri-rows">${rows.map(row).join('')}</div>` : `<div class="ri-empty">${empty[f]}</div>`}
+      ${closed ? '' : `<button type="button" class="ri-addwl" onclick="regWlOpen()" ${wlFree.length ? '' : 'disabled'}>
+        <span class="ri-addico">+</span><span class="ri-n">Ajouter depuis la liste d'attente<small>${wlFree.length ? wlFree.length + ' personne' + (wlFree.length > 1 ? 's' : '') + ' en attente d\'une place' : 'Personne sur la liste d\'attente'}</small></span></button>`}
       ${!closed && st.none.length > reach ? `<div class="ri-note">${st.none.length - reach > 1 ? (st.none.length - reach) + ' joueurs sans compte : touche leur nom pour noter leur réponse.' : '1 joueur sans compte : touche son nom pour noter sa réponse.'}</div>` : ''}
     </section>
-    ${list('Sans réponse', '', st.none, 'Tout le monde a répondu.')}
-    ${list('Réinscrits', 'c0', st.inn, 'Personne pour l\'instant.')}
-    ${list('Ne continuent pas', 'c1', st.out, 'Personne.')}
     ${st.out.length ? `<section class="lgh-card ri-end">
-      <div class="lgh-h"><span>Nouvelle saison</span></div>
-      <p class="ri-p">${st.out.length} place${st.out.length > 1 ? 's' : ''} à combler${wl ? ' · ' + wl + ' personne' + (wl > 1 ? 's' : '') + ' en liste d\'attente' : ''}. Quand la nouvelle saison commence, retire ceux qui ne continuent pas : ils sortent de leur groupe et leur compte n'est plus lié à la ligue.</p>
+      <div class="lgh-h"><span>Au début de la nouvelle session</span></div>
+      <p class="ri-p">Rien ne change tant que la session actuelle n'est pas terminée. Au début de la nouvelle session, retire les ${st.out.length} refusé${st.out.length > 1 ? 's' : ''} : ${st.out.length > 1 ? 'ils sortent' : 'il sort'} de ${st.out.length > 1 ? 'leur' : 'son'} groupe et ${st.out.length > 1 ? 'leur compte n\'est plus lié' : 'son compte n\'est plus lié'} à la ligue.${st.added.length ? ' Place ensuite les ajoutés depuis l\'onglet Joueurs (liste d\'attente).' : ''}</p>
       <div class="ri-acts">
-        <button type="button" class="btn btn-secondary" onclick="regRemoveOut('${c.id}')">Retirer les ${st.out.length} de la ligue</button>
-        ${wl ? `<button type="button" class="btn btn-secondary" onclick="setAdminTab('joueurs')">Liste d'attente</button>` : ''}
+        <button type="button" class="btn btn-secondary" onclick="regRemoveOut('${c.id}')">Retirer les ${st.out.length} refusé${st.out.length > 1 ? 's' : ''}</button>
+        ${wlAll.length ? `<button type="button" class="btn btn-secondary" onclick="setAdminTab('joueurs')">Liste d'attente</button>` : ''}
       </div>
     </section>` : ''}
   </div>`;
+}
+var REG_F = 'all';
+function regIni(name){ const w = String(name || '').trim().split(/\s+/); return ((w[0] || '').charAt(0) + (w.length > 1 ? w[w.length - 1].charAt(0) : '')).toUpperCase() || '?'; }
+// Ajouter à la liste de la prochaine session une personne de la liste d'attente (sans toucher aux groupes).
+function regWlOpen(){
+  const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
+  showContentModal('Ajouter depuis la liste d\'attente', function(){
+    const st = regStats(c);
+    const free = waitlistFor(CURRENT_LEAGUE_ID).filter(function(e){ return !st.added.some(function(x){ return x.wl === e.id; }); });
+    if(!free.length) return `<div class="ri-empty">Tout le monde sur la liste d'attente est déjà ajouté.</div>`;
+    return `<div class="ah-meta" style="margin:0 0 10px;">Dans l'ordre de la liste d'attente. La personne est ajoutée à la liste de la prochaine session : les groupes actuels ne changent pas.</div>
+      <div class="ri-rows ri-wlrows">${free.map(function(e, i){ return `<button type="button" class="ri-row" onclick="regWlAdd('${e.id}')">
+        <span class="ri-av">${escapeHTML(regIni(e.name))}</span>
+        <span class="ri-n">${escapeHTML(e.name)}<small>${(function(n){ return n + '<sup>' + (n > 1 ? 'e' : 'er') + '</sup>'; })(waitlistFor(CURRENT_LEAGUE_ID).indexOf(e) + 1)} sur la liste${e.profile_id ? '' : ' · sans compte'}</small></span>
+        <span class="ri-pill add">Ajouter</span></button>`; }).join('')}</div>`;
+  });
+}
+async function regWlAdd(wid){
+  const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
+  const e = (WAITLIST || []).find(function(x){ return x.id === wid; }); if(!e) return;
+  const row = { campaign_id: c.id, league_id: CURRENT_LEAGUE_ID, player_id: 'wl:' + wid, profile_id: null, name: e.name, status: 'in', set_by_admin: true, answered_at: new Date().toISOString() };
+  const { error } = await sb.from('registration_answers').upsert(row, { onConflict: 'campaign_id,league_id,player_id' });
+  if(error){ showAlert("L'ajout n'a pas pu être enregistré : " + error.message); return; }
+  (REG.ans[c.id] = REG.ans[c.id] || {})[CURRENT_LEAGUE_ID + '|wl:' + wid] = row;
+  showToast(e.name + ' est ajouté(e) pour la prochaine session.');
+  const left = waitlistFor(CURRENT_LEAGUE_ID).filter(function(x){ return !(REG.ans[c.id] || {})[CURRENT_LEAGUE_ID + '|wl:' + x.id]; }).length;
+  if(!left) MODAL = null;
+  render();
+}
+function regWlPick(pid){
+  const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
+  const r = (REG.ans[c.id] || {})[CURRENT_LEAGUE_ID + '|' + pid]; if(!r) return;
+  showConfirm('Retirer ' + (r.name || 'cette personne') + ' de la liste de la prochaine session ? Elle reste sur la liste d\'attente.', async function(){
+    const { error } = await sb.from('registration_answers').delete().eq('campaign_id', c.id).eq('league_id', CURRENT_LEAGUE_ID).eq('player_id', pid);
+    if(error){ showAlert('Erreur : ' + error.message); return; }
+    delete REG.ans[c.id][CURRENT_LEAGUE_ID + '|' + pid];
+    render();
+  });
+}
+// Liste texte à copier (pour le centre).
+function regCopy(){
+  const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
+  const st = regStats(c);
+  const block = function(t, arr){ return t + ' (' + arr.length + ')\n' + (arr.length ? arr.map(function(x){ return '- ' + x.name + (x.group ? ' (' + x.group + ')' : ''); }).join('\n') : '- Personne'); };
+  const txt = c.title + ' · ' + currentLeagueLabel() + '\n\n' + [block('Acceptés', st.inn), block('Ajoutés de la liste d\'attente', st.added), block('Refusés', st.out), block('En attente', st.none)].join('\n\n');
+  const done = function(){ showToast('Liste copiée.'); };
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, function(){ showContentModal('Liste', function(){ return '<textarea class="wz-in ri-ta" readonly>' + escapeHTML(txt) + '</textarea>'; }); });
+  else showContentModal('Liste', function(){ return '<textarea class="wz-in ri-ta" readonly>' + escapeHTML(txt) + '</textarea>'; });
 }
 // Réponse d'un joueur, notée par l'admin (de vive voix, par texto, joueur sans compte…).
 function regPick(pid){
@@ -18309,11 +18404,11 @@ function regPick(pid){
   const r = x.row, cur = r ? r.status : '';
   const when = r && r.answered_at ? new Date(r.answered_at).toLocaleDateString('fr-CA', { day:'numeric', month:'long' }) : '';
   showContentModal(x.name, function(){ return `<div class="ri-pick">
-    <div class="ah-meta" style="margin:0 0 12px;">${r ? (r.set_by_admin ? 'Réponse notée par un admin' : 'Réponse du joueur') + (when ? ' le ' + escapeHTML(when) : '') : 'Pas encore de réponse'}${x.nights > 1 ? ' · joue ' + x.nights + ' soirs' : ''}</div>
+    <div class="ah-meta" style="margin:0 0 12px;">${r ? (r.set_by_admin ? 'Réponse notée par un admin' : 'Réponse du joueur') + (when ? ' le ' + escapeHTML(when) : '') : 'En attente de réponse'}${x.nights > 1 ? ' · joue ' + x.nights + ' soirs' : ''}</div>
     <div class="wl-chs">
-      <button type="button" class="wl-ch${cur === 'in' ? ' on' : ''}" onclick="regSetFor('${pid}','in')">Réinscrit pour ${escapeHTML(currentLeagueLabel())}</button>
-      <button type="button" class="wl-ch${cur === 'out' ? ' on' : ''}" onclick="regSetFor('${pid}','out')">Ne continue pas</button>
-      ${r ? `<button type="button" class="wl-ch" onclick="regSetFor('${pid}','')">Effacer la réponse</button>` : ''}
+      <button type="button" class="wl-ch${cur === 'in' ? ' on' : ''}" onclick="regSetFor('${pid}','in')">Accepté : continue la prochaine session</button>
+      <button type="button" class="wl-ch${cur === 'out' ? ' on' : ''}" onclick="regSetFor('${pid}','out')">Refusé : ne continue pas</button>
+      ${r ? `<button type="button" class="wl-ch" onclick="regSetFor('${pid}','')">Remettre en attente</button>` : ''}
     </div>
     ${x.nights > 1 ? `<div class="small" style="color:var(--muted);margin-top:10px;">Cette réponse ne vaut que pour cette ligue. Ses autres soirs se gèrent dans l'onglet Inscriptions de chaque ligue.</div>` : ''}
   </div>`; });
