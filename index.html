@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 698">
+<meta name="app-build" content="Version 699">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -8842,13 +8842,12 @@ function finalizeSession(session){
   const isLadderFormat = DATA.leagueFormat !== 'pools' && DATA.leagueFormat !== 'single' && DATA.leagueFormat !== 'social';
   if(isLadderFormat){
     // Échelle avec équilibrage (V698). Du groupe du haut vers le bas, à chaque frontière :
-    // 1) base : jusqu'à swapCount montées et descentes. Les absents (sans prêt) descendent d'un
-    //    groupe et comptent comme des descentes. Les remplaçants sont sautés : on prend les joueurs
-    //    de la ligue suivants au classement, sans perdre la place.
+    // 1) base : les swapCount premières places montent et les swapCount dernières descendent (jamais le
+    //    milieu). Les absents (sans prêt) descendent d'un groupe et comptent comme des descentes.
     // 2) équilibrage : le groupe du haut doit finir à sa taille cible (répartition égale des joueurs,
-    //    les groupes du haut prennent le surplus). Trop plein : d'abord une montée de moins (jamais
-    //    sous le minimum), puis une descente de plus (dernier classé). Trop petit : une montée de plus.
-    // Un absent ne descend jamais plus d'un groupe. Les blessés gardent leur groupe et ne comptent pas.
+    //    les groupes du haut prennent le surplus), en ne bougeant que les premières et dernières places
+    //    et les absents. Trop plein : une montée de moins, une descente de plus, puis un absent arrivé
+    //    cette semaine descend encore d'un groupe. Trop petit : une descente de moins. Les blessés gardent leur groupe et ne comptent pas.
     // Un joueur prêté compte dans le groupe où il a joué.
     const loans = session.loans || {};
     const idx = {}; sorted.forEach(function(g, i){ idx[g.id] = i; });
@@ -8866,30 +8865,38 @@ function finalizeSession(session){
     const n = Object.keys(home).length, k = sorted.length, base = Math.floor(n / k), extra = n % k;
     const target = {}; sorted.forEach(function(g, i){ target[g.id] = base + (i < extra ? 1 : 0); });
     const nSwap = DATA.swapCount || 1, nMin = swapMin();
-    const moved = new Set(), absMoved = new Set();
+    const moved = new Set(), absMoved = new Set(), absTwice = new Set();
     for(let i = 0; i < sorted.length - 1; i++){
       const up = sorted[i].id, lo = sorted[i+1].id;
-      const ranked = function(gid){ return (standingsByGroup[gid] || []).map(function(r){ return r.playerId; })
-        .filter(function(pid){ return !isGuestOrSubId(pid) && !moved.has(pid) && cur[gid].indexOf(pid) !== -1; }); };
-      const playedUp = ranked(up), playedLo = ranked(lo);
-      const ups = playedLo.slice(0, nSwap);
+      // Places réelles du classement (remplaçants compris) : seules les nSwap premières places peuvent
+      // monter et les nSwap dernières descendre. Le milieu (ex. 3e sur 5) ne bouge jamais.
+      const rows = function(gid){ return (standingsByGroup[gid] || []).map(function(r){ return r.playerId; }); };
+      const okP = function(gid, pid){ return !isGuestOrSubId(pid) && !moved.has(pid) && cur[gid].indexOf(pid) !== -1; };
+      const rUp = rows(up), rLo = rows(lo);
+      const canUp = rLo.slice(0, nSwap).filter(function(pid){ return okP(lo, pid); });
+      const canDown = rUp.slice(Math.max(0, rUp.length - nSwap)).filter(function(pid){ return okP(up, pid); }).reverse();
+      const ups = canUp.slice();
       const downs = cur[up].filter(function(pid){ return absentHere(pid) && !moved.has(pid); });
-      for(let j = playedUp.length - 1; j >= 0 && downs.length < nSwap; j--){ if(downs.indexOf(playedUp[j]) === -1) downs.push(playedUp[j]); }
+      canDown.forEach(function(pid){ if(downs.length < nSwap && downs.indexOf(pid) === -1) downs.push(pid); });
       let size = cur[up].length - downs.length + ups.length;
+      // Trop plein : une montée de moins (jusqu'au minimum), une descente de plus parmi les 2 dernières places,
+      // puis un absent arrivé cette semaine descend d'un groupe de plus, et en dernier recours aucune montée.
       while(size > target[up] && ups.length > nMin){ ups.pop(); size--; }
       while(size > target[up]){
-        const c = playedUp.slice().reverse().find(function(pid){ return downs.indexOf(pid) === -1; })
-          || cur[up].slice().reverse().find(function(pid){ return downs.indexOf(pid) === -1 && !absentHere(pid); });
+        const c = canDown.find(function(pid){ return downs.indexOf(pid) === -1; })
+          || cur[up].slice().reverse().find(function(pid){ return downs.indexOf(pid) === -1 && absMoved.has(pid) && !absTwice.has(pid); });
         if(!c) break;
         downs.push(c); size--;
       }
+      while(size > target[up] && ups.length){ ups.pop(); size--; }
+      // Trop petit : une descente de moins (jamais un absent).
       while(size < target[up]){
-        const c = playedLo.find(function(pid){ return ups.indexOf(pid) === -1; })
-          || cur[lo].find(function(pid){ return ups.indexOf(pid) === -1 && !moved.has(pid) && !absentHere(pid); });
-        if(!c) break;
-        ups.push(c); size++;
+        let k = -1;
+        for(let j = downs.length - 1; j >= 0; j--){ if(!absentHere(downs[j])){ k = j; break; } }
+        if(k === -1) break;
+        downs.splice(k, 1); size++;
       }
-      downs.forEach(function(pid){ cur[up].splice(cur[up].indexOf(pid), 1); cur[lo].push(pid); moved.add(pid); if(absentHere(pid)) absMoved.add(pid); });
+      downs.forEach(function(pid){ cur[up].splice(cur[up].indexOf(pid), 1); cur[lo].push(pid); if(absMoved.has(pid)) absTwice.add(pid); moved.add(pid); if(absentHere(pid)) absMoved.add(pid); });
       ups.forEach(function(pid){ cur[lo].splice(cur[lo].indexOf(pid), 1); cur[up].push(pid); moved.add(pid); });
     }
     const loanTransfers = [];
