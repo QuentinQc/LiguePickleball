@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 700">
+<meta name="app-build" content="Version 701">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2189,6 +2189,29 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .rd-nm small{font-size:11.5px;font-weight:500;color:var(--muted);text-decoration:none;}
 .rd-hole{display:flex;align-items:center;justify-content:center;height:36px;border-radius:12px;border:1.5px dashed rgba(245,185,74,.45);color:#F5B94A;font:600 12.5px var(--font-body);opacity:.85;}
 .rd-empty{font-size:13px;color:var(--muted);padding:6px;}
+.ri-seg{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--court-elevated-2);border:1px solid var(--line-soft);}
+.ri-seg button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:40px;border:0;border-radius:999px;background:none;color:var(--muted);font:700 14.5px var(--font-body);cursor:pointer;position:relative;}
+.ri-seg button.on{background:var(--ball);color:var(--court);}
+.ri-seg-dot{width:8px;height:8px;border-radius:50%;background:#6FA8FF;display:inline-block;}
+.ri-seg button.on .ri-seg-dot{background:var(--court);}
+.ri-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
+.ri-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;padding:14px 14px 12px;border-radius:20px;border:1.5px solid var(--line-soft);background:var(--court-elevated);color:var(--text);text-align:left;cursor:pointer;transition:transform .15s ease,border-color .15s ease,background .15s ease;font-family:var(--font-body);}
+.ri-tile:active{transform:scale(.97);}
+.rt-top{display:flex;align-items:center;gap:7px;font:700 13px var(--font-body);letter-spacing:.02em;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
+.rt-dot{flex:none;width:9px;height:9px;border-radius:50%;}
+.ri-tile b{font-family:var(--font-display);font-size:40px;line-height:1.05;margin-top:4px;}
+.ri-tile small{font-size:12px;color:var(--muted);line-height:1.25;}
+.rt-in .rt-dot{background:#5BD08A;}.rt-in b{color:#5BD08A;}
+.rt-wait .rt-dot{background:#F5B94A;}.rt-wait b{color:#F5B94A;}
+.rt-out .rt-dot{background:#f87171;}.rt-out b{color:#f87171;}
+.ri-tile.on{color:var(--text);}
+.rt-bump b{animation:rtBump .7s ease-out;}
+@keyframes rtBump{0%{transform:scale(1);}35%{transform:scale(1.25);}100%{transform:scale(1);}}
+.rt-in.on{border-color:#5BD08A;background:rgba(91,208,138,.10);}
+.rt-wait.on{border-color:#F5B94A;background:rgba(245,185,74,.10);}
+.rt-out.on{border-color:#f87171;background:rgba(248,113,113,.09);}
+.ri-tile.on .rt-top{color:var(--text);}
+@media (max-width:640px){.ri-tiles{gap:8px;}.ri-tile{padding:12px 10px 10px;border-radius:18px;}.ri-tile b{font-size:34px;}.ri-tile small{font-size:11px;}.rt-top{font-size:12px;gap:5px;}}
 .ri-form{display:flex;flex-direction:column;}
 .ri-form .wz-lab{margin-top:12px;}
 .ri-ta{min-height:140px;resize:vertical;font:inherit;line-height:1.45;}
@@ -18368,6 +18391,11 @@ function regTabHTML(){
   const regAdd = closed ? '' : `<button type="button" class="ri-addwl" onclick="regWlOpen()" ${wlFree.length ? '' : 'disabled'}>
         <span class="ri-addico">+</span><span class="ri-n">Ajouter depuis la liste d'attente<small>${wlFree.length ? wlFree.length + ' personne' + (wlFree.length > 1 ? 's' : '') + ' en attente d\'une place' : 'Personne sur la liste d\'attente'}</small></span></button>`;
   const regNote = !closed && st.none.length > reach ? `<div class="ri-note">${st.none.length - reach > 1 ? (st.none.length - reach) + ' joueurs sans compte : touche leur nom pour noter leur réponse.' : '1 joueur sans compte : touche son nom pour noter sa réponse.'}</div>` : '';
+  const sub = REG_SUB === 'grp' && !isRecLeague() ? 'grp' : 'rep';
+  const z = REG_Z || (st.none.length ? 'wait' : 'in');
+  const prevC = REG_CNT; REG_CNT = { 'in': st.inn.length + st.added.length, wait: st.none.length, out: st.out.length };
+  const tile = function(k, label, num, small){ return `<button type="button" class="ri-tile rt-${k}${z === k ? ' on' : ''}${prevC && prevC[k] < num ? ' rt-bump' : ''}" onclick="REG_Z='${k}';render()" aria-pressed="${z === k}">
+      <span class="rt-top"><span class="rt-dot"></span>${label}</span><b>${num}</b><small>${small}</small></button>`; };
   return `<div class="ri-wrap">
     <section class="lgh-card ri-head">
       <div class="ri-top"><div><div class="ri-t">${escapeHTML(c.title)}</div>
@@ -18381,12 +18409,20 @@ function regTabHTML(){
           : `<button type="button" class="btn btn-secondary" onclick="regSetClosed('${c.id}', true)">Fermer la campagne</button>`}
       </div>
     </section>
-    ${regBoardHTML(st, closed)}
-    ${regDraftHTML(c, st, closed)}
-    ${regZoneHTML('wait', 'En attente de réponse', st.none, closed, st.none.length ? '' : 'Tout le monde a répondu.', regNote)}
-    ${regZoneHTML('in', 'Confirmés', st.inn.concat(st.added), closed, 'Personne pour l\'instant.', regAdd)}
-    ${regZoneHTML('out', 'Ne continuent pas', st.out, closed, 'Personne pour l\'instant.', '')}
-    ${st.out.length ? `<section class="lgh-card ri-end">
+    ${isRecLeague() ? '' : `<div class="ri-seg" role="tablist">
+      <button type="button" role="tab" class="${sub === 'rep' ? 'on' : ''}" onclick="REG_SUB='rep';render()">Réponses</button>
+      <button type="button" role="tab" class="${sub === 'grp' ? 'on' : ''}" onclick="REG_SUB='grp';render()">${RD_ICO}Groupes${regDraftGet(c) ? '<i class="ri-seg-dot" title="Brouillon en cours"></i>' : ''}</button>
+    </div>`}
+    ${sub === 'grp' ? regBoardHTML(st, closed) + regDraftHTML(c, st, closed) : `
+    <div class="ri-tiles">
+      ${tile('in', 'Confirmés', st.inn.length + st.added.length, st.added.length ? 'dont ' + st.added.length + ' nouveau' + (st.added.length > 1 ? 'x' : '') : 'joueurs actuels')}
+      ${tile('wait', 'En attente', st.none.length, st.none.length ? 'pas encore répondu' : 'tout le monde a répondu')}
+      ${tile('out', 'Refusés', st.out.length, st.out.length ? 'place' + (st.out.length > 1 ? 's' : '') + ' libérée' + (st.out.length > 1 ? 's' : '') : 'aucun pour l\'instant')}
+    </div>
+    ${z === 'wait' ? regZoneHTML('wait', 'En attente de réponse', st.none, closed, 'Tout le monde a répondu.', regNote)
+      : z === 'out' ? regZoneHTML('out', 'Ne continuent pas', st.out, closed, 'Personne pour l\'instant.', '')
+      : regZoneHTML('in', 'Confirmés', st.inn.concat(st.added), closed, 'Personne pour l\'instant.', regAdd)}`}
+    ${sub === 'rep' && st.out.length ? `<section class="lgh-card ri-end">
       <div class="lgh-h"><span>Au début de la nouvelle session</span></div>
       <p class="ri-p">Rien ne change tant que la session actuelle n'est pas terminée. Au début de la nouvelle session, retire les ${st.out.length} refusé${st.out.length > 1 ? 's' : ''} : ${st.out.length > 1 ? 'ils sortent' : 'il sort'} de ${st.out.length > 1 ? 'leur' : 'son'} groupe et ${st.out.length > 1 ? 'leur compte n\'est plus lié' : 'son compte n\'est plus lié'} à la ligue.${st.added.length ? ' Place ensuite les nouveaux depuis l\'onglet Joueurs (liste d\'attente).' : ''}</p>
       <div class="ri-acts">
@@ -18396,7 +18432,7 @@ function regTabHTML(){
     </section>` : ''}
   </div>`;
 }
-var REG_SEEN = null;
+var REG_SEEN = null, REG_SUB = 'rep', REG_Z = null, REG_CNT = null;
 function regStOf(x){ return x.wl ? 'add' : (x.row ? (x.row.status === 'in' ? 'in' : 'out') : 'wait'); }
 function regShort(name){ const w = String(name || '').trim().split(/\s+/); return w.length > 1 ? w[0] + ' ' + w[w.length - 1].charAt(0) + '.' : (w[0] || 'Joueur'); }
 // Ligne d'un joueur dans une zone. Un joueur qui vient de changer de zone s'allume un instant.
