@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 696">
+<meta name="app-build" content="Version 697">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2065,6 +2065,14 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .ri-tag.muted{color:var(--muted);font-weight:500;}
 .ri-empty{font-size:14px;color:var(--muted);padding:4px 0;}
 .ri-kpis.k4{grid-template-columns:repeat(4,1fr);}
+.ri-exp{display:flex;flex-direction:column;gap:10px;}
+.ri-expb{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border-radius:16px;border:1px solid var(--line-soft);background:var(--court-elevated-2);color:var(--text);font:600 16px var(--font-body);text-align:left;cursor:pointer;transition:border-color .15s,background .15s;}
+.ri-expb:hover{border-color:var(--ball);}
+.ri-expb .ri-n{flex:1;}
+.ri-expb .ch{color:var(--muted);font-size:22px;}
+.ri-expi{flex:0 0 44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font:800 12px var(--font-body);letter-spacing:.04em;}
+.ri-expi.x{background:rgba(91,208,138,.16);color:#5BD08A;}
+.ri-expi.p{background:rgba(248,113,113,.14);color:#f87171;}
 .ri-k.k3 b{color:#6FA8FF;}
 .ri-next{font-size:13.5px;color:var(--muted);margin-top:10px;line-height:1.45;}
 .ri-next b{color:var(--text);}
@@ -18327,7 +18335,7 @@ function regTabHTML(){
       <div class="ri-acts">
         ${!closed && reach ? `<button type="button" class="btn btn-primary" onclick="regRemind('${c.id}')">Relancer les ${reach} en attente</button>` : ''}
         <button type="button" class="btn btn-secondary" onclick="regMsgOpen('${c.id}')">${closed ? 'Voir le message' : 'Message et date limite'}</button>
-        <button type="button" class="btn btn-secondary" onclick="regExport('${c.id}')">Exporter la liste (Excel)</button>
+        <button type="button" class="btn btn-secondary" onclick="regExportOpen('${c.id}')">Exporter la liste</button>
         ${closed ? `<button type="button" class="btn btn-secondary" onclick="regSetClosed('${c.id}', false)">Rouvrir</button><button type="button" class="btn btn-secondary" onclick="regNewOpen()">Nouvelle campagne</button>`
           : `<button type="button" class="btn btn-secondary" onclick="regSetClosed('${c.id}', true)">Fermer la campagne</button>`}
       </div>
@@ -18388,7 +18396,14 @@ function regWlPick(pid){
   });
 }
 // Export Excel (CSV) pour le centre : toutes les ligues de la campagne, joueurs actuels + nouveaux de la liste d'attente.
-async function regExport(cid){
+function regExportOpen(cid){
+  showContentModal('Exporter la liste', function(){ return `<div class="ah-meta" style="margin:0 0 12px;">Toutes les ligues de la campagne, avec les joueurs actuels et les nouveaux de la liste d'attente.</div>
+    <div class="ri-exp">
+      <button type="button" class="ri-expb" onclick="closeModal();regExport('${cid}','csv')"><span class="ri-expi x">XLS</span><span class="ri-n">Excel<small>Pour trier, filtrer et traiter la liste</small></span><span class="ch">›</span></button>
+      <button type="button" class="ri-expb" onclick="closeModal();regExport('${cid}','pdf')"><span class="ri-expi p">PDF</span><span class="ri-n">PDF<small>Pour imprimer ou envoyer au centre</small></span><span class="ch">›</span></button>
+    </div>`; });
+}
+async function regExport(cid, fmt){
   const c = REG.list.find(function(x){ return x.id === cid; }); if(!c) return;
   const ans = REG.ans[c.id] || {};
   const lids = (c.league_ids || []).slice();
@@ -18415,12 +18430,31 @@ async function regExport(cid){
     });
   });
   out.sort(function(a, b){ return a.lg.localeCompare(b.lg) || (order[a.st] - order[b.st]) || a.name.localeCompare(b.name); });
+  const miss = lids.filter(function(l){ return !datas[l]; }).length;
+  if(fmt === 'pdf'){
+    const h = function(v){ return escapeHTML(v || ''); };
+    let body = `<div class="print-page"><div class="print-title">${h(c.title)}</div><div class="print-sub">Liste exportée le ${h(new Date().toLocaleDateString('fr-CA', { day:'numeric', month:'long', year:'numeric' }))}${c.deadline ? ' · date limite : ' + h(regDay(c.deadline)) : ''}</div>`;
+    lids.forEach(function(lid){
+      const lname = regLeagueName(lid), mine = out.filter(function(x){ return x.lg === lname; });
+      const cnt = function(st){ return mine.filter(function(x){ return x.st === st; }).length; };
+      body += `<section><h2 style="font:800 18px Arial,Helvetica,sans-serif;text-transform:none;letter-spacing:0;color:#000;margin:20px 0 4px;">${h(lname)}</h2><p style="font-size:13px;margin:0 0 8px;color:#333;">Acceptés : <b>${cnt('Accepté')}</b> · Nouveaux : <b>${cnt('Nouveau')}</b> · En attente : <b>${cnt('En attente')}</b> · Refusés : <b>${cnt('Refusé')}</b> · Total prochaine session : <b>${cnt('Accepté') + cnt('Nouveau')}</b></p>`;
+      ['Accepté', 'Nouveau', 'En attente', 'Refusé'].forEach(function(st){
+        const arr = mine.filter(function(x){ return x.st === st; }); if(!arr.length) return;
+        const title = { 'Accepté': 'Acceptés', 'Nouveau': 'Nouveaux (liste d\'attente)', 'En attente': 'En attente de réponse', 'Refusé': 'Refusés' }[st];
+        body += `<h3 style="font:700 14px Arial,Helvetica,sans-serif;text-transform:none;letter-spacing:0;color:#000;margin:12px 0 6px;">${title} (${arr.length})</h3><table class="print-table"><tr><th style="width:36px;">#</th><th>Nom</th><th>${st === 'Nouveau' ? 'Contact' : 'Groupe actuel'}</th><th>Réponse le</th></tr>${arr.map(function(x, i){ return `<tr><td>${i + 1}</td><td>${h(x.name)}</td><td>${h(st === 'Nouveau' ? x.contact : x.group)}</td><td>${h(x.when)}${x.by === 'Admin' && st !== 'Nouveau' ? ' (admin)' : ''}</td></tr>`; }).join('')}</table>`;
+      });
+      body += `</section>`;
+    });
+    body += `</div>`;
+    openPrintOverlay(c.title || 'Inscriptions', body);
+    if(miss) showToast('Une ligue n\'a pas pu être lue.');
+    return;
+  }
   const esc = function(v){ v = v == null ? '' : String(v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   const lines = [['Ligue','Nom','Type','Statut','Groupe actuel','Contact','Réponse le','Noté par'].join(';')];
   out.forEach(function(x){ lines.push([x.lg, x.name, x.type, x.st, x.group, x.contact, x.when, x.by].map(esc).join(';')); });
   const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'liste-' + dupNorm(c.title || 'inscriptions').replace(/[^a-z0-9]+/g, '-') + '.csv'; document.body.appendChild(a); a.click(); a.remove();
-  const miss = lids.filter(function(l){ return !datas[l]; }).length;
   showToast(miss ? 'Liste exportée (une ligue n\'a pas pu être lue).' : 'Liste exportée : ' + out.length + ' personnes.');
 }
 // Réponse d'un joueur, notée par l'admin (de vive voix, par texto, joueur sans compte…).
