@@ -259,7 +259,7 @@ async function tournamentNotify(supabase: any, uid: string, teamId: string, kind
   } else if (kind === 'tariff_changed' && isAdmin) {
     // Numéro de membre non reconnu : l'organisateur a appliqué le tarif non-membre.
     const owed = !tt.paid && Number(tt.paid_cents) > 0;
-    out.push([[tt.p1_profile, tt.p2_profile].filter((x) => x && x !== uid), 'Tarif mis à jour',
+    out.push([[tt.p1_profile, tt.p2_profile].filter((x) => x && x !== uid), 'Tarif modifié par le centre',
       `Le numéro de membre n'a pas pu être confirmé pour ${t.name} (${div}) : le tarif non-membre s'applique. ` + (owed ? 'Ouvre Dinkeo pour payer le solde.' : 'Ouvre Dinkeo pour voir le montant à payer.'), null]);
   } else return json({ error: 'Avis inconnu' }, 400);
   let sent = 0;

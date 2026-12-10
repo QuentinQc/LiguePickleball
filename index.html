@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 707">
+<meta name="app-build" content="Version 708">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2243,6 +2243,8 @@ body.desk .rix-grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));}
 .tr-mno span{font:600 13px var(--font-body);color:var(--muted);}
 .tr-mno em{font-style:normal;font-weight:500;opacity:.8;}
 .tr-mno input{width:100%;}
+.rc-changed{display:flex;flex-direction:column;gap:3px;margin:10px 0 4px;padding:11px 13px;border-radius:14px;background:rgba(245,194,107,.12);border:1px solid rgba(245,194,107,.45);font-size:13px;line-height:1.45;color:var(--text);}
+.rc-changed b:first-child{color:#f5c26b;font:600 13px var(--font-body);text-transform:uppercase;letter-spacing:.04em;}
 .rc-lock{color:var(--muted);font-size:12px;}
 .tn-tars{margin:4px 0 12px;padding:12px;border:1px solid var(--line-soft);border-radius:14px;background:rgba(255,255,255,.03);}
 .tn-tar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;}
@@ -16645,7 +16647,7 @@ function tournTeamTariffTxt(t, x){
   const unknown = pay0.dual && (typeof x.member !== 'boolean' || (pay0.unit === 'player' && !solo && typeof x.member2 !== 'boolean'));
   const full = unknown ? 0 : trDue(pay0, solo, x.member, x.member2);
   const due = unknown ? '' : tournMoney(full) + (!x.paid && trCredit(x) ? ' (solde ' + tournMoney(trBalance(full, x)) + ')' : '');
-  const txt = [tags ? tags.charAt(0).toUpperCase() + tags.slice(1) : '', due].filter(Boolean).join(' · ');
+  const txt = [tags ? tags.charAt(0).toUpperCase() + tags.slice(1) : '', due, x.tariff_locked ? 'tarif modifié' : ''].filter(Boolean).join(' · ');
   return txt;
 }
 // Autres catégories du tournoi où joue un des joueurs de cette équipe (même compte ou même courriel).
@@ -17267,6 +17269,7 @@ function trMinesHTML(p, mines){
     if(pay0) steps.push({ k: m.paid ? 'done' : 'todo', t: m.paid ? 'Payé' : (credit ? 'Solde à payer' : 'À payer') + (due ? ' · ' + tournMoney(due) : '') });
     const badge = wait ? { c: 'wait', t: 'Liste d\'attente' }
       : (pay0 && !m.paid) ? { c: 'todo', t: credit ? 'Solde à payer' : 'À payer' }
+      : m.tariff_locked && (m.member === false || m.member2 === false) ? { c: 'todo', t: 'Tarif modifié' }
       : { c: 'ok', t: 'Inscrite' };
     const canMail = !solo && !m.partner_confirmed && iAmP1;
     const editing = canMail && VIEW.trMailEdit === m.id;
@@ -17295,12 +17298,16 @@ function trMinesHTML(p, mines){
     if(canMail && !editing) acts.push(`<button type="button" class="rc-btn" onclick="trShare('${p.id}')">${ICO.send}<span>Envoyer le lien<span class="rc-wide">&nbsp;à ${escapeHTML(mateFirst)}</span></span></button>`);
     if(p.stripe && pay0 && pay0.amount && !m.paid && !wait && iAmP1) acts.push(`<button type="button" class="rc-btn primary" onclick="trPayCard('${m.id}', this)">${ICO.card}${credit ? 'Payer le solde' : 'Payer'}${due ? ' ' + escapeHTML(tournMoney(due)) : ''}</button>`);
     else if(pay0 && pay0.url && !m.paid && !wait && iAmP1) acts.push(trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]));
-    const detail = credit && !m.paid ? 'Tarif non-membre appliqué par l\'organisateur : ' + tournMoney(credit) + ' déjà payé' : dual ? trPayDetail(pay0, groups) : '';
+    const detail = credit && !m.paid ? '' : dual ? trPayDetail(pay0, groups) : '';
+    // Tarif modifié par le centre (numéro de membre non confirmé) : bandeau bien visible.
+    const changed = !m.tariff_locked ? [] : [m.member === false ? (iAmP1 ? 'toi' : m.p1_name) : null, !solo && m.member2 === false ? (iAmP1 ? m.p2_name : 'toi') : null].filter(Boolean);
+    const changedBox = changed.length ? `<div class="rc-changed" role="status"><b>Tarif modifié par le centre</b><span>Le numéro de membre ${changed.length > 1 ? 'n\'a pas pu être confirmé pour ' + escapeHTML(changed.join(' et ')) : changed[0] === 'toi' ? 'que tu as indiqué n\'a pas pu être confirmé' : 'de ' + escapeHTML(changed[0]) + ' n\'a pas pu être confirmé'} : le tarif non-membre s'applique.${credit && !m.paid ? ' Déjà payé ' + escapeHTML(tournMoney(credit)) + ', solde à payer <b>' + escapeHTML(tournMoney(due)) + '</b>.' : ''}</span></div>` : '';
     const note = pay0 && !m.paid && !wait && (pay0.note || detail) ? [detail, pay0.note].filter(Boolean).join(' · ') : '';
     const tariff = dual && !m.paid ? (function(){ const myM = iAmP1 ? m.member : m.member2; return `<div class="rc-tariff"><span>Ton tarif <b>${myM === true ? 'Membre' : myM === false ? 'Non-membre' : 'À indiquer'}</b></span>${m.tariff_locked ? '<small class="rc-lock">Fixé par le centre</small>' : `<button type="button" class="rc-mini" onclick="tournChangeTariff('${m.id}','${p.id}')">Changer</button>`}</div>`; })() : '';
     const when = trWhen(p, d);
     return `<section class="tr-mine rc">
       <header class="rc-h"><div class="rc-h-t"><h4>${escapeHTML(d.name || '')}</h4>${when ? `<span>${escapeHTML(when)}</span>` : ''}</div><span class="rc-badge ${badge.c}">${escapeHTML(badge.t)}</span></header>
+      ${changedBox}
       ${mateRow}
       ${steps.length < 2 ? '' : '<ol class="rc-steps">' + steps.map(function(x){ return `<li class="${x.k}"><i>${x.k === 'done' ? ICO.check : ''}</i><span>${escapeHTML(x.t)}</span></li>`; }).join('') + '</ol>'}
       ${tariff}
