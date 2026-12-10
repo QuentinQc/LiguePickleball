@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 705">
+<meta name="app-build" content="Version 706">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -17375,7 +17375,9 @@ function tournPartnerRespond(teamId, accept){
 // Confirmation du partenaire : le tournoi, avec qui, puis son tarif (présélectionné selon ce qui a été déclaré).
 var TPC = null;
 function openPartnerConfirm(x){
-  TPC = { x: x, m: typeof x.member2 === 'boolean' ? x.member2 : null, declared: typeof x.member2 === 'boolean' ? x.member2 : null, busy: false };
+  let no = x.member2_no || '';
+  if(!no){ try{ no = localStorage.getItem(trMemberNoKey(x)) || ''; }catch(e){} }
+  TPC = { x: x, m: typeof x.member2 === 'boolean' ? x.member2 : null, declared: typeof x.member2 === 'boolean' ? x.member2 : null, busy: false, no: no };
   setModal({ kind:'content', title:'Rejoindre l\'équipe', htmlContent: function(){ return partnerConfirmHTML(); }, tpc: true });
   render();
 }
@@ -17386,18 +17388,22 @@ function partnerConfirmHTML(){
   const mine = tournPrice(pay0, C.m), other = tournPrice(pay0, x.member);
   return `<div class="tr-hero"><div class="tn-k">Invitation</div><h3>${escapeHTML(x.tournament)}</h3><div class="tr-meta"><span>${trIco('tag')}${escapeHTML(x.division)}</span>${when ? `<span>${trIco('cal')}${escapeHTML(when)}</span>` : ''}${x.venue ? `<span>${trIco('pin')}${escapeHTML(x.venue)}</span>` : ''}</div></div>
     <p class="tr-lead"><b style="color:var(--text);">${escapeHTML(x.p1_name || '')}</b> t'a inscrit(e) comme partenaire.${C.declared !== null ? ' Il ou elle t\'a indiqué(e) comme <b style="color:var(--text);">' + (C.declared ? 'membre' : 'non-membre') + '</b> : corrige si ce n\'est pas exact.' : ' Indique ton tarif.'}</p>
-    ${trTariffHTML(pay0, C.m, 'tpcPick', 'Ton tarif')}
+    ${trTariffHTML(pay0, C.m, 'tpcPick', 'Ton tarif', { id: 'tpcNo', val: C.no, set: 'TPC.no=this.value' })}
     ${C.m !== null && pay0.amount ? `<div class="tr-total"><span>Montant de l'équipe</span><b>${escapeHTML(tournMoney(mine + other))}</b><small>Toi ${escapeHTML(tournMoney(mine))} + ${escapeHTML(x.p1_name || 'ton partenaire')} ${escapeHTML(tournMoney(other))} · le paiement est fait par ${escapeHTML(x.p1_name || 'ton partenaire')}.</small></div>` : ''}
     ${trFootHTML('<button type="button" class="btn btn-secondary" onclick="closeModal()">Plus tard</button>', `<button type="button" class="btn btn-primary" ${C.m === null || C.busy ? 'disabled' : ''} onclick="partnerConfirmGo()">${C.busy ? 'Un instant…' : C.m === null ? 'Choisis ton tarif' : 'Rejoindre l\'équipe'}</button>`)}`;
 }
 function tpcPick(v){ if(!TPC) return; TPC.m = !!v; render(); }
 async function partnerConfirmGo(){
   const C = TPC; if(!C || C.busy || C.m === null) return;
+  const no = String(C.no || '').trim();
+  if(C.m === true && !no){ showToast('Indique ton numéro de membre'); const el = document.getElementById('tpcNo'); if(el) el.focus(); return; }
   C.busy = true; render();
   const teamId = C.x.team_id;
   const r = await sb.rpc('tournament_partner_respond', { p_team: teamId, p_accept: true });
   if(r.error || !r.data || !r.data.ok){ C.busy = false; render(); showAlert((r.data && r.data.error) || 'Impossible pour l\'instant.'); return; }
   try{ await sb.rpc('tournament_set_my_tariff', { p_team: teamId, p_member: C.m }); }catch(e){}
+  try{ await sb.rpc('tournament_set_my_member_no', { p_team: teamId, p_no: C.m === true ? no : null }); }catch(e){}
+  if(C.m === true){ try{ localStorage.setItem(trMemberNoKey(C.x), no); }catch(e){} }
   tournNotify(teamId, 'partner_accepted');
   TPC = null; MODAL = null; MODAL_UNDER = null;
   MY_TOURNS_AT = 0; ensureMyTourns(); render();
@@ -17408,10 +17414,21 @@ function tournChangeTariff(teamId, tid){
   const p = TREG && TREG.data, pay0 = tournPay(p); if(!pay0) return;
   showChoice('Ton tarif pour ce tournoi :', ['Membre · ' + tournMoney(tournPrice(pay0, true)), 'Non-membre · ' + tournMoney(tournPrice(pay0, false))], async function(i){
     if(i !== 0 && i !== 1) return;
-    const r = await sb.rpc('tournament_set_my_tariff', { p_team: teamId, p_member: i === 0 });
-    if(r.error || !r.data || !r.data.ok){ showAlert((r.data && r.data.error) || 'Impossible pour l\'instant.'); return; }
-    showToast('Tarif mis à jour');
-    MODAL = null; openTournRegister(tid);
+    const save = async function(no){
+      const r = await sb.rpc('tournament_set_my_tariff', { p_team: teamId, p_member: i === 0 });
+      if(r.error || !r.data || !r.data.ok){ showAlert((r.data && r.data.error) || 'Impossible pour l\'instant.'); return; }
+      try{ await sb.rpc('tournament_set_my_member_no', { p_team: teamId, p_no: no || null }); }catch(e){}
+      showToast('Tarif mis à jour');
+      MODAL = null; openTournRegister(tid);
+    };
+    if(i === 1){ save(null); return; }
+    let saved = ''; try{ saved = localStorage.getItem(trMemberNoKey(p)) || ''; }catch(e){}
+    showPrompt('Ton numéro de membre chez ' + ((p && p.organization) || 'l\'organisateur') + ' :', saved, function(v){
+      v = String(v || '').trim();
+      if(!v){ showAlert('Le numéro de membre est nécessaire pour le tarif membre.'); return; }
+      try{ localStorage.setItem(trMemberNoKey(p), v); }catch(e){}
+      save(v);
+    });
   });
 }
 function injectMyTourns(){
