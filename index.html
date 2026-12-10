@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 710">
+<meta name="app-build" content="Version 711">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -12150,24 +12150,8 @@ function tournQueuePos(t, q, m){
 function tournWhyPlayer(w){ return /pas arrivée/.test(w) ? 'présente-toi à la table pour confirmer ton arrivée' : /ronde/i.test(w) ? 'attend la fin de la ronde en cours' : /joue/.test(w) ? 'un joueur termine un autre match' : 'en attente'; }
 // Appareil de l'équipe du tournoi : envoie « Prépare-toi » aux matchs de la prochaine vague (une fois par match,
 // le serveur le garantit). Seulement pendant le tournoi (un match en cours ou terminé aujourd'hui).
-var TPREP_SENT = {};
-function tournPrepNotify(tid){
-  const t = tournById(tid); if(!t || !tournRole(tid)) return;
-  const s = t.settings || {}; if(s.prep_notify === false) return;
-  const today = new Date().toISOString().slice(0, 10);
-  const live = (TMATCHES || []).some(function(m){ return m.tournament_id === tid && (m.status === 'playing' || (m.status === 'done' && String(m.ended_at || '').slice(0, 10) === today)); });
-  if(!live) return;
-  let q; try{ q = tournQueue(t); }catch(e){ return; }
-  q.forEach(function(m){
-    if(TPREP_SENT[m.id] || m.prep_notified_at) return;
-    const pos = tournQueuePos(t, q, m);
-    if(!pos.prep) return;
-    TPREP_SENT[m.id] = 1; m.prep_notified_at = new Date().toISOString();
-    invokeSendNotification({ match_id: m.id, kind: 'prepare' });
-  });
-}
-// Scores entrés par les joueurs : l'appareil de l'équipe du tournoi fait avancer le tableau (vainqueur placé au
-// match suivant, bronze, double élimination), propose le tableau final quand les poules sont finies et appelle la suite.
+// Scores entrés par les joueurs : le tableau avance et la suite est appelée par le serveur. L'appareil de l'équipe
+// du tournoi propose seulement le tableau final quand les poules sont finies.
 var TRECON_SEEN = {}, TRECON_BUSY = false;
 async function tournReconcile(){
   if(TRECON_BUSY) return; TRECON_BUSY = true;
@@ -12175,12 +12159,10 @@ async function tournReconcile(){
     const fresh = (TMATCHES || []).filter(function(m){ return m.score_by === 'player' && m.status === 'done' && !TRECON_SEEN[m.id] && tournRole(m.tournament_id) && tournRole(m.tournament_id) !== 'scorer'; });
     for(let i = 0; i < fresh.length; i++){
       const m = fresh[i]; TRECON_SEEN[m.id] = 1;
-      if(m.phase !== 'pool'){ if(tournIsDe(m)) await tournDeAdvance(m); else await tournAdvance(m); }
       const recent = m.ended_at && Date.now() - Date.parse(m.ended_at) < 30 * 60000;
       if(recent) tournAfterResult(m);
     }
-    if(fresh.length){ tournLiveNotify(); const tids = {}; fresh.forEach(function(m){ tids[m.tournament_id] = 1; }); Object.keys(tids).forEach(function(tid){ tournAutoKick(tid); }); if(!appBusyEditing()) render(); }
-    (TOURNS || []).forEach(function(t){ tournPrepNotify(t.id); });
+    if(fresh.length && !appBusyEditing()) render();
   }catch(e){ console.error('Tournoi : scores des joueurs', e); }
   TRECON_BUSY = false;
 }
@@ -13935,7 +13917,10 @@ function tournLiveHTML(t){
 async function tournMatchPatch(id, patch, quiet){
   patch.updated_at = new Date().toISOString();
   const r = await sb.from('tournament_matches').update(patch).eq('id', id);
-  if(r && r.error){ showAlert('Impossible : ' + r.error.message); return false; }
+  if(r && r.error){
+    if(String(r.error.code) === '23505' || /tournament_matches_one_per_court/.test(r.error.message || '')){ showAlert('Ce terrain vient d\'être pris par un autre match. La liste est mise à jour : choisis un autre terrain.'); loadTournaments(true).then(function(){ if(!appBusyEditing()) render(); }); return false; }
+    showAlert('Impossible : ' + r.error.message); return false;
+  }
   const m = (TMATCHES || []).find(function(x){ return x.id === id; });
   if(m) Object.keys(patch).forEach(function(k){ m[k] = patch[k]; });
   tournLiveNotify();
@@ -13996,31 +13981,20 @@ async function tournQueueAutoOrder(tid){
 // dans la base et le match n'est pris que s'il est encore en attente : deux appareils ne peuvent pas
 // appeler le même match, ni deux matchs sur le même terrain au même moment.
 var TAUTO_BUSY = false;
+// Appel automatique : fait par le serveur (fonction tournament-autocall), aussi sans aucun appareil ouvert.
+// L'app le réveille après une action (arrivée, score, réglage) et affiche le résultat.
 async function tournAutoCall(tid){
   const t = tournById(tid);
   if(!t || !tournSettings(t).auto || TAUTO_BUSY || !tournRole(tid)) return;
   TAUTO_BUSY = true;
   let n = 0;
   try{
-    const fr = await sb.from('tournament_matches').select('id, court, status').eq('tournament_id', tid).eq('status', 'playing');
-    if(fr && fr.error) return;
-    const busy = {}; ((fr && fr.data) || []).forEach(function(x){ if(x.court) busy[x.court] = 1; });
-    const used = {};
-    tournLiveMatches(t).forEach(function(m){ if(m.status === 'playing') tournMP(m).forEach(function(id){ used[id] = 1; }); });
-    const ready = tournQueue(t).filter(function(m){ return !m._why; });
-    const courts = tournCourts(t);
-    const plan = tournPlanCourts(courts.filter(function(c){ return !busy[c]; }), ready.filter(function(x){ return x.status === 'pending'; }), used);
-    for(let ci = 0; ci < courts.length; ci++){
-      const c = courts[ci]; if(busy[c]) continue;
-      const sug = plan[c];
-      if(!sug) continue;
-      const now = new Date().toISOString();
-      const r = await sb.from('tournament_matches').update({ status: 'playing', court: c, called_at: now, started_at: now, updated_at: now }).eq('id', sug.id).eq('status', 'pending').select('id');
-      if(r && !r.error && r.data && r.data.length){ sug.status = 'playing'; sug.court = c; sug.called_at = now; sug.started_at = now; invokeSendNotification({ match_id: sug.id, kind: 'called' }); n++; busy[c] = 1; }
-    }
+    const r = await sb.functions.invoke('tournament-autocall', { body: { tournament_id: tid } });
+    const one = r && r.data && Array.isArray(r.data.tournaments) ? r.data.tournaments[0] : null;
+    n = (one && one.called) || 0;
   }catch(e){ console.error('appel automatique', e); }
   finally{ TAUTO_BUSY = false; }
-  if(n){ tournLiveNotify(); if(!appBusyEditing()) render(); showToast(n + ' match' + (n > 1 ? 's' : '') + ' appelé' + (n > 1 ? 's' : '') + ' automatiquement'); }
+  if(n){ await loadTournaments(true); if(!appBusyEditing()) render(); showToast(n + ' match' + (n > 1 ? 's' : '') + ' appelé' + (n > 1 ? 's' : '') + ' automatiquement'); }
 }
 function tournAutoKick(tid){ setTimeout(function(){ tournAutoCall(tid); }, 400); }
 function tournUncall(id){
@@ -14305,9 +14279,6 @@ function ensureTournLive(tid){
       }).subscribe();
     }
   }catch(e){}
-  if(!window.TAUTO_TIMER) window.TAUTO_TIMER = setInterval(function(){
-    if(TOURN_SHEET && MODAL === TOURN_SHEET && VIEW.ttab === 'direct'){ tournAutoCall(TOURN_SHEET.tid); tournPrepNotify(TOURN_SHEET.tid); }
-  }, 15000);
   if(!TLIVE_TIMER) TLIVE_TIMER = setInterval(function(){
     if(TOURN_SHEET && MODAL === TOURN_SHEET && VIEW.ttab === 'direct' && !appBusyEditing()) render();
     else if(MODAL && MODAL.sheet === 'tplayer' && !appBusyEditing()) loadTournBoard(MODAL.tid).then(function(){ if(MODAL && MODAL.sheet === 'tplayer') render(); });
@@ -14596,41 +14567,22 @@ function tournCancelBracket(divId){
   });
 }
 // Après un score du tableau : le gagnant avance au match suivant.
+// Le tableau avance dans la base dès qu'un résultat est enregistré (déclencheur tournament_matches_live) :
+// l'app relit seulement la catégorie pour afficher le gagnant placé au match suivant.
 async function tournAdvance(m){
   if(m.phase === 'pool') return true;
-  if(m.phase === 'ko'){
-    const nx = (TMATCHES || []).find(function(x){ return x.division_id === m.division_id && x.phase === 'ko' && x.round === m.round + 1 && x.seq === Math.floor(m.seq / 2); });
-    if(nx){
-      const field = m.seq % 2 === 0 ? 'team_a' : 'team_b';
-      if(nx[field] !== m.winner){
-        const patch = {}; patch[field] = m.winner;
-        const r = await sb.from('tournament_matches').update(patch).eq('id', nx.id);
-        if(r && r.error){ showAlert(r.error.message); return false; }
-        nx[field] = m.winner;
-      }
-    }
-  }
   return tournResolveBracket(m.division_id);
 }
 // Remplit les matchs qui dépendent d'autres (bronze, consolante, double élimination), règle les exemptions,
 // puis marque la catégorie terminée quand tous les matchs du tableau sont joués.
 async function tournResolveBracket(divId){
-  const ms = tournMatches(divId).filter(function(x){ return x.phase !== 'pool'; });
-  const ch = tournDeResolve(ms);
-  for(let i = 0; i < ch.length; i++){
-    const x = ch[i];
-    const r = await sb.from('tournament_matches').update({ team_a: x.team_a, team_b: x.team_b, status: x.status, winner: x.winner }).eq('id', x.id);
-    if(r && r.error){ showAlert(r.error.message); return false; }
-  }
-  const d = (TDIVS || []).find(function(x){ return x.id === divId; });
-  if(d && ms.length){
-    const finished = ms.every(function(x){ return x.status === 'done' || x.status === 'bye'; });
-    const want = finished ? 'done' : 'bracket';
-    if((d.stage || '') !== want && (d.stage === 'bracket' || d.stage === 'done')){
-      await sb.from('tournament_divisions').update({ stage: want }).eq('id', divId);
-      d.stage = want;
-    }
-  }
+  try{
+    const r = await sb.from('tournament_matches').select('*').eq('division_id', divId).order('seq', { ascending: true });
+    if(r && !r.error && r.data){ TMATCHES = (TMATCHES || []).filter(function(x){ return x.division_id !== divId; }).concat(r.data); }
+    const dr = await sb.from('tournament_divisions').select('stage').eq('id', divId).maybeSingle();
+    const d = (TDIVS || []).find(function(x){ return x.id === divId; });
+    if(d && dr && dr.data) d.stage = dr.data.stage;
+  }catch(e){ console.error('tableau', e); }
   return true;
 }
 function tournKoBlocked(m){
