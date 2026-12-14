@@ -27,19 +27,24 @@ export function paymentTeams(p: any): string[] {
 // le montant reçu en trop est noté sur l'équipe (dup_paid_cents) pour que l'organisateur le rembourse.
 // deno-lint-ignore no-explicit-any
 export async function markPaid(admin: any, sessionId: string) {
-  const { data: p } = await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', sessionId).neq('status', 'paid').select('team_id, team_ids, team_cents, amount_cents').maybeSingle();
+  const { data: p } = await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', sessionId).neq('status', 'paid').select('team_id, team_ids, team_cents, amount_cents, balance_ids').maybeSingle();
   const ids = paymentTeams(p);
   if (!ids.length) return;
-  const { data: rows } = await admin.from('tournament_teams').select('id, paid, dup_paid_cents').in('id', ids);
-  // deno-lint-ignore no-explicit-any
-  const already = (rows || []).filter((x: any) => x.paid);
-  const fresh = ids.filter((id) => !already.some((x: { id: string }) => x.id === id));
-  if (fresh.length) await admin.from('tournament_teams').update({ paid: true, paid_at: new Date().toISOString(), paid_by: 'Carte (Stripe)' }).in('id', fresh).eq('paid', false);
-  for (const x of already) {
-    const tc = p && p.team_cents && typeof p.team_cents === 'object' ? Number(p.team_cents[x.id]) : NaN;
-    const extra = tc > 0 ? Math.round(tc) : (ids.length === 1 ? Number(p.amount_cents) || 0 : 0);
-    await admin.from('tournament_teams').update({ dup_paid_cents: (Number(x.dup_paid_cents) || 0) + extra }).eq('id', x.id);
-    console.log('paiement en double', JSON.stringify({ session: sessionId, team: x.id, cents: extra }));
+  const bal: string[] = Array.isArray(p.balance_ids) ? p.balance_ids : [];
+  const { data: rows } = await admin.from('tournament_teams').select('id, paid, paid_cents, dup_paid_cents').in('id', ids);
+  for (const id of ids) {
+    // deno-lint-ignore no-explicit-any
+    const x = (rows || []).find((r: any) => r.id === id); if (!x) continue;
+    const tc0 = p && p.team_cents && typeof p.team_cents === 'object' ? Number(p.team_cents[id]) : NaN;
+    const tc = tc0 > 0 ? Math.round(tc0) : (ids.length === 1 ? Number(p.amount_cents) || 0 : 0);
+    if (x.paid && bal.indexOf(id) === -1) {
+      await admin.from('tournament_teams').update({ dup_paid_cents: (Number(x.dup_paid_cents) || 0) + tc }).eq('id', id);
+      console.log('paiement en double', JSON.stringify({ session: sessionId, team: id, cents: tc }));
+      continue;
+    }
+    const patch: Record<string, unknown> = { paid: true, paid_cents: (Number(x.paid_cents) || 0) + tc };
+    if (!x.paid) { patch.paid_at = new Date().toISOString(); patch.paid_by = 'Carte (Stripe)'; }
+    await admin.from('tournament_teams').update(patch).eq('id', id);
   }
 }
 function hex(buf: ArrayBuffer) { return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join(''); }

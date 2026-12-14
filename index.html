@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 713">
+<meta name="app-build" content="Version 714">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -16691,7 +16691,8 @@ function tournTeamTariffTxt(t, x){
   const rk = tournTeamRanks(x);
   const full = unknown ? 0 : trDue(pay0, solo, x.member, x.member2, rk);
   const rkTxt = !pay0.multi ? '' : solo ? (rk[0] > 1 ? tournRankTxt(rk[0]) : '') : (rk[0] > 1 || rk[1] > 1 ? [rk[0] > 1 ? (x.p1_name || '').split(' ')[0] + ' : ' + tournRankTxt(rk[0]) : '', rk[1] > 1 ? (x.p2_name || '').split(' ')[0] + ' : ' + tournRankTxt(rk[1]) : ''].filter(Boolean).join(', ') : '');
-  const due = unknown ? '' : tournMoney(full) + (!x.paid && trCredit(x) ? ' (solde ' + tournMoney(trBalance(full, x)) + ')' : '');
+  const owed = trOwed(full, x), over = trOver(full, x);
+  const due = unknown ? '' : tournMoney(full) + (trCredit(x) && owed ? ' (solde ' + tournMoney(owed) + ')' : '') + (over ? ' (payé en trop ' + tournMoney(over) + ')' : '');
   const txt = [tags ? tags.charAt(0).toUpperCase() + tags.slice(1) : '', rkTxt, due, x.tariff_locked ? 'tarif modifié' : '', Number(x.dup_paid_cents) > 0 ? 'payé en double' : ''].filter(Boolean).join(' · ');
   return txt;
 }
@@ -16766,7 +16767,7 @@ function tournPayToggle(id, fromPanel){
     const card = x.paid_by === 'Carte (Stripe)';
     showConfirm(card ? 'Ce paiement a été fait par carte. Rembourse-le d\'abord dans Stripe : sinon, l\'équipe pourra payer une 2e fois. Retirer le paiement de ' + name + ' ?'
       : 'Retirer le paiement de ' + name + ' ?' + (x.paid_at ? ' Il avait été confirmé le ' + tournPaidWhen(x.paid_at) + (x.paid_by ? ' par ' + x.paid_by : '') + '.' : ''), async function(){
-      if(!(await save({ paid:false, paid_at:null, paid_by:null }))) return;
+      if(!(await save({ paid:false, paid_at:null, paid_by:null, paid_cents:null }))) return;
       back(); showToast('Paiement retiré');
     });
     return;
@@ -16774,7 +16775,12 @@ function tournPayToggle(id, fromPanel){
   const accounts = [x.p1_profile, x.p2_profile].filter(Boolean).length;
   showConfirm('Confirmer le paiement de ' + name + ' ?' + (x.is_test ? '' : accounts ? ' Un message « Paiement reçu » sera envoyé dans Dinkeo.' : ' Pas de compte Dinkeo : un message à copier sera dans la fiche de l\'équipe.'), async function(){
     const me = (CURRENT_PROFILE && (CURRENT_PROFILE.display_name || String(CURRENT_PROFILE.email || '').split('@')[0])) || null;
-    if(!(await save({ paid:true, paid_at: new Date().toISOString(), paid_by: me }))) return;
+    // Montant payé noté : si le prix change ensuite (rang de catégorie), la différence devient un solde ou un trop-payé.
+    const t0 = tournById(x.tournament_id), pay0 = tournPay(t0);
+    const fullC = pay0 && pay0.amount && (!pay0.dual || typeof x.member === 'boolean') ? Math.round(trDue(pay0, !x.p2_name, x.member, x.member2, tournTeamRanks(x)) * 100) : 0;
+    const patch = { paid:true, paid_at: new Date().toISOString(), paid_by: me };
+    if(fullC > 0) patch.paid_cents = Math.max(fullC, Number(x.paid_cents) || 0);
+    if(!(await save(patch))) return;
     if(!x.is_test && accounts) tournNotify(id, 'paid');
     back();
     showToast(x.is_test ? 'Paiement confirmé' : accounts ? 'Paiement confirmé · message envoyé' : 'Paiement confirmé');
@@ -16843,7 +16849,8 @@ function tournTariffPanelHTML(t, x){
   const full = trDue(pay0, solo, x.member, x.member2, rk), bal = trBalance(full, x);
   return `<div class="tn-tars"><div class="tn-k" style="margin:0 0 6px;">Tarif</div>
     ${row(1, both ? x.p1_name : (solo ? x.p1_name : 'Équipe'), x.member, x.member_no)}${both ? row(2, x.p2_name, x.member2, x.member2_no) : ''}
-    ${!x.paid && trCredit(x) ? `<p class="tn-tar-bal">Déjà payé ${escapeHTML(tournMoney(trCredit(x)))} · solde à payer <b>${escapeHTML(tournMoney(bal))}</b></p>` : ''}
+    ${trCredit(x) && trOwed(full, x) ? `<p class="tn-tar-bal">Déjà payé ${escapeHTML(tournMoney(trCredit(x)))} · solde à payer <b>${escapeHTML(tournMoney(trOwed(full, x)))}</b></p>` : ''}
+    ${trOver(full, x) ? `<p class="tn-tar-bal">Déjà payé ${escapeHTML(tournMoney(trCredit(x)))} · <b>payé en trop ${escapeHTML(tournMoney(trOver(full, x)))}</b> : le prix a baissé (rang de catégorie changé). À rembourser dans Stripe.</p>` : ''}
     ${x.tariff_locked ? '<p class="tn-tar-lock">Tarif vérifié par l\'organisateur : le joueur ne peut plus le changer.</p>' : ''}</div>`;
 }
 // Numéro de membre invalide : le joueur passe au tarif non-membre. Si l'équipe avait payé, la différence devient un solde à payer.
@@ -16852,7 +16859,7 @@ function tournForceNonMember(id, k){
   const t = tournById(x.tournament_id), pay0 = tournPay(t); if(!pay0) return;
   const solo = !x.p2_name, m1 = k === 1 ? false : x.member, m2 = k === 2 ? false : x.member2;
   const rk = tournTeamRanks(x), before = trDue(pay0, solo, x.member, x.member2, rk), after = trDue(pay0, solo, m1, m2, rk);
-  const paidSoFar = x.paid ? before : trCredit(x);
+  const paidSoFar = x.paid ? (trCredit(x) || before) : trCredit(x);
   const bal = Math.max(0, Math.round((after - paidSoFar) * 100) / 100);
   const name = (k === 2 ? x.p2_name : x.p1_name) || 'ce joueur';
   const accounts = [x.p1_profile, x.p2_profile].filter(Boolean).length;
@@ -17136,6 +17143,10 @@ function trDue(pay0, solo, m1, m2, rk){ return Math.round(trPayers(pay0, solo, m
 // Solde d'une équipe dont le tarif a été corrigé après un paiement : montant dû moins ce qui a déjà été payé.
 function trCredit(x){ const c = x && x.paid_cents; return c > 0 ? c / 100 : 0; }
 function trBalance(due, x){ return Math.max(0, Math.round((due - trCredit(x)) * 100) / 100); }
+// Reste à payer : équipe pas payée (moins un acompte), ou payée mais dont le prix a monté depuis (montant payé connu).
+function trOwed(full, x){ const c = trCredit(x); if(x && x.paid && !(c > 0)) return 0; return Math.max(0, Math.round((full - c) * 100) / 100); }
+// Payé en trop : le prix a baissé après le paiement (rang de catégorie changé).
+function trOver(full, x){ const c = trCredit(x); return x && x.paid && c > 0 ? Math.max(0, Math.round((c - full) * 100) / 100) : 0; }
 // Paiements regroupés par lien (un produit membre, un produit non-membre) : [{ url, member, n, unit, amount }].
 function trPayGroups(pay0, members){
   const out = [];
@@ -17242,10 +17253,11 @@ function trReviewHTML(R, p){
     if(!full) trPayers(pay0, solo, R.member, f.pm, rk).forEach(function(m){ payers.push(m); });
     const disc = multi && rk[0] > 1 ? `<span class="tr-rev-disc">Tu es aussi inscrit(e) en ${escapeHTML(prior.join(', '))} : c'est ta ${escapeHTML(tournRankTxt(rk[0]))}, ${escapeHTML(tournMoney(tournPrice(pay0, R.member, rk[0])))} au lieu de ${escapeHTML(tournMoney(tournPrice(pay0, R.member, 1)))}.</span>` : '';
     if(multi && !full) prior.push(d.name);
+    const pdisc = multi && !full && !solo && pay0.unit === 'player' ? '<span class="tr-rev-mail">Le rabais de ton partenaire, s\'il y a lieu, est appliqué au paiement.</span>' : '';
     const who = solo ? 'Inscription individuelle' + tag(R.member, R.memberNo) : 'Toi' + tag(R.member, R.memberNo) + ' et ' + String(f.pn || '').trim() + (pay0 && pay0.unit === 'player' ? tag(f.pm, f.pno) : '');
     const pe = solo ? '' : String(f.pe || '').trim().toLowerCase();
     const mail = solo ? '' : pe ? `<span class="tr-rev-mail">L'invitation partira à <b>${escapeHTML(pe)}</b></span>` : `<span class="tr-rev-mail none">Aucun courriel : tu lui enverras le lien à la fin</span>`;
-    return `<div class="tr-rev"><div><b>${escapeHTML(d.name)}</b><small>${escapeHTML([trWhen(p, d), who].filter(Boolean).join(' · '))}</small>${disc}${mail}</div><div class="tr-rev-r"><em class="${full ? 'w' : 'ok'}">${full ? 'Liste d\'attente' : 'Place disponible'}</em>${due && !full ? `<span class="tr-amt">${escapeHTML(tournMoney(due))}</span>` : ''}</div></div>`;
+    return `<div class="tr-rev"><div><b>${escapeHTML(d.name)}</b><small>${escapeHTML([trWhen(p, d), who].filter(Boolean).join(' · '))}</small>${disc}${pdisc}${mail}</div><div class="tr-rev-r"><em class="${full ? 'w' : 'ok'}">${full ? 'Liste d\'attente' : 'Place disponible'}</em>${due && !full ? `<span class="tr-amt">${escapeHTML(tournMoney(due))}</span>` : ''}</div></div>`;
   }).join('');
   const needMe = dual && R.member === null;
   const groups = pay0 && pay0.amount ? trPayGroups(pay0, payers) : [];
@@ -17373,14 +17385,14 @@ function trMinesHTML(p, mines){
     const m1 = typeof m.member === 'boolean' ? m.member : trMemberPref(p), m2 = typeof m.member2 === 'boolean' ? m.member2 : null;
     const rk = trMineRanks(p, m), myRk = iAmP1 ? rk[0] : rk[1];
     const groups = pay0 && pay0.amount ? trPayGroups(pay0, trPayers(pay0, solo, m1, m2, rk)) : [];
-    const credit = trCredit(m), due = trBalance(groups.reduce(function(s, g){ return s + g.amount; }, 0), m);
+    const credit = trCredit(m), due = trOwed(groups.reduce(function(s, g){ return s + g.amount; }, 0), m), unpaid = !m.paid || due > 0;
     // Suivi en 3 étapes : inscription, partenaire, paiement.
     const steps = [
       { k: wait ? 'wait' : 'done', t: wait ? 'Liste d\'attente' : 'Place réservée' }
     ];
-    if(pay0) steps.push({ k: m.paid ? 'done' : 'todo', t: m.paid ? 'Payé' : (credit ? 'Solde à payer' : 'À payer') + (due ? ' · ' + tournMoney(due) : '') });
+    if(pay0) steps.push({ k: !unpaid ? 'done' : 'todo', t: !unpaid ? 'Payé' : (credit ? 'Solde à payer' : 'À payer') + (due ? ' · ' + tournMoney(due) : '') });
     const badge = wait ? { c: 'wait', t: 'Liste d\'attente' }
-      : (pay0 && !m.paid) ? { c: 'todo', t: credit ? 'Solde à payer' : 'À payer' }
+      : (pay0 && unpaid) ? { c: 'todo', t: credit ? 'Solde à payer' : 'À payer' }
       : m.tariff_locked && (m.member === false || m.member2 === false) ? { c: 'todo', t: 'Tarif modifié' }
       : { c: 'ok', t: 'Inscrite' };
     const canMail = !solo && iAmP1 && !m.drawn;
@@ -17410,14 +17422,14 @@ function trMinesHTML(p, mines){
     else mateRow = `<div class="rc-mate"><span class="rc-av">${escapeHTML(initials)}</span><span class="rc-mate-t"><b>${escapeHTML(mate)}</b><small>${iAmP1 ? (m.p2_email ? escapeHTML(m.p2_email) : 'Pas de courriel : envoie-lui le lien') : 'Ton partenaire · a inscrit l\'équipe'}</small></span>${canMail ? `<button type="button" class="rc-ibtn" aria-label="Modifier le partenaire" title="Modifier le partenaire" onclick="VIEW.trMailEdit='${m.id}';render();setTimeout(function(){ const el = document.getElementById('trNameEd_${m.id}'); if(el){ el.focus(); el.select(); } }, 40)">${ICO.pen}</button>` : ''}</div>`;
     const acts = [];
     if(canMail && !editing) acts.push(`<button type="button" class="rc-btn" onclick="trShare('${p.id}')">${ICO.send}<span>Envoyer le lien<span class="rc-wide">&nbsp;à ${escapeHTML(mateFirst)}</span></span></button>`);
-    if(p.stripe && pay0 && pay0.amount && !m.paid && !wait && iAmP1) acts.push(`<button type="button" class="rc-btn primary" onclick="trPayCard('${m.id}', this)">${ICO.card}${credit ? 'Payer le solde' : 'Payer'}${due ? ' ' + escapeHTML(tournMoney(due)) : ''}</button>`);
-    else if(pay0 && pay0.url && !m.paid && !wait && iAmP1) acts.push(trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]));
-    const detail = credit && !m.paid ? '' : dual || (pay0 && pay0.multi) ? trPayDetail(pay0, groups) : '';
+    if(p.stripe && pay0 && pay0.amount && unpaid && !wait && iAmP1) acts.push(`<button type="button" class="rc-btn primary" onclick="trPayCard('${m.id}', this)">${ICO.card}${credit ? 'Payer le solde' : 'Payer'}${due ? ' ' + escapeHTML(tournMoney(due)) : ''}</button>`);
+    else if(pay0 && pay0.url && unpaid && !wait && iAmP1) acts.push(trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]));
+    const detail = credit && unpaid ? '' : dual || (pay0 && pay0.multi) ? trPayDetail(pay0, groups) : '';
     const discNote = pay0 && pay0.multi && myRk > 1 && !wait ? 'Rabais multi-catégories : c\'est ta ' + tournRankTxt(myRk) + ' (' + tournMoney(tournPrice(pay0, iAmP1 ? m1 : m2, myRk)) + ' au lieu de ' + tournMoney(tournPrice(pay0, iAmP1 ? m1 : m2, 1)) + ')' : '';
     // Tarif modifié par le centre (numéro de membre non confirmé) : bandeau bien visible.
     const changed = !m.tariff_locked ? [] : [m.member === false ? (iAmP1 ? 'toi' : m.p1_name) : null, !solo && m.member2 === false ? (iAmP1 ? m.p2_name : 'toi') : null].filter(Boolean);
     const changedBox = changed.length ? `<div class="rc-changed" role="status"><b>Tarif modifié par le centre</b><span>Le numéro de membre ${changed.length > 1 ? 'n\'a pas pu être confirmé pour ' + escapeHTML(changed.join(' et ')) : changed[0] === 'toi' ? 'que tu as indiqué n\'a pas pu être confirmé' : 'de ' + escapeHTML(changed[0]) + ' n\'a pas pu être confirmé'} : le tarif non-membre s'applique.${credit && !m.paid ? ' Déjà payé ' + escapeHTML(tournMoney(credit)) + ', solde à payer <b>' + escapeHTML(tournMoney(due)) + '</b>.' : ''}</span></div>` : '';
-    const note = pay0 && !wait && (discNote || (!m.paid && (pay0.note || detail))) ? [discNote, m.paid ? '' : detail, m.paid ? '' : pay0.note].filter(Boolean).join(' · ') : '';
+    const note = pay0 && !wait && (discNote || (unpaid && (pay0.note || detail))) ? [discNote, unpaid ? detail : '', unpaid ? pay0.note : ''].filter(Boolean).join(' · ') : '';
     const tariff = dual && !m.paid ? (function(){ const myM = iAmP1 ? m.member : m.member2; return `<div class="rc-tariff"><span>Ton tarif <b>${myM === true ? 'Membre' : myM === false ? 'Non-membre' : 'À indiquer'}</b></span>${m.tariff_locked ? '<small class="rc-lock">Fixé par le centre</small>' : `<button type="button" class="rc-mini" onclick="tournChangeTariff('${m.id}','${p.id}')">Changer</button>`}</div>`; })() : '';
     const when = trWhen(p, d);
     return `<section class="tr-mine rc">
@@ -17434,13 +17446,16 @@ function trMinesHTML(p, mines){
   // Plusieurs catégories à payer par carte : un seul paiement pour tout (une ligne par catégorie chez Stripe).
   const payable = p.stripe && pay0 && pay0.amount ? mines.filter(function(m){
     const notMine = (MY_TOURNS || []).some(function(x){ return x.team_id === m.id && !x.i_am_p1; });
-    return !m.paid && m.status !== 'waitlist' && m.status !== 'withdrawn' && m.i_am_p1 !== false && !notMine;
+    if(m.status === 'waitlist' || m.status === 'withdrawn' || m.i_am_p1 === false || notMine) return false;
+    if(!m.paid) return true;
+    const solo = !m.p2_name, m1 = typeof m.member === 'boolean' ? m.member : trMemberPref(p), m2 = typeof m.member2 === 'boolean' ? m.member2 : null;
+    return trOwed(trDue(pay0, solo, m1, m2, trMineRanks(p, m)), m) > 0;
   }) : [];
   let all = '';
   if(payable.length > 1){
     const items = payable.map(function(m){
       const solo = !m.p2_name, m1 = typeof m.member === 'boolean' ? m.member : trMemberPref(p), m2 = typeof m.member2 === 'boolean' ? m.member2 : null;
-      const due = trBalance(trPayGroups(pay0, trPayers(pay0, solo, m1, m2, trMineRanks(p, m))).reduce(function(s, g){ return s + g.amount; }, 0), m);
+      const due = trOwed(trPayGroups(pay0, trPayers(pay0, solo, m1, m2, trMineRanks(p, m))).reduce(function(s, g){ return s + g.amount; }, 0), m);
       return { id: m.id, name: (trDiv(p, m.division_id) || {}).name || '', due: due };
     });
     const total = items.reduce(function(s, x){ return s + x.due; }, 0);

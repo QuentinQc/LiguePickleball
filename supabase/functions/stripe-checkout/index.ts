@@ -51,22 +51,50 @@ function safeReturn(u: unknown) {
 }
 
 // Mêmes règles que l'app (tournPay, tournPrice, trPayers) : prix membre / non-membre, par équipe ou par joueur.
+// Rabais multi-catégories (même calcul que l'app : tournMultiNorm / tournPrice).
 // deno-lint-ignore no-explicit-any
-export function teamLines(pay: any, team: any) {
+export function multiNorm(mu: any) {
+  if (!mu || !mu.on) return null;
+  const n = (v: unknown) => { const x = parseFloat(String(v)); return x > 0 ? Math.round(x * 100) / 100 : null; };
+  if (mu.mode === 'pct') {
+    const p2 = n(mu.pct2), p3 = n(mu.pct3);
+    if (!p2 || p2 >= 100) return null;
+    return { mode: 'pct', pct2: p2, pct3: p3 && p3 < 100 ? p3 : null } as const;
+  }
+  const p2 = n(mu.p2); if (!p2) return null;
+  return { mode: 'price', p2, p2_nm: n(mu.p2_nm), p3: n(mu.p3), p3_nm: n(mu.p3_nm) } as const;
+}
+// Prix d'un joueur, en cents, selon son tarif et son rang de catégorie (1 = plein prix).
+// deno-lint-ignore no-explicit-any
+export function playerCents(pay: any, m: unknown, rank: number): number {
+  const a = parseFloat(pay.amount) > 0 ? parseFloat(pay.amount) : 0, b = parseFloat(pay.amount_nm) > 0 ? parseFloat(pay.amount_nm) : 0;
+  const amount = a || b; if (!amount) return 0;
+  const dual = !!(a && b && a !== b);
+  const base = !dual ? amount : (m === false ? (b || amount) : amount);
+  const baseC = Math.round(base * 100);
+  const mu = multiNorm(pay.multi); if (!mu || !(rank > 1)) return baseC;
+  if (mu.mode === 'pct') { const pc = rank >= 3 && mu.pct3 ? mu.pct3 : mu.pct2; return Math.round(baseC * (100 - pc) / 100); }
+  const nm = dual && m === false;
+  const p2 = nm && mu.p2_nm ? mu.p2_nm : mu.p2, p3 = nm ? mu.p3_nm : mu.p3;
+  return Math.round((rank >= 3 && p3 ? p3 : p2) * 100);
+}
+// Lignes de paiement d'une équipe : [{ label, cents, qty }]. ranks = rang de catégorie de chaque joueur.
+// deno-lint-ignore no-explicit-any
+export function teamLines(pay: any, team: any, ranks: number[] = [1, 1]) {
   if (!pay) return [];
   const a = parseFloat(pay.amount) > 0 ? parseFloat(pay.amount) : 0, b = parseFloat(pay.amount_nm) > 0 ? parseFloat(pay.amount_nm) : 0;
   const amount = a || b; if (!amount) return [];
-  const dual = !!(a && b && a !== b), unit = pay.unit === 'player' ? 'player' : 'team';
+  const dual = !!(a && b && a !== b), multi = !!multiNorm(pay.multi), unit = pay.unit === 'player' || multi ? 'player' : 'team';
   const solo = !team.p2_name;
   const payers = unit === 'player' && !solo ? [team.member, team.member2] : [team.member];
   const lines: { label: string; cents: number; qty: number }[] = [];
-  for (const m of payers) {
-    const price = !dual ? amount : (m === false ? (b || amount) : amount);
-    const label = !dual ? '' : (m === false ? 'non-membre' : 'membre');
-    const cents = Math.round(price * 100);
+  payers.forEach((m, i) => {
+    const r = multi ? (ranks[i] || 1) : 1;
+    const cents = playerCents(pay, m, r);
+    const label = [dual ? (m === false ? 'non-membre' : 'membre') : '', r > 1 ? r + 'e catégorie' : ''].filter(Boolean).join(', ');
     const g = lines.find((x) => x.label === label && x.cents === cents);
     if (g) g.qty++; else lines.push({ label, cents, qty: 1 });
-  }
+  });
   return lines;
 }
 
@@ -81,19 +109,24 @@ export function paymentTeams(p: any): string[] {
 // le montant reçu en trop est noté sur l'équipe (dup_paid_cents) pour que l'organisateur le rembourse.
 // deno-lint-ignore no-explicit-any
 export async function markPaid(admin: any, sessionId: string) {
-  const { data: p } = await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', sessionId).neq('status', 'paid').select('team_id, team_ids, team_cents, amount_cents').maybeSingle();
+  const { data: p } = await admin.from('tournament_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('checkout_session_id', sessionId).neq('status', 'paid').select('team_id, team_ids, team_cents, amount_cents, balance_ids').maybeSingle();
   const ids = paymentTeams(p);
   if (!ids.length) return;
-  const { data: rows } = await admin.from('tournament_teams').select('id, paid, dup_paid_cents').in('id', ids);
-  // deno-lint-ignore no-explicit-any
-  const already = (rows || []).filter((x: any) => x.paid);
-  const fresh = ids.filter((id) => !already.some((x: { id: string }) => x.id === id));
-  if (fresh.length) await admin.from('tournament_teams').update({ paid: true, paid_at: new Date().toISOString(), paid_by: 'Carte (Stripe)' }).in('id', fresh).eq('paid', false);
-  for (const x of already) {
-    const tc = p && p.team_cents && typeof p.team_cents === 'object' ? Number(p.team_cents[x.id]) : NaN;
-    const extra = tc > 0 ? Math.round(tc) : (ids.length === 1 ? Number(p.amount_cents) || 0 : 0);
-    await admin.from('tournament_teams').update({ dup_paid_cents: (Number(x.dup_paid_cents) || 0) + extra }).eq('id', x.id);
-    console.log('paiement en double', JSON.stringify({ session: sessionId, team: x.id, cents: extra }));
+  const bal: string[] = Array.isArray(p.balance_ids) ? p.balance_ids : [];
+  const { data: rows } = await admin.from('tournament_teams').select('id, paid, paid_cents, dup_paid_cents').in('id', ids);
+  for (const id of ids) {
+    // deno-lint-ignore no-explicit-any
+    const x = (rows || []).find((r: any) => r.id === id); if (!x) continue;
+    const tc0 = p && p.team_cents && typeof p.team_cents === 'object' ? Number(p.team_cents[id]) : NaN;
+    const tc = tc0 > 0 ? Math.round(tc0) : (ids.length === 1 ? Number(p.amount_cents) || 0 : 0);
+    if (x.paid && bal.indexOf(id) === -1) {
+      await admin.from('tournament_teams').update({ dup_paid_cents: (Number(x.dup_paid_cents) || 0) + tc }).eq('id', id);
+      console.log('paiement en double', JSON.stringify({ session: sessionId, team: id, cents: tc }));
+      continue;
+    }
+    const patch: Record<string, unknown> = { paid: true, paid_cents: (Number(x.paid_cents) || 0) + tc };
+    if (!x.paid) { patch.paid_at = new Date().toISOString(); patch.paid_by = 'Carte (Stripe)'; }
+    await admin.from('tournament_teams').update(patch).eq('id', id);
   }
 }
 // Compte Stripe d'un paiement déjà enregistré.
@@ -140,7 +173,7 @@ Deno.serve(async (req) => {
     // deno-lint-ignore no-explicit-any
     const teams: any[] = wanted.map((id) => (teamRows || []).find((x: any) => x.id === id)).filter(Boolean);
     if (teams.length !== wanted.length || teams.some((x) => (x.p1_profile !== uid && x.p2_profile !== uid) || x.tournament_id !== team.tournament_id)) return json({ error: 'Inscription introuvable.' }, 404);
-    if (teams.some((x) => x.paid)) return json({ error: wanted.length > 1 ? 'Une de ces inscriptions est déjà payée. Recharge la page.' : 'Cette inscription est déjà payée.' }, 409);
+    const alreadyPaid = wanted.length > 1 ? 'Une de ces inscriptions est déjà payée. Recharge la page.' : 'Cette inscription est déjà payée.';
     if (teams.some((x) => x.status !== 'registered')) return json({ error: 'Le paiement se fait une fois l\'inscription confirmée (pas en liste d\'attente).' }, 409);
     const { data: t } = await admin.from('tournaments').select('id, name, organization_id, settings').eq('id', team.tournament_id).maybeSingle();
     const pay = t && t.settings && t.settings.pay;
@@ -163,15 +196,22 @@ Deno.serve(async (req) => {
     const line_items: Record<string, any> = {};
     let n = 0, cents = 0;
     const teamCents: Record<string, number> = {};
+    const balanceIds: string[] = [];
+    const multi = !!multiNorm(pay.multi);
     for (const x of teams) {
-      let ls = teamLines(pay, x);
+      // Rabais multi-catégories : rang de catégorie de chaque joueur, calculé par la base.
+      let ranks = [1, 1];
+      if (multi) { const { data: rk } = await admin.rpc('tournament_team_ranks', { p_team: x.id }); if (Array.isArray(rk)) ranks = rk; }
+      let ls = teamLines(pay, x, ranks);
       if (!ls.length) return json({ error: 'Aucun montant à payer.' }, 409);
-      // Tarif corrigé par l'organisateur après un paiement : on ne fait payer que le solde.
+      // Déjà payé en partie (tarif corrigé, ou rang de catégorie changé après le paiement) : on ne fait payer que le solde.
       const credit = Number(x.paid_cents) > 0 ? Math.round(Number(x.paid_cents)) : 0;
+      if (x.paid && !credit) return json({ error: alreadyPaid }, 409);
       if (credit) {
         const bal = ls.reduce((s, l) => s + l.cents * l.qty, 0) - credit;
-        if (bal <= 0) return json({ error: 'Aucun solde à payer.' }, 409);
-        ls = [{ label: 'solde, tarif non-membre', cents: bal, qty: 1 }];
+        if (bal <= 0) return json({ error: x.paid ? alreadyPaid : 'Aucun solde à payer.' }, 409);
+        ls = [{ label: 'solde', cents: bal, qty: 1 }];
+        balanceIds.push(x.id);
       }
       for (const l of ls) {
         line_items[n++] = { quantity: l.qty, price_data: { currency: 'cad', unit_amount: l.cents, product_data: { name: `${t.name} · ${divName(x.division_id)}` + (l.label ? ` (${l.label})` : ''), description: x.p2_name ? `${x.p1_name} et ${x.p2_name}` : x.p1_name } } };
@@ -204,7 +244,7 @@ Deno.serve(async (req) => {
       metadata: { team_id: teamId, team_ids: ids.join(','), tournament_id: t.id },
       payment_intent_data: { description: what, metadata: { team_id: teamId, team_ids: ids.join(','), tournament_id: t.id } },
     }, dest);
-    const { error } = await admin.from('tournament_payments').insert({ tournament_id: t.id, team_id: teamId, team_ids: ids, organization_id: t.organization_id, stripe_account_id: label, checkout_session_id: session.id, amount_cents: cents, team_cents: teamCents, payer_profile: uid });
+    const { error } = await admin.from('tournament_payments').insert({ tournament_id: t.id, team_id: teamId, team_ids: ids, organization_id: t.organization_id, stripe_account_id: label, checkout_session_id: session.id, amount_cents: cents, team_cents: teamCents, balance_ids: balanceIds.length ? balanceIds : null, payer_profile: uid });
     if (error) return json({ error: 'Enregistrement impossible : ' + error.message }, 500);
     return json({ url: session.url });
   } catch (e) {
