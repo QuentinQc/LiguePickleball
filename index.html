@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 729">
+<meta name="app-build" content="Version 730">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -1921,7 +1921,7 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .lg-tile b{font-size:13px;line-height:1.2;font-weight:600;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word;}
 .lg-tile small{font-size:11px;color:var(--muted);line-height:1.2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .lg-tile-dot{position:absolute;top:8px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--ball);}
-.lg-tiles{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;}
+.lg-tiles{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px;}
 .lg-tile{min-height:132px;padding:16px 8px 12px;gap:7px;border-radius:22px;justify-content:center;background:linear-gradient(160deg,var(--court-elevated-2),var(--court-light,var(--court-elevated-2)));border:1px solid var(--line-soft);box-shadow:0 6px 16px rgba(0,0,0,.22);}
 .lg-tile-ico{width:52px;height:52px;background:rgba(217,242,58,.12);box-shadow:inset 0 0 0 1px rgba(217,242,58,.25);}
 .lg-tile-ico svg{width:30px;height:30px;}
@@ -11505,8 +11505,24 @@ function orgCardHTML(name, sub, onclick){
 function orgActionHTML(icon, label, sub, onclick, badge){
   return `<button type="button" class="org-act" onclick="${onclick}">${badge?`<span class="org-act-badge">${badge}</span>`:''}<span class="org-act-ico">${navIconHTML(icon)}</span><b>${label}</b><small>${sub}</small></button>`;
 }
+// Nom court d'une ligue (« Lundi compétitif ») pour les endroits étroits : tuiles et menu de gauche.
+// Jour + type tirés du nom ; nom complet si on ne trouve pas les deux, ou si deux ligues donneraient le même nom court.
+function leagueShortRaw(name){
+  const n = String(name || ''), low = n.toLowerCase();
+  const d = low.match(/(^|[^a-zà-ÿ])(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)([^a-zà-ÿ]|$)/);
+  const k = /f[ée]minin/.test(low) ? 'féminin' : /comp[ée]titi/.test(low) ? 'compétitif' : /r[ée]cr[ée]ati/.test(low) ? 'récréatif' : null;
+  if(/social|no[ëe]l/.test(low)){ const head = n.split(/\s+ligue\b/i)[0].trim(); return (head && head.length < n.length) ? head : null; } // « Social de Noël ligue du dimanche » → « Social de Noël »
+  if(!d || !k || /tournoi/.test(low)) return null;
+  return d[2].charAt(0).toUpperCase() + d[2].slice(1) + ' ' + k;
+}
+function leagueShortName(name){
+  const sh = leagueShortRaw(name);
+  if(!sh) return name;
+  const twins = (LEAGUES || []).filter(function(l){ return l.name !== name && leagueShortRaw(l.name) === sh; });
+  return twins.length ? name : sh;
+}
 function leagueTileHTML(name, sub, onclick, dot){
-  return `<button type="button" class="lg-tile" onclick="${onclick}">${dot?'<span class="lg-tile-dot"></span>':''}<span class="lg-tile-ico">${pbIcon()}</span><b>${escapeHTML(name)}</b>${sub?`<small>${escapeHTML(sub)}</small>`:''}</button>`;
+  return `<button type="button" class="lg-tile" title="${escapeHTML(name)}" onclick="${onclick}">${dot?'<span class="lg-tile-dot"></span>':''}<span class="lg-tile-ico">${pbIcon()}</span><b>${escapeHTML(leagueShortName(name))}</b>${sub?`<small>${escapeHTML(sub)}</small>`:''}</button>`;
 }
 function adminLeagueCardHTML(lg){
   const sum = adminSummaryFor(lg);
@@ -17836,7 +17852,7 @@ function deskSideHTML(){
   const home = !inLeague && !orgSheet;
   let pend = 0;
   try{ if(ALL_PROFILES && ALL_PROFILES.length) pend = approvalsCountForOrg(CURRENT_ORGANIZATION_ID); }catch(e){}
-  const it = function(on, label, fn, n, ico){ return `<button type="button" class="dk-it${on ? ' on' : ''}" onclick="${fn}">${ico ? `<svg class="dk-ico" viewBox="0 0 24 24" aria-hidden="true">${NAV_SVG[ico] || ''}</svg>` : ''}<span class="dk-lbl">${escapeHTML(label)}</span>${n ? `<span class="dk-n">${n}</span>` : ''}</button>`; };
+  const it = function(on, label, fn, n, ico, full){ return `<button type="button" class="dk-it${on ? ' on' : ''}"${full ? ` title="${escapeHTML(full)}"` : ''} onclick="${fn}">${ico ? `<svg class="dk-ico" viewBox="0 0 24 24" aria-hidden="true">${NAV_SVG[ico] || ''}</svg>` : ''}<span class="dk-lbl">${escapeHTML(label)}</span>${n ? `<span class="dk-n">${n}</span>` : ''}</button>`; };
   const sec = function(g, ico, title){ return `<div class="dk-grp dk-grp-${g}"><div class="dk-sec"><svg class="dk-sec-ico" viewBox="0 0 24 24" aria-hidden="true">${NAV_SVG[ico] || ''}</svg><span>${escapeHTML(title)}</span></div>`; };
   const leagues = myOrgLeagues().filter(function(l){ return !isOrganizerOnly() || ORGANIZER_LEAGUES.indexOf(l.id) !== -1; });
   const secs = lgAllSections();
@@ -17862,7 +17878,7 @@ function deskSideHTML(){
   h += `</div>` + sec('lg', 'ball', 'Ligues');
   leagues.forEach(function(l){
     const on = inLeague && l.id === CURRENT_LEAGUE_ID;
-    h += it(on, l.name, `dkLeague('${l.id}')`, 0, 'ball');
+    h += it(on, leagueShortName(l.name), `dkLeague('${l.id}')`, 0, 'ball', l.name);
     if(on){ const ct = lgTabOf(VIEW.tab); h += `<div class="dk-sub">${secs.map(function(x){ return it(ct === x[0], x[1], `dkTab('${x[0]}')`); }).join('')}</div>`; }
   });
   if(!isOrganizerOnly()) h += `<button type="button" class="dk-it dk-add" onclick="onCreateLeague()"><span class="dk-add-ico" aria-hidden="true">+</span><span>Nouvelle ligue</span></button>`;
@@ -17884,7 +17900,7 @@ function tournStaffDesk(){
 // Menu de gauche de l'équipe d'un tournoi : ses tournois (avec les onglets), notifications et retour à son accueil.
 function staffDeskSideHTML(){
   const ms = (MODAL && MODAL.sheet) ? MODAL : ((MODAL && MODAL.under && MODAL_UNDER) ? MODAL_UNDER : null);
-  const it = function(on, label, fn, n, ico){ return `<button type="button" class="dk-it${on ? ' on' : ''}" onclick="${fn}">${ico ? `<svg class="dk-ico" viewBox="0 0 24 24" aria-hidden="true">${NAV_SVG[ico] || ''}</svg>` : ''}<span class="dk-lbl">${escapeHTML(label)}</span>${n ? `<span class="dk-n">${n}</span>` : ''}</button>`; };
+  const it = function(on, label, fn, n, ico, full){ return `<button type="button" class="dk-it${on ? ' on' : ''}"${full ? ` title="${escapeHTML(full)}"` : ''} onclick="${fn}">${ico ? `<svg class="dk-ico" viewBox="0 0 24 24" aria-hidden="true">${NAV_SVG[ico] || ''}</svg>` : ''}<span class="dk-lbl">${escapeHTML(label)}</span>${n ? `<span class="dk-n">${n}</span>` : ''}</button>`; };
   const sec = function(g, ico, title){ return `<div class="dk-grp dk-grp-${g}"><div class="dk-sec"><svg class="dk-sec-ico" viewBox="0 0 24 24" aria-hidden="true">${NAV_SVG[ico] || ''}</svg><span>${escapeHTML(title)}</span></div>`; };
   const unread = (typeof inboxUnread === 'function') ? inboxUnread() : 0;
   let h = `<div class="dk-brand">${pbIcon()}<span>DINKEO</span></div>`;
