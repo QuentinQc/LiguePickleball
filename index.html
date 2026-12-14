@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 724">
+<meta name="app-build" content="Version 725">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4209,7 +4209,7 @@ const DATA_OWNER = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
 function dataOwner(d){ return (DATA_OWNER && d && typeof d === 'object') ? DATA_OWNER.get(d) : undefined; }
 async function fetchLeagueVersion(leagueId){
   try{
-    const r = await sb.from('league_data').select('updated_at').eq('league_id', leagueId).single();
+    const r = await sb.from('league_data').select('updated_at').eq('league_id', leagueId).maybeSingle();
     return (r.error || !r.data) ? null : r.data.updated_at;
   }catch(e){ return null; }
 }
@@ -7680,9 +7680,6 @@ function uniquePlayerName(desiredName, playersList, excludePlayerId){
   return finalName;
 }
 
-function normPersonName(n){
-  return String(n||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
-}
 // ---------- session lifecycle ----------
 // Retourne la date (YYYY-MM-DD) du prochain jour correspondant au jour de jeu
 // configuré pour la ligue (aujourd'hui inclus si on est justement ce jour-là).
@@ -8543,7 +8540,7 @@ function courtsSheetHTML(){
         <div class="an-sec">Terrains, dans l'ordre de la rotation</div>
         <div class="ct-list">${rows || '<p class="ah-meta" style="padding:6px 2px;">Aucun terrain pour l\'instant.</p>'}</div>
         <button type="button" class="btn btn-secondary" style="width:100%;margin-top:10px;" onclick="courtsAdd()">+ Ajouter un terrain</button>
-        ${(function(){ const v = orgVenue(leagueOrgId()); const n = v && v.courts ? v.courts.length : 0; return n ? `<button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="courtsFromVenue()">Utiliser les terrains de l'organisation (${n})</button>` : ''; })()}
+        ${(function(){ const v = orgVenue(currentLeagueOrgId()); const n = v && v.courts ? v.courts.length : 0; return n ? `<button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="courtsFromVenue()">Utiliser les terrains de l'organisation (${n})</button>` : ''; })()}
         ${D.courts.length ? `<div class="an-sec">Terrain de départ de chaque ${grpWord()}</div><div class="ct-list">${starts}</div>
         <label class="notif-row" style="margin-top:14px;"><span><strong>Rotation des terrains</strong><span class="small" style="display:block;color:var(--muted);">À chaque nouvelle session, chaque ${grpWord()} passe au terrain suivant de la liste (le dernier revient au premier). Tout le monde joue ainsi sur tous les terrains.</span></span><input type="checkbox" id="ctRot" ${D.rotation ? 'checked' : ''}></label>` : ''}
       </div>
@@ -8567,10 +8564,9 @@ function orgVenue(orgId){
   }
   return ORG_VENUES[orgId] || null;
 }
-function leagueOrgId(){ const l = (LEAGUES || []).find(function(x){ return x.id === CURRENT_LEAGUE_ID; }); return (l && l.organization_id) || CURRENT_ORGANIZATION_ID || null; }
 // Plan à utiliser pour un terrain de la ligue : celui de l'organisation s'il connaît ce terrain, sinon celui de la ligue.
 function courtPlanSrc(courtId){
-  const v = orgVenue(leagueOrgId());
+  const v = orgVenue(currentLeagueOrgId());
   if(v && v.layout && courtId && v.layout[courtId]) return { courts: v.courts || [], layout: v.layout, entrance: v.entrance || null };
   if(DATA && DATA.courtLayout && (!courtId || DATA.courtLayout[courtId])) return { courts: DATA.courts || [], layout: DATA.courtLayout, entrance: DATA.courtEntrance || null };
   return null;
@@ -8714,7 +8710,7 @@ async function venueSave(){
 }
 // Ligue : reprendre les terrains de l'organisation dans Réglages › Terrains.
 function courtsFromVenue(){
-  const v = orgVenue(leagueOrgId()); if(!v || !(v.courts || []).length || !COURTS_DRAFT) return;
+  const v = orgVenue(currentLeagueOrgId()); if(!v || !(v.courts || []).length || !COURTS_DRAFT) return;
   courtsDraftRead();
   COURTS_DRAFT.courts = v.courts.map(function(c){ return { id: c.id, name: c.name }; });
   Object.keys(COURTS_DRAFT.start).forEach(function(g){ if(!COURTS_DRAFT.courts.some(function(c){ return c.id === COURTS_DRAFT.start[g]; })) delete COURTS_DRAFT.start[g]; });
@@ -21565,7 +21561,7 @@ async function ensureMemberFiche(name, email, profileId, orgId){
   if(org === CURRENT_ORGANIZATION_ID) ORG_MEMBERS.push(data);
   return data.id;
 }
-function leagueOrgId(leagueId){ const l = LEAGUES.find(function(x){ return x.id === leagueId; }); return (l && l.organization_id) || CURRENT_ORGANIZATION_ID; }
+function leagueOrgId(leagueId){ const l = (LEAGUES || []).find(function(x){ return x.id === leagueId; }); return (l && l.organization_id) || CURRENT_ORGANIZATION_ID; }
 // Personnes déjà dans l'organisation qui portent ce nom (sans accents ni majuscules).
 function sameNameMembers(name){
   const nn = normPersonName(name);
