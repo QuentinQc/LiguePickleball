@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 732">
+<meta name="app-build" content="Version 733">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -1224,6 +1224,11 @@ button.ah-cta{border:0;cursor:pointer;font-family:inherit;}
 .pf-row .ic:empty,.pub-ic:empty,.an-card-ic:empty,.chat-head-ico:empty,.cm-empty-ic:empty,.upd-ic:empty,.in-ic:empty,.au-big:empty,.pend-ic:empty,.icon-badge:empty,.icon:empty,.mt-emoji:empty,.wz-ico:empty{display:none!important;}
 .pf-row .ic{width:32px;height:32px;border-radius:10px;background:rgba(255,255,255,.07);display:flex;align-items:center;justify-content:center;flex:0 0 auto;}
 .pf-row .t{flex:1;min-width:0;} .pf-row .t small{display:block;color:var(--muted);font-size:13px;margin-top:1px;}
+.pv-pill{flex:none;display:inline-flex;align-items:center;gap:2px;max-width:46%;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;color:var(--muted);background:rgba(255,255,255,.06);border:1px solid var(--line-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pv-pill b{color:var(--text);font-weight:700;overflow:hidden;text-overflow:ellipsis;}
+.pv-pill.up{color:var(--ball);border-color:rgba(207,234,92,.35);}
+.pv-pill.down{color:var(--paddle);border-color:rgba(255,122,69,.35);}
+.pv-pill.abs{color:var(--muted);font-style:italic;}
 .pf-row .ch{color:var(--muted);font-size:20px;}
 .pf-danger{margin-top:12px;} .pf-danger .pf-row{color:var(--danger);justify-content:center;font-weight:700;}
 .pf-danger .pf-row .t{text-align:center;}
@@ -7480,6 +7485,16 @@ function isGuestOrSubId(id){ return isGuestId(id) || isSubPoolId(id); }
 function groupById(id){ return DATA.groups.find(g=>g.id===id); }
 // Retrouve, pour un joueur, le groupe et le classement obtenus lors de sa
 // dernière session jouée (pour aider à ajuster les positions actuelles).
+// Pastille compacte de la dernière session (onglet Groupes) : « ▲ A · 1er ». La flèche compare le groupe
+// d'alors au groupe actuel (▲ monté, ▼ descendu). Le texte complet reste en infobulle.
+function prevPillHTML(prev, curGid, fullText, p){
+  if(prev.absent) return `<span class="pv-pill abs" title="${fullText}">${gw(p, 'Absent', 'Absente', 'Absent(e)')}</span>`;
+  const order = groupsSorted().map(function(x){ return x.id; });
+  const a = order.indexOf(prev.groupId), b = order.indexOf(curGid);
+  const dir = (a === -1 || b === -1 || a === b) ? '' : (a > b ? 'up' : 'down');
+  const lab = String(prev.groupName || '').replace(/^groupe\s+/i, '');
+  return `<span class="pv-pill ${dir}" title="${fullText}">${dir === 'up' ? '▲ ' : dir === 'down' ? '▼ ' : ''}<b>${escapeHTML(lab)}</b> · ${prev.position}${prev.position === 1 ? 'er' : 'e'}</span>`;
+}
 function previousSessionInfoForPlayer(pid){
   const closed = DATA.sessions.filter(s=>s.status==='closed').slice().reverse();
   // Absent à la toute dernière session : on le dit, plutôt que de remonter à la précédente où il a joué.
@@ -7492,7 +7507,7 @@ function previousSessionInfoForPlayer(pid){
       const idx = rows.findIndex(r=>r.playerId===pid);
       if(idx !== -1){
         const g = groupById(gid);
-        return { groupName: g ? g.name : '(groupe supprimé)', position: idx+1, total: rows.length, date: s.date };
+        return { groupId: gid, groupName: g ? g.name : '(groupe supprimé)', position: idx+1, total: rows.length, date: s.date };
       }
     }
   }
@@ -22921,7 +22936,7 @@ function adminGroupsHTML(){
           onclick="openPlayerDetailModal('${p.id}')">
           <span class="sd-handle" data-pid="${p.id}" onpointerdown="subDragStart(event)" onclick="event.stopPropagation()" aria-label="Déplacer">⋮⋮</span>
           ${rec ? '' : `<span style="width:18px;color:var(--muted);font-family:var(--font-display);font-size:16px;text-align:center;">${i+1}</span>`}
-          <span class="t">${escapeHTML(p.name)}${(!rec && prevText) ? `<small>${prevText}</small>` : ''}</span>
+          <span class="t">${escapeHTML(p.name)}</span>${(!rec && prev) ? prevPillHTML(prev, g.id, prevText, p) : ''}
           ${p.injured ? `<span class="pf-chip warn">${gw(p,'Blessé','Blessée','Blessé(e)')}</span>` : ''}
         </div>`;
         };
