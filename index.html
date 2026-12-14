@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 740">
+<meta name="app-build" content="Version 741">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4279,6 +4279,7 @@ async function loadData(leagueId){
     const { data, error } = await fetchLeagueData(leagueId);
     if(error) throw error;
     if(leagueId === CURRENT_LEAGUE_ID){ DATA_VERSION = ver; DATA_VERSION_FOR = leagueId; }
+    if(leagueId === CURRENT_LEAGUE_ID) setDataBase(data && data.data);
     STORAGE_OK = true;
     OFFLINE_MODE = false;
     const result = (data && data.data && Object.keys(data.data).length>0) ? data.data : null;
@@ -5251,6 +5252,46 @@ async function notifyPlayerMoved(playerId, groupId){
       title: 'Changement de groupe', body: label + ' : pour la session du ' + fdl(open.date) + ', tu joues dans le ' + g.name + '.', url: goUrl('league:' + leagueId + ':group') }); });
   }catch(e){ console.error(e); }
 }
+// ---- Fusion des scores entrés par les joueurs (V741) ----
+// DATA_BASE = la ligue telle que chargée (ou enregistrée) sur cet appareil. Si l'enregistrement de
+// l'organisateur est refusé parce qu'un joueur a entré un score entre-temps, on compare : si la seule
+// différence côté serveur est dans les scores des matchs (et le journal des scores), on ajoute ces scores
+// à la version de l'organisateur et on réenregistre, sans alerte. Sinon : rechargement et alerte comme avant.
+let DATA_BASE = null;
+function setDataBase(d){ try{ DATA_BASE = d ? JSON.stringify(d) : null; }catch(e){ DATA_BASE = null; } }
+const SCORE_KEYS = ['scoreA','scoreB','sBy','sByName','sAt','sEdited','sPrev'];
+function stripScores(d){
+  const c = JSON.parse(JSON.stringify(d || {}));
+  delete c.scoreLog;
+  (c.sessions || []).forEach(function(se){ (se.groupsData || []).forEach(function(gd){ (gd.matches || []).forEach(function(m){ SCORE_KEYS.forEach(function(k){ delete m[k]; }); }); }); });
+  return JSON.stringify(c);
+}
+function scorePart(m){ const o = {}; SCORE_KEYS.forEach(function(k){ if(m && m[k] !== undefined && m[k] !== null) o[k] = m[k]; }); return JSON.stringify(o); }
+function teamSig(m){ const t = function(a){ return (a || []).slice().sort().join('+'); }; return m ? [t(m.teamA), t(m.teamB)].sort().join(' vs ') : ''; }
+function mergeRemoteScores(base, fresh, mine){
+  if(!base || !fresh || !mine) return false;
+  if(stripScores(base) !== stripScores(fresh)) return false;
+  const find = function(d, sid, gid){ const se = (d.sessions || []).find(function(x){ return x.id === sid; }); return se ? (se.groupsData || []).find(function(x){ return x.groupId === gid; }) : null; };
+  const copies = [];
+  let ok = true;
+  (fresh.sessions || []).forEach(function(se){ (se.groupsData || []).forEach(function(gd){
+    const bg = find(base, se.id, gd.groupId), mg = find(mine, se.id, gd.groupId);
+    (gd.matches || []).forEach(function(fm, i){
+      const bm = bg && bg.matches ? bg.matches[i] : null;
+      if(scorePart(fm) === scorePart(bm)) return; // pas de nouveau score côté serveur
+      const mm = mg && mg.matches ? mg.matches[i] : null;
+      // Mêmes équipes, et l'organisateur n'a pas lui-même changé ce score : sinon, vrai conflit.
+      if(!mm || teamSig(mm) !== teamSig(fm) || scorePart(mm) !== scorePart(bm)){ ok = false; return; }
+      copies.push([mm, fm]);
+    });
+  }); });
+  if(!ok) return false;
+  copies.forEach(function(x){ SCORE_KEYS.forEach(function(k){ if(x[1][k] === undefined) delete x[0][k]; else x[0][k] = x[1][k]; }); });
+  const seen = {}; (base.scoreLog || []).forEach(function(e){ seen[JSON.stringify(e)] = 1; });
+  const mineNew = (mine.scoreLog || []).filter(function(e){ return !seen[JSON.stringify(e)]; });
+  mine.scoreLog = (fresh.scoreLog || []).concat(mineNew).slice(-200);
+  return true;
+}
 function saveData(){
   if(!SIM) detectPlayerMoves();
   SAVE_CHAIN = SAVE_CHAIN.then(saveDataNow, saveDataNow);
@@ -5273,11 +5314,26 @@ async function saveDataNow(){
   }
   try{ if(SESSION_USER && SESSION_USER.role === 'admin' && !DATA.testMode) syncAllGroupMatches(); }catch(e){ console.error('synchro des matchs', e); }
   try{
-    const q = sb.from('league_data').update({ data: DATA, updated_at: new Date().toISOString() }).eq('league_id', leagueId).eq('updated_at', DATA_VERSION);
-    const { data: rows, error } = await q.select('updated_at');
-    if(error) throw error;
+    let rows = null, merged = false;
+    for(let attempt = 0; attempt < 3; attempt++){
+      const q = sb.from('league_data').update({ data: DATA, updated_at: new Date().toISOString() }).eq('league_id', leagueId).eq('updated_at', DATA_VERSION);
+      const res = await q.select('updated_at');
+      if(res.error) throw res.error;
+      rows = res.data;
+      if(rows && rows.length) break;
+      // Refusé : quelqu'un a modifié la ligue entre-temps. Si ce ne sont que des scores de joueurs, on les fusionne.
+      if(attempt === 2 || leagueId !== CURRENT_LEAGUE_ID) break;
+      const ver = await fetchLeagueVersion(leagueId);
+      const fr = await fetchLeagueData(leagueId);
+      const fresh = fr && !fr.error && fr.data ? fr.data.data : null;
+      let base = null; try{ base = DATA_BASE ? JSON.parse(DATA_BASE) : null; }catch(e){}
+      if(!ver || !fresh || leagueId !== CURRENT_LEAGUE_ID || !mergeRemoteScores(base, fresh, DATA)) break;
+      DATA_VERSION = ver; DATA_VERSION_FOR = leagueId; setDataBase(fresh); merged = true;
+    }
     if(!rows || !rows.length){ await onSaveConflict(leagueId); return; }
     if(rows && rows[0] && rows[0].updated_at){ DATA_VERSION = rows[0].updated_at; DATA_VERSION_FOR = leagueId; }
+    setDataBase(DATA);
+    if(merged && !appBusyEditing()){ try{ render(); }catch(e){} }
     SAVE_ERROR = null;
     liveNotifySaved();
     STORAGE_OK = true;
