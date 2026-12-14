@@ -152,6 +152,16 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+// Lien d'une notification : seulement une page de Dinkeo (« /?go=… » ou https://dinkeo.ca/…).
+// Tout autre lien (autre site, javascript:, //autre-site) est remplacé par l'accueil de l'app.
+export function safeUrl(u: unknown): string {
+  const s = String(u || '').trim();
+  if (!s) return '/';
+  if (s.charAt(0) === '/' && s.charAt(1) !== '/' && s.charAt(1) !== '\\') return s;
+  if (/^https:\/\/(www\.)?dinkeo\.ca(\/|$)/i.test(s)) return s;
+  return '/';
+}
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -504,7 +514,7 @@ Deno.serve(async (req) => {
     const allTargets = targetProfileIds.slice();
     const finalTitle = title || 'Nouvelle session';
     const finalBody = body || 'Une nouvelle session a été publiée.';
-    const finalUrl = url || '/';
+    const finalUrl = safeUrl(url);
     // Préférences (pas de ligne = tout activé). Historique : seul le type désactivé est exclu ;
     // les heures calmes ne bloquent que le téléphone.
     let inboxIds = targetProfileIds.slice();

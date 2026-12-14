@@ -38,6 +38,14 @@ function bumpAppBadge(){
   }).catch(function(){});
 }
 
+// Lien d'une notification : seulement une page de ce site. Tout autre lien ouvre l'accueil de l'app.
+function safeUrl(u){
+  try{
+    const x = new URL(String(u || '/'), self.location.origin);
+    return x.origin === self.location.origin ? x.pathname + x.search + x.hash : '/';
+  }catch(e){ return '/'; }
+}
+
 self.addEventListener('push', function(event){
   let data = {};
   try{
@@ -48,7 +56,7 @@ self.addEventListener('push', function(event){
   const title = data.title || 'Dinkeo';
   const options = {
     body: data.body || '',
-    data: { url: data.url || '/' }
+    data: { url: safeUrl(data.url) }
   };
   if(data.icon) options.icon = data.icon;
   if(data.badge) options.badge = data.badge;
@@ -64,7 +72,7 @@ self.addEventListener('push', function(event){
 
 self.addEventListener('notificationclick', function(event){
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
+  const url = safeUrl(event.notification.data && event.notification.data.url);
   // L'app déjà ouverte : on la ramène et on lui dit quel écran ouvrir (event, historique…).
   // Sinon on l'ouvre directement sur cette adresse (?go=…), qu'elle lit au démarrage.
   event.waitUntil(
