@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 715">
+<meta name="app-build" content="Version 716">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3567,6 +3567,24 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tr-rev-mail{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere;}
 .tr-rev-mail b{color:var(--ball);font-weight:600;}
 .tr-rev-mail.none{font-style:italic;}
+.tr-rev{flex-wrap:wrap;}
+.tr-rev > .tr-px{flex:1 1 100%;margin:2px 0 0;}
+.tr-rev > div:first-child{flex:1 1 0;min-width:0;}
+.tr-px{margin:8px 0 2px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line-soft);display:flex;flex-direction:column;gap:5px;}
+.tr-px-r{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:13px;}
+.tr-px-r span{color:var(--text);min-width:0;}
+.tr-px-r span small{display:block;color:var(--muted);font-size:11.5px;margin-top:1px;}
+.tr-px-r b{white-space:nowrap;font-weight:700;}
+.tr-px-r b s{color:var(--muted);font-weight:500;margin-right:5px;}
+.tr-px-r.disc b{color:var(--ball);}
+.tr-px-n{font-size:11.5px;color:var(--muted);line-height:1.35;}
+.tr-mu{margin:0 0 14px;padding:12px 14px;border-radius:14px;background:rgba(207,234,92,.07);border:1px solid rgba(207,234,92,.3);}
+.tr-mu b{display:block;font-family:Oswald,sans-serif;letter-spacing:.3px;font-size:14px;color:var(--ball);margin-bottom:6px;}
+.tr-mu-t{display:grid;grid-template-columns:1fr repeat(3, auto);gap:4px 14px;font-size:13px;align-items:baseline;}
+.tr-mu-t span{color:var(--muted);font-size:12px;}
+.tr-mu-t i{font-style:normal;font-weight:700;text-align:right;}
+.tr-mu small{display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.35;}
+.tr-total .tr-save{grid-column:1 / -1;color:var(--ball);font-size:13px;font-weight:600;}
 .tr-rev-disc{display:block;margin:4px 0 2px;font-size:12.5px;color:var(--ball);font-weight:600;line-height:1.35;}
 .tp-mu{margin:14px 0 4px;padding:14px;border:1px solid var(--line-soft);border-radius:14px;background:rgba(255,255,255,.03);}
 .tp-mu-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 10px;}
@@ -17086,10 +17104,21 @@ function trCatsHTML(R, p){
   picked.forEach(function(d){ (p.divisions || []).forEach(function(o){ if(o.id !== d.id && (R.sel[o.id] || mineIds.indexOf(o.id) !== -1) && (o.period || '') === (d.period || '') && clash.indexOf(d.name) === -1 && clash.indexOf(o.name) === -1) clash.push(d.name, o.name); }); });
   const notes = p.notes ? `<details class="tr-notes"><summary>Infos pratiques</summary><p>${escapeHTML(p.notes)}</p></details>` : '';
   return `<p class="tr-lead">${(p.divisions || []).length > 1 ? 'Choisis une ou plusieurs catégories. Tu pourras avoir un partenaire différent dans chacune.' : 'Voici la catégorie offerte.'}</p>
+    ${(p.divisions || []).length > 1 ? trMultiInfoHTML(p) : ''}
     <div class="tr-cats">${cards || '<p class="small">Aucune catégorie pour l\'instant.</p>'}</div>
     ${clash.length ? `<div class="tn-min-info" style="margin-top:10px;">${escapeHTML(clash.join(' et '))} se jouent en même temps : c'est permis, mais tu pourrais attendre entre tes matchs.</div>` : ''}
     ${notes}
     ${trFootHTML(`<span class="tr-sum">${n ? '<b>' + n + '</b> catégorie' + (n > 1 ? 's' : '') + ' choisie' + (n > 1 ? 's' : '') : 'Aucune catégorie choisie'}</span>`, `<button type="button" class="btn btn-primary" ${n ? '' : 'disabled'} onclick="trNext()">Continuer</button>`)}`;
+}
+// Rabais multi-catégories : prix de chaque catégorie, par joueur, selon l'ordre d'inscription.
+function trMultiInfoHTML(p){
+  const pay0 = tournPay(p); if(!pay0 || !pay0.multi || !pay0.amount) return '';
+  const row = function(lbl, m){ return `<span>${escapeHTML(lbl)}</span>` + [1, 2, 3].map(function(r){ return `<i>${escapeHTML(tournMoney(tournPrice(pay0, m, r)))}</i>`; }).join(''); };
+  const n0 = trMines(p).filter(function(o){ return o.status === 'registered'; }).length;
+  return `<div class="tr-mu"><b>Rabais multi-catégories</b>
+    <div class="tr-mu-t"><span></span><span style="text-align:right;">1re</span><span style="text-align:right;">2e</span><span style="text-align:right;">3e et +</span>
+    ${pay0.dual ? row('Membre', true) + row('Non-membre', false) : row('Prix par joueur', true)}</div>
+    <small>Chaque joueur paie selon le nombre de catégories où il est inscrit : sa 1re au plein prix, les suivantes au prix réduit.${n0 ? ' Tu es déjà inscrit(e) dans ' + n0 + ' catégorie' + (n0 > 1 ? 's' : '') + ' : ta prochaine est ta ' + (n0 + 1) + 'e.' : ''}</small></div>`;
 }
 function trToggle(divId){
   const R = TREG; if(!R) return;
@@ -17251,20 +17280,34 @@ function trReviewHTML(R, p){
     const rk = multi && !full ? [prior.length + 1, (R.prank && R.prank[d.id]) || 1] : [1, 1];
     const due = pay0 && pay0.amount ? trDue(pay0, solo, R.member, f.pm, rk) : 0;
     if(!full) trPayers(pay0, solo, R.member, f.pm, rk).forEach(function(m){ payers.push(m); });
-    const disc = multi && rk[0] > 1 ? `<span class="tr-rev-disc">Tu es aussi inscrit(e) en ${escapeHTML(prior.join(', '))} : c'est ta ${escapeHTML(tournRankTxt(rk[0]))}, ${escapeHTML(tournMoney(tournPrice(pay0, R.member, rk[0])))} au lieu de ${escapeHTML(tournMoney(tournPrice(pay0, R.member, 1)))}.</span>` : '';
+    // Rabais multi-catégories : ce que paie chaque joueur dans cette catégorie.
+    let disc = '';
+    if(multi && !full && pay0.amount){
+      const pname = String(f.pn || '').trim() || 'Ton partenaire', pfirst = pname.split(' ')[0];
+      const line = function(lbl, sub, m, r, star){
+        const price = tournPrice(pay0, m, r), base = tournPrice(pay0, m, 1);
+        return `<div class="tr-px-r${r > 1 ? ' disc' : ''}"><span>${escapeHTML(lbl)}${sub ? `<small>${escapeHTML(sub)}</small>` : ''}</span><b>${r > 1 && base > price ? `<s>${escapeHTML(tournMoney(base))}</s>` : ''}${escapeHTML(tournMoney(price))}${star ? '*' : ''}</b></div>`;
+      };
+      const meSub = rk[0] > 1 ? 'Ta ' + tournRankTxt(rk[0]) + ' (aussi en ' + prior.join(', ') + ')' : 'Ta 1re catégorie : plein prix';
+      const both = !solo && pay0.unit === 'player';
+      disc = `<div class="tr-px">${line('Toi', meSub, R.member, rk[0])}${both ? line(pname, rk[1] > 1 ? tournRankTxt(rk[1]) : '', f.pm, rk[1], rk[1] <= 1) : ''}
+        ${both && rk[1] <= 1 ? `<span class="tr-px-n">* Plein prix pour l'instant : si ${escapeHTML(pfirst)} est déjà inscrit(e) dans une autre catégorie, son rabais s'applique au paiement.</span>` : ''}</div>`;
+    }
     if(multi && !full) prior.push(d.name);
-    const pdisc = multi && !full && !solo && pay0.unit === 'player' ? '<span class="tr-rev-mail">Le rabais de ton partenaire, s\'il y a lieu, est appliqué au paiement.</span>' : '';
+    const pdisc = '';
     const who = solo ? 'Inscription individuelle' + tag(R.member, R.memberNo) : 'Toi' + tag(R.member, R.memberNo) + ' et ' + String(f.pn || '').trim() + (pay0 && pay0.unit === 'player' ? tag(f.pm, f.pno) : '');
     const pe = solo ? '' : String(f.pe || '').trim().toLowerCase();
     const mail = solo ? '' : pe ? `<span class="tr-rev-mail">L'invitation partira à <b>${escapeHTML(pe)}</b></span>` : `<span class="tr-rev-mail none">Aucun courriel : tu lui enverras le lien à la fin</span>`;
-    return `<div class="tr-rev"><div><b>${escapeHTML(d.name)}</b><small>${escapeHTML([trWhen(p, d), who].filter(Boolean).join(' · '))}</small>${disc}${pdisc}${mail}</div><div class="tr-rev-r"><em class="${full ? 'w' : 'ok'}">${full ? 'Liste d\'attente' : 'Place disponible'}</em>${due && !full ? `<span class="tr-amt">${escapeHTML(tournMoney(due))}</span>` : ''}</div></div>`;
+    return `<div class="tr-rev"><div><b>${escapeHTML(d.name)}</b><small>${escapeHTML([trWhen(p, d), who].filter(Boolean).join(' · '))}</small>${pdisc}${mail}</div><div class="tr-rev-r"><em class="${full ? 'w' : 'ok'}">${full ? 'Liste d\'attente' : 'Place disponible'}</em>${due && !full ? `<span class="tr-amt">${escapeHTML(tournMoney(due))}</span>` : ''}</div>${disc}</div>`;
   }).join('');
   const needMe = dual && R.member === null;
   const groups = pay0 && pay0.amount ? trPayGroups(pay0, payers) : [];
-  const total = groups.reduce(function(s, g){ return s + g.amount; }, 0), detail = trPayDetail(pay0, groups);
+  const total = groups.reduce(function(s, g){ return s + g.amount; }, 0), detail = multi ? '' : trPayDetail(pay0, groups);
+  const fullPrice = multi ? Math.round(payers.reduce(function(s0, o){ return s0 + tournPrice(pay0, o.m, 1); }, 0) * 100) / 100 : 0;
+  const save = multi ? Math.round((fullPrice - total) * 100) / 100 : 0;
   return `<div class="tr-revs">${rows}</div>
     ${askMe ? trTariffHTML(pay0, R.member, 'trMember', 'Ton tarif', trMyNo(R)) : ''}
-    ${total && !needMe ? `<div class="tr-total"><span>Total à payer après l'inscription</span><b>${escapeHTML(tournMoney(total))}</b><small>${detail ? escapeHTML(detail) + ' · ' : ''}${pay0.url ? 'sur ' + escapeHTML(tournPayHost(pay0.url) || 'le site de l\'organisateur') + ', le lien t\'est donné à la fin.' : 'l\'organisateur t\'indiquera comment payer.'}</small></div>` : ''}
+    ${total && !needMe ? `<div class="tr-total"><span>Total à payer après l'inscription</span><b>${escapeHTML(tournMoney(total))}</b>${save > 0 ? `<span class="tr-save">Rabais multi-catégories : ${escapeHTML(tournMoney(save))} de moins que le plein prix (${escapeHTML(tournMoney(fullPrice))})</span>` : ''}<small>${detail ? escapeHTML(detail) + ' · ' : ''}${p.stripe ? 'par carte, juste après l\'inscription.' : pay0.url ? 'sur ' + escapeHTML(tournPayHost(pay0.url) || 'le site de l\'organisateur') + ', le lien t\'est donné à la fin.' : 'l\'organisateur t\'indiquera comment payer.'}</small></div>` : ''}
     <p class="tr-consent">En confirmant, ton nom et ton courriel (et ceux de tes partenaires) sont transmis à ${escapeHTML(p.organization || 'l\'organisateur')} pour gérer le tournoi.</p>
     ${trFootHTML('<button type="button" class="btn btn-secondary" onclick="trBack()">Retour</button>', `<button type="button" class="btn btn-primary" ${R.busy || needMe ? 'disabled' : ''} onclick="tournRegSubmit()">${R.busy ? 'Inscription en cours…' : needMe ? 'Choisis ton tarif' : 'Confirmer mon inscription'}</button>`)}`;
 }
