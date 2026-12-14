@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 739">
+<meta name="app-build" content="Version 740">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -24243,7 +24243,16 @@ function onCancelSession(){
 }
 function onFinalize(){
   const open = currentOpenSession();
-  const incomplete = open.groupsData.some(gd=>gd.matches.some(m=>m.scoreA===null || m.scoreB===null));
+  // Matchs sans score (absent ou vide), par groupe dans l'ordre de l'échelle.
+  const noScore = function(v){ return v === null || v === undefined || v === ''; };
+  const missing = [];
+  groupsSorted().forEach(function(g){
+    const gd = (open.groupsData||[]).find(function(x){ return x.groupId === g.id; }); if(!gd) return;
+    const nums = []; (gd.matches||[]).forEach(function(m, i){ if(noScore(m.scoreA) || noScore(m.scoreB)) nums.push(i + 1); });
+    if(nums.length) missing.push(g.name + ' : match' + (nums.length > 1 ? 's ' + nums.slice(0, -1).join(', ') + ' et ' + nums[nums.length - 1] : ' ' + nums[0]));
+  });
+  const nMiss = missing.length;
+  const incomplete = nMiss > 0;
   const afterFinalize = ()=>{
     const finishedDate = open.date;
     const wasCorrection = !!open.reopenedAt;
@@ -24264,7 +24273,7 @@ function onFinalize(){
     saveAndRender();
   };
   if(incomplete && DATA.leagueFormat !== 'social'){
-    showConfirm('Certains pointages sont manquants et seront ignorés dans le calcul. Continuer ?', afterFinalize);
+    showConfirm('Il manque des scores dans ' + nMiss + ' ' + grpWord(nMiss > 1) + ' :\n' + missing.join('\n') + '\n\nLes matchs sans score ne comptent pas dans le classement. Terminer la session quand même ?', afterFinalize, { okLabel: 'Terminer quand même', cancelLabel: 'Annuler' });
   } else {
     afterFinalize();
   }
