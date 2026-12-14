@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 714">
+<meta name="app-build" content="Version 715">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -1350,7 +1350,7 @@ button.grp-court{background:none;border:0;padding:0;cursor:pointer;text-align:le
 .hs-rk{width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.07);display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:14px;flex:0 0 auto;}
 
 .hs-mv{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;flex:0 0 auto;}
-.hs-mv.up{background:rgba(207,234,92,.16);color:var(--ball);} .hs-mv.down{background:rgba(255,159,10,.18);color:#FF9F0A;}
+.hs-mv.up{background:rgba(207,234,92,.16);color:var(--ball);} .hs-mv.stay{background:rgba(255,255,255,.07);color:var(--muted);font-size:13px;} .hs-mv.down{background:rgba(255,159,10,.18);color:#FF9F0A;}
 .hs-d{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;} .hs-d.p{color:var(--ball);} .hs-d.n{color:#ff6b6b;}
 .hs-acts{margin-top:8px;}
 .hs-del{color:var(--danger);}
@@ -25365,11 +25365,26 @@ function sessionSummaryHTML(s, withDelete, viewerPlayerId, isOpen){
     body += `</div>`;
   });
   const absenceDemotions = mvs.filter(m=>m.reason==='absence');
-  if(absenceDemotions.length){
-    body += `<div class="hs-g">Descentes automatiques (absence)</div><div class="pf-list">`;
+  // Absents qui n'ont pas pu descendre (dernier groupe) : affichés aussi, pour que l'absence reste visible.
+  const isLadderFmt = DATA.leagueFormat !== 'pools' && DATA.leagueFormat !== 'single' && DATA.leagueFormat !== 'social' && DATA.leagueFormat !== 'mlp';
+  const absentStays = !isLadderFmt || s.status !== 'closed' ? [] : (s.absences||[]).filter(function(pid){
+    if(!isTrulyAbsent(s, pid) || mvs.some(function(m){ return m.playerId === pid; })) return false;
+    return !!DATA.players.find(function(p){ return p.id === pid; });
+  }).map(function(pid){
+    const snap = Array.isArray(s.preSnapshot) ? s.preSnapshot.find(function(x){ return x.id === pid; }) : null;
+    const pl = DATA.players.find(function(p){ return p.id === pid; });
+    return { playerId: pid, groupId: (snap && snap.groupId) || (pl && pl.groupId) };
+  }).filter(function(a){ return a.groupId && (!restrictGroupId || a.groupId === restrictGroupId); });
+  if(absenceDemotions.length || absentStays.length){
+    const gs = groupsSorted(), lastG = gs.length ? gs[gs.length - 1].id : null;
+    body += `<div class="hs-g">${absentStays.length ? 'Absences' : 'Descentes automatiques (absence)'}</div><div class="pf-list">`;
     absenceDemotions.forEach(m=>{
       const fromG = groupById(m.fromGroupId), toG = groupById(m.toGroupId);
-      body += `<div class="pf-row" style="cursor:default;"><span class="t">${escapeHTML(playerName(m.playerId))}<small>${escapeHTML(fromG?fromG.name:'—')} → ${escapeHTML(toG?toG.name:'—')}</small></span><span class="hs-mv down">▼</span></div>`;
+      body += `<div class="pf-row" style="cursor:default;"><span class="t">${escapeHTML(playerName(m.playerId))}<small>${absentStays.length ? 'Absent(e) · ' : ''}${escapeHTML(fromG?fromG.name:'—')} → ${escapeHTML(toG?toG.name:'—')}</small></span><span class="hs-mv down">▼</span></div>`;
+    });
+    absentStays.forEach(a=>{
+      const g = groupById(a.groupId);
+      body += `<div class="pf-row" style="cursor:default;"><span class="t">${escapeHTML(playerName(a.playerId))}<small>Absent(e) · reste dans le ${escapeHTML(g ? g.name : 'groupe')}${a.groupId === lastG ? ' (dernier groupe)' : ''}</small></span><span class="hs-mv stay" aria-hidden="true">=</span></div>`;
     });
     body += `</div>`;
   }
