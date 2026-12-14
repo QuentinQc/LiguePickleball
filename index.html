@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 720">
+<meta name="app-build" content="Version 721">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4540,6 +4540,7 @@ function notifySessionPublished(session){
       : `${leagueLabel} — session du ${fdl(session.date)}. Tes groupes et matchs sont prêts. Indique dès maintenant si tu es absent(e).`,
     url: goUrl('league:' + CURRENT_LEAGUE_ID + ':group')
   });
+  notifyPlacedSubsPublished(session);
   // Remplaçants déjà prévenus à la création de la session : pas de deuxième message à la publication.
   if(session.subsNotified) return;
   session.subsNotified = true;
@@ -4550,6 +4551,32 @@ function notifySessionPublished(session){
     body: `${leagueLabel} — une session est prévue le ${fdl(session.date)}. Indique ta disponibilité si tu peux remplacer.`,
     url: goUrl('league:' + CURRENT_LEAGUE_ID + ':group')
   });
+}
+// À la publication : chaque remplaçant déjà placé apprend son groupe (au placement, avant la publication,
+// on lui a seulement dit qu'il joue). Placé après la publication, il reçoit déjà son groupe au placement : rien ici.
+function notifyPlacedSubsPublished(session){
+  try{
+    if(!session || !CURRENT_LEAGUE_ID || DATA.testMode || isRecLeague() || DATA.leagueFormat === 'mlp') return;
+    const leagueId = CURRENT_LEAGUE_ID, label = currentLeagueLabel(), when = fdl(session.date);
+    const lm = (LEAGUES || []).find(function(l){ return l.id === leagueId; }) || {};
+    const where = [lm.name, lm.schedule_label].filter(Boolean).join(' · ') || label;
+    const seen = {};
+    (session.groupsData || []).forEach(function(gd){
+      const g = groupById(gd.groupId); if(!g) return;
+      Object.keys(gd.substitutes || {}).map(function(a){ return gd.substitutes[a]; }).concat(gd.extras || []).forEach(function(enc){
+        if(!isSubPoolId(enc) || seen[enc] || subCancelled(session, enc)) return;
+        seen[enc] = 1;
+        subProfileIds(enc.slice(5)).then(function(profs){
+          return SAVE_CHAIN.then(function(){
+            profs.forEach(function(pid){ invokeSendNotification({ profile_id: pid, league_id: leagueId,
+              title: 'Tu joues dans le ' + g.name + ' le ' + when,
+              body: 'Les groupes sont publiés : ' + where + '. Tes matchs sont dans Dinkeo. Un empêchement ? Touche « Je ne peux plus venir ».',
+              url: goUrl('league:' + leagueId + ':group') }); });
+          });
+        }).catch(function(e){ console.error(e); });
+      });
+    });
+  }catch(e){ console.error(e); }
 }
 // Dès qu'une session est créée (avant la publication des groupes), les remplaçants sont invités
 // à indiquer leur disponibilité : l'admin en a besoin pour compléter les groupes.
