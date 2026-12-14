@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 719">
+<meta name="app-build" content="Version 720">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2706,7 +2706,6 @@ body.desk .sd-abs-list{max-height:112px;}
 body.desk .sd-dock:not(.picking) .sd-foot > .ah-meta{display:none;}
 .sd-q{display:none;}
 .sd-hint{display:none;}
-.sub-pos{width:26px;height:26px;flex:none;border-radius:50%;border:1px solid rgba(207,234,92,.45);background:rgba(207,234,92,.10);color:var(--ball);font:600 14px var(--font-display);padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;}
 body.desk .sd-q{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;border:1px solid var(--line-soft-strong);background:none;color:var(--muted);font-size:11px;cursor:pointer;padding:0;}
 /* Joueurs en tableau (poste de travail) */
 .jp-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin:0 0 12px;}
@@ -8875,25 +8874,20 @@ function activeRosterLegacy(session, gid){
   return roster;
 }
 // Position d'un remplaçant dans son groupe, pour cette session seulement (les matchs suivent les positions).
-function openSubPosition(gid, enc){
-  const open = currentOpenSession(); if(!open || !open.subsLast) return;
-  const gd = open.groupsData.find(x=>x.groupId===gid); if(!gd) return;
-  if(groupHasScores(gd)){ showToast('Des scores sont déjà entrés dans ce ' + grpWord(), true); return; }
-  const roster = activeRosterForGroup(open, gid), cur = roster.indexOf(enc); if(cur === -1) return;
-  const others = roster.filter(x=>x !== enc);
-  const labels = roster.map(function(x, i){
-    const before = others[i], after = others[i - 1];
-    const where = i === 0 ? 'en tête, avant ' + playerName(others[0]) : before ? 'entre ' + playerName(after) + ' et ' + playerName(before) : 'en dernier, après ' + playerName(after);
-    return (i + 1) + (i === 0 ? 're' : 'e') + ' position' + (i === cur ? ' (actuelle)' : '') + ' : ' + where;
-  });
-  showChoice('Position de ' + playerName(enc) + ' ce soir. Les matchs du ' + grpWord() + ' suivent les positions.', labels, function(i){
-    if(typeof i !== 'number' || i === cur) return;
-    gd.subPos = gd.subPos || {};
-    if(i === roster.length - 1 && roster.length) delete gd.subPos[enc]; else gd.subPos[enc] = i;
-    regenerateGroupMatches(open, gid);
-    saveAndRender();
-    showToast(playerName(enc) + ' joue en ' + (i + 1) + (i === 0 ? 're' : 'e') + ' position');
-  });
+// On le glisse sur la ligne d'un joueur du groupe : il prend cette position.
+function setSubPos(gid, enc, idx){
+  const open = currentOpenSession(); if(!open || !open.subsLast) return false;
+  const gd = open.groupsData.find(x=>x.groupId===gid); if(!gd) return false;
+  const roster = activeRosterForGroup(open, gid), cur = roster.indexOf(enc);
+  if(cur === -1 || idx === cur || isNaN(idx)) return false;
+  if(groupHasScores(gd)){ showToast('Des scores sont déjà entrés dans ce ' + grpWord(), true); return false; }
+  idx = Math.max(0, Math.min(roster.length - 1, idx));
+  gd.subPos = gd.subPos || {};
+  if(idx === roster.length - 1) delete gd.subPos[enc]; else gd.subPos[enc] = idx;
+  regenerateGroupMatches(open, gid);
+  saveAndRender();
+  showToast(playerName(enc) + ' joue en ' + (idx + 1) + (idx === 0 ? 're' : 'e') + ' position');
+  return true;
 }
 function regenerateGroupMatches(session, gid){
   const gd = session.groupsData.find(x=>x.groupId===gid);
@@ -22843,13 +22837,13 @@ function adminGroupsHTML(){
             const subOf = {}; Object.keys(gdR.substitutes || {}).forEach(function(a){ subOf[gdR.substitutes[a]] = a; });
             return activeRosterForGroup(open, g.id).map(function(x, i){
               const pl = DATA.players.find(function(q){ return q.id === x; });
-              if(pl && pl.groupId === g.id && !subOf[x]) return playerRow(pl, i);
+              if(pl && pl.groupId === g.id && !subOf[x]) return playerRow(pl, i).replace('<div class="pf-row"', '<div class="pf-row" data-ri="' + i + '"');
               const isRealPlayer = !isGuestOrSubId(x), isSubPool = isSubPoolId(x);
               const openFn = isRealPlayer ? `openPlayerDetailModal('${x}')` : (isSubPool ? `openSubstituteDetailModal('${x.slice(5)}')` : '');
               const a = subOf[x];
-              return `<div class="pf-row${a ? ' sub-slot' : ''}"${a ? ` data-g="${g.id}" data-a="${a}"` : ''}${openFn ? ` onclick="${openFn}"` : ' style="cursor:default;"'}>
+              return `<div class="pf-row${a ? ' sub-slot' : ''}" data-ri="${i}"${a ? ` data-g="${g.id}" data-a="${a}"` : ''}${openFn ? ` onclick="${openFn}"` : ' style="cursor:default;"'}>
                 <span class="sd-handle" data-enc="${x}" data-fg="${g.id}"${a ? ` data-fa="${a}"` : ' data-fx="1"'} onpointerdown="subDragStart(event)" onclick="event.stopPropagation()" aria-label="Déplacer ou retirer">⋮⋮</span>
-                <button type="button" class="sub-pos" onclick="event.stopPropagation();openSubPosition('${g.id}','${x}')" aria-label="Changer la position de ${escapeHTML(playerName(x))}">${i + 1}</button>
+                <span style="width:18px;color:var(--muted);font-family:var(--font-display);font-size:16px;text-align:center;">${i + 1}</span>
                 <span class="t">${escapeHTML(playerName(x))}</span>${subCancelled(open, x) ? '<span class="pf-chip bad">Ne peut plus venir</span>' : '<span class="pf-chip on">Remplaçant</span>'}
               </div>`;
             }).join('');
@@ -23024,7 +23018,7 @@ function playerDragTarget(x, y){
 }
 function subDragTarget(x, y){
   const el = document.elementFromPoint(x, y);
-  return el && el.closest ? el.closest('#subDock, .sub-slot, [data-sg]') : null;
+  return el && el.closest ? el.closest('#subDock, [data-ri], .sub-slot, [data-sg]') : null;
 }
 // Déplacement d'une place à une autre : on libère l'ancienne sans prévenir (il sera convoqué à la nouvelle).
 function clearSubSilently(d){
@@ -23118,6 +23112,16 @@ function subDragEnd(e){
   } else if(d.moved && e.type === 'pointerup'){
     const t = d.over;
     if(t && t.id === 'subDock'){ if(d.fromG && unplaceSub(d) !== false) showToast(playerName(d.enc) + ' est retiré(e) de la session'); }
+    else if(t && t.hasAttribute('data-ri') && t.closest('[data-sg]')){
+      // Sur la ligne d'un joueur : le remplaçant prend cette position (dans son groupe, ou en arrivant dans ce groupe).
+      const tg = t.closest('[data-sg]').getAttribute('data-sg'), idx = parseInt(t.getAttribute('data-ri'), 10);
+      if(d.fromG === tg) setSubPos(tg, d.enc, idx);
+      else {
+        const ta = t.classList.contains('sub-slot') ? t.getAttribute('data-a') : null;
+        const ok = d.fromG ? (clearSubSilently(d) !== false && placeSubAt(d.enc, tg, ta)) : placeSubAt(d.enc, tg, ta);
+        if(ok && !ta) setSubPos(tg, d.enc, idx);
+      }
+    }
     else if(t){
       const tg = t.classList.contains('sub-slot') ? t.getAttribute('data-g') : t.getAttribute('data-sg'), ta = t.classList.contains('sub-slot') ? t.getAttribute('data-a') : null;
       if(d.fromG && tg === d.fromG && (ta === d.fromA || (!ta && !d.fromX))) { /* même place : rien */ }
