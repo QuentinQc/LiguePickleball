@@ -6,7 +6,7 @@
 // L'argent et les frais Stripe sont chez le centre ; Dinkeo ne reçoit rien.
 // POST { action: 'pay', team_id | team_ids: [...], return_url } → { url } : page de paiement Stripe.
 //   Plusieurs inscriptions du même tournoi (plusieurs catégories) peuvent être payées en un seul paiement :
-//   une ligne par catégorie, et toutes passent à « Payé » ensemble.
+//   une ligne par joueur et par catégorie (nom, tarif, rabais), et toutes passent à « Payé » ensemble.
 // POST { action: 'sync', team_id } → { paid } : relit chez Stripe les paiements en attente de l'équipe
 //   (filet de sécurité si l'avis automatique de Stripe n'est pas encore arrivé).
 // Le montant est toujours recalculé ici, à partir des prix du tournoi (jamais envoyé par l'app).
