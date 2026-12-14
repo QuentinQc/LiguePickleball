@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 718">
+<meta name="app-build" content="Version 719">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2706,6 +2706,7 @@ body.desk .sd-abs-list{max-height:112px;}
 body.desk .sd-dock:not(.picking) .sd-foot > .ah-meta{display:none;}
 .sd-q{display:none;}
 .sd-hint{display:none;}
+.sub-pos{width:26px;height:26px;flex:none;border-radius:50%;border:1px solid rgba(207,234,92,.45);background:rgba(207,234,92,.10);color:var(--ball);font:600 14px var(--font-display);padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;}
 body.desk .sd-q{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;border:1px solid var(--line-soft-strong);background:none;color:var(--muted);font-size:11px;cursor:pointer;padding:0;}
 /* Joueurs en tableau (poste de travail) */
 .jp-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin:0 0 12px;}
@@ -4673,7 +4674,7 @@ function notifyAdminsSubAvailable(subName, sessionDate){
     league_id: CURRENT_LEAGUE_ID,
     audience: 'admins', category: 'admin_alerts',
     title: 'Remplaçant disponible',
-    body: `${subName || 'Un remplaçant'} a indiqué être disponible pour la session du ${sessionDate} (${currentLeagueLabel()}).`,
+    body: `${subName || 'Un remplaçant'} a indiqué être disponible pour la session du ${fdl(sessionDate)} (${currentLeagueLabel()}).`,
     url: goUrl('league:' + CURRENT_LEAGUE_ID + ':session')
   });
 }
@@ -8689,7 +8690,7 @@ function courtsFromVenue(){
 }
 
 function startNewSession(explicitDate){
-  const session = { id: uid('s'), date: explicitDate || nextSessionDate(), status:'open', groupsData: DATA.groups.map(g=>({ groupId:g.id, matches:[] })), movements: null, absences: [], published: false };
+  const session = { id: uid('s'), date: explicitDate || nextSessionDate(), status:'open', subsLast: true, groupsData: DATA.groups.map(g=>({ groupId:g.id, matches:[] })), movements: null, absences: [], published: false };
   applyPlannedAbsencesToSession(session);
   restoreCarriedSessionInputs(session);
   if(DATA.leagueFormat === 'social'){
@@ -8833,25 +8834,66 @@ function currentOpenSession(){ return DATA.sessions.find(s=>s.status==='open'); 
 // plus les remplaçants assignés aux absents. La place d'un absent sans
 // remplaçant reste simplement vide.
 function activeRosterForGroup(session, gid){
+  if(!session.subsLast) return activeRosterLegacy(session, gid);
+  const byOrder = (a,b)=>(typeof a.order==='number'?a.order:0)-(typeof b.order==='number'?b.order:0);
+  const groupIds = playersInGroup(gid).slice().sort(byOrder).map(p=>p.id);
+  const gd = session.groupsData.find(x=>x.groupId===gid);
+  const subs = (gd && gd.substitutes) || {};
+  // Un remplaçant ne remplace pas un joueur précis : il comble une place libre. Il joue donc à la suite
+  // des joueurs présents (5e dans un groupe de 5), sauf si l'organisateur l'a mis à une autre position (gd.subPos).
+  const present = [], subbed = [];
+  groupIds.forEach(id=>{
+    const p = DATA.players.find(x=>x.id===id);
+    const out = (p && p.injured) || isAbsent(session, id); // blessé : sa place reste vide, sans compter comme une absence
+    if(!out) present.push(id);
+    else if(subs[id] && subbed.indexOf(subs[id]) === -1) subbed.push(subs[id]);
+  });
+  // Renforts : remplaçants ajoutés pour la session à un groupe de 4 (voir addReinforcement).
+  let roster = present.concat(subbed);
+  ((gd && gd.extras) || []).forEach(x=>{ if(roster.indexOf(x) === -1) roster.push(x); });
+  const pos = (gd && gd.subPos) || {};
+  const moved = roster.filter(x=>present.indexOf(x) === -1 && typeof pos[x] === 'number');
+  if(moved.length){
+    roster = roster.filter(x=>moved.indexOf(x) === -1);
+    moved.sort((a, b)=>pos[a] - pos[b]).forEach(x=>{ roster.splice(Math.max(0, Math.min(roster.length, pos[x])), 0, x); });
+  }
+  return roster;
+}
+// Sessions créées avant la règle « remplaçant en dernier » (déjà publiées) : le remplaçant garde la place de l'absent.
+function activeRosterLegacy(session, gid){
   const groupIds = playersInGroup(gid).map(p=>p.id);
   const gd = session.groupsData.find(x=>x.groupId===gid);
   const subs = (gd && gd.substitutes) || {};
   const roster = [];
   groupIds.forEach(id=>{
     const p = DATA.players.find(x=>x.id===id);
-    if(p && p.injured){
-      if(subs[id]) roster.push(subs[id]); // un remplaçant peut quand même prendre sa place
-      return; // sinon la position reste vide, sans compter comme une absence
-    }
-    if(isAbsent(session, id)){
-      if(subs[id]) roster.push(subs[id]);
-    } else {
-      roster.push(id);
-    }
+    if(p && p.injured){ if(subs[id]) roster.push(subs[id]); return; }
+    if(isAbsent(session, id)){ if(subs[id]) roster.push(subs[id]); }
+    else roster.push(id);
   });
-  // Renforts : remplaçants ajoutés pour la session à un groupe de 4 (voir addReinforcement).
   ((gd && gd.extras) || []).forEach(x=>{ if(roster.indexOf(x) === -1) roster.push(x); });
   return roster;
+}
+// Position d'un remplaçant dans son groupe, pour cette session seulement (les matchs suivent les positions).
+function openSubPosition(gid, enc){
+  const open = currentOpenSession(); if(!open || !open.subsLast) return;
+  const gd = open.groupsData.find(x=>x.groupId===gid); if(!gd) return;
+  if(groupHasScores(gd)){ showToast('Des scores sont déjà entrés dans ce ' + grpWord(), true); return; }
+  const roster = activeRosterForGroup(open, gid), cur = roster.indexOf(enc); if(cur === -1) return;
+  const others = roster.filter(x=>x !== enc);
+  const labels = roster.map(function(x, i){
+    const before = others[i], after = others[i - 1];
+    const where = i === 0 ? 'en tête, avant ' + playerName(others[0]) : before ? 'entre ' + playerName(after) + ' et ' + playerName(before) : 'en dernier, après ' + playerName(after);
+    return (i + 1) + (i === 0 ? 're' : 'e') + ' position' + (i === cur ? ' (actuelle)' : '') + ' : ' + where;
+  });
+  showChoice('Position de ' + playerName(enc) + ' ce soir. Les matchs du ' + grpWord() + ' suivent les positions.', labels, function(i){
+    if(typeof i !== 'number' || i === cur) return;
+    gd.subPos = gd.subPos || {};
+    if(i === roster.length - 1 && roster.length) delete gd.subPos[enc]; else gd.subPos[enc] = i;
+    regenerateGroupMatches(open, gid);
+    saveAndRender();
+    showToast(playerName(enc) + ' joue en ' + (i + 1) + (i === 0 ? 're' : 'e') + ' position');
+  });
 }
 function regenerateGroupMatches(session, gid){
   const gd = session.groupsData.find(x=>x.groupId===gid);
@@ -22779,7 +22821,9 @@ function adminGroupsHTML(){
       ${outOfRange ? `<p class="small" style="color:var(--paddle);">Ce groupe devrait avoir entre ${GROUP_MIN_PLAYERS()} et ${GROUP_MAX_PLAYERS()} joueurs (actuellement ${playing}${open ? ' ce soir' : ''}) — déplace des joueurs pour le rééquilibrer.</p>` : ''}
       ${isSix ? `<p class="small" style="color:var(--ball);">Groupe de 6 (exception) : rotation fixe de ${DATA.rules6Matches||6} matchs à ${DATA.rules6Points||11} points, 4 matchs joués par joueur.</p>` : ''}
       <div class="pf-list" style="margin-top:10px;">
-        ${ps.map((p,i)=>{
+        ${(function(){
+          const gdR = open ? open.groupsData.find(x=>x.groupId===g.id) : null;
+          const playerRow = (p,i)=>{
           const prev = previousSessionInfoForPlayer(p.id);
           const prevText = !prev ? '' : prev.absent ? `Dernière session : ${gw(p, 'absent', 'absente', 'absent(e)')}` : `Dernière session : ${escapeHTML(prev.groupName)}, ${prev.position}${prev.position===1?'er':'e'} sur ${prev.total}`;
           return `<div class="pf-row"
@@ -22793,9 +22837,24 @@ function adminGroupsHTML(){
           <span class="t">${escapeHTML(p.name)}${(!rec && prevText) ? `<small>${prevText}</small>` : ''}</span>
           ${p.injured ? `<span class="pf-chip warn">${gw(p,'Blessé','Blessée','Blessé(e)')}</span>` : ''}
         </div>`;
-        }).join('')}
-        ${absentInGroup.filter(p=>gdSubs[p.id]).concat(['__RENFORTS__']).concat(absentInGroup.filter(p=>!gdSubs[p.id])).map((p, ai)=>{
-          if(p === '__RENFORTS__') return extraRowsHTML(open, g, ps.length + ai, rec);
+        };
+          // Session ouverte (échelle) : l'ordre affiché est celui des matchs (présents, puis remplaçants, sauf position choisie).
+          if(open && !rec && gdR && open.status === 'open' && open.subsLast){
+            const subOf = {}; Object.keys(gdR.substitutes || {}).forEach(function(a){ subOf[gdR.substitutes[a]] = a; });
+            return activeRosterForGroup(open, g.id).map(function(x, i){
+              const pl = DATA.players.find(function(q){ return q.id === x; });
+              if(pl && pl.groupId === g.id && !subOf[x]) return playerRow(pl, i);
+              const isRealPlayer = !isGuestOrSubId(x), isSubPool = isSubPoolId(x);
+              const openFn = isRealPlayer ? `openPlayerDetailModal('${x}')` : (isSubPool ? `openSubstituteDetailModal('${x.slice(5)}')` : '');
+              const a = subOf[x];
+              return `<div class="pf-row${a ? ' sub-slot' : ''}"${a ? ` data-g="${g.id}" data-a="${a}"` : ''}${openFn ? ` onclick="${openFn}"` : ' style="cursor:default;"'}>
+                <span class="sd-handle" data-enc="${x}" data-fg="${g.id}"${a ? ` data-fa="${a}"` : ' data-fx="1"'} onpointerdown="subDragStart(event)" onclick="event.stopPropagation()" aria-label="Déplacer ou retirer">⋮⋮</span>
+                <button type="button" class="sub-pos" onclick="event.stopPropagation();openSubPosition('${g.id}','${x}')" aria-label="Changer la position de ${escapeHTML(playerName(x))}">${i + 1}</button>
+                <span class="t">${escapeHTML(playerName(x))}</span>${subCancelled(open, x) ? '<span class="pf-chip bad">Ne peut plus venir</span>' : '<span class="pf-chip on">Remplaçant</span>'}
+              </div>`;
+            }).join('');
+          }
+          return ps.map(playerRow).join('') + absentInGroup.filter(p=>gdSubs[p.id]).concat(['__RENFORTS__']).concat(absentInGroup.filter(p=>!gdSubs[p.id])).map((p, ai)=>{          if(p === '__RENFORTS__') return extraRowsHTML(open, g, ps.length + ai, rec);
           const gd = open.groupsData.find(x=>x.groupId===g.id);
           const subId = gd && gd.substitutes ? gd.substitutes[p.id] : null;
           if(subId){
@@ -22810,7 +22869,8 @@ function adminGroupsHTML(){
           }
           // Absent sans remplaçant : sa place est libre, le joueur n'apparaît plus dans le groupe (il reste dans la bande des absents).
           return '';
-        }).join('')}
+        }).join('');
+        })()}
         ${displayCount===0 ? `<div class="pf-row" style="cursor:default;"><span class="t" style="color:var(--muted);">Aucun joueur sur ce ${grpWord()}</span></div>`:''}
       </div>
       ${(open && !rec) ? groupFormatLineHTML(open, g.id) : ''}
@@ -22933,6 +22993,7 @@ function placeSubAt(enc, gid, absentId){
   const gd = open.groupsData.find(function(x){ return x.groupId === gid; });
   const g = groupById(gid);
   if(groupHasScores(gd)){ showToast('Des scores sont déjà entrés dans ce ' + grpWord(), true); return false; }
+  if(!open.published && !open.subsLast){ open.subsLast = true; groupsSorted().forEach(function(x){ regenerateGroupMatches(open, x.id); }); }
   if(!absentId){ const holes = openAbsentSlots(open, gid); if(holes.length) absentId = holes[0]; }
   if(absentId){ onSubSelect(gid, absentId, enc); showToast(playerName(enc) + ' est placé(e) dans le ' + (g ? g.name : grpWord())); return true; }
   if(activeRosterForGroup(open, gid).length === 4 && !openAbsentSlots(open, gid).length){ addReinforcement(gid, enc); showToast(playerName(enc) + ' vient en renfort dans le ' + (g ? g.name : grpWord())); return true; }
