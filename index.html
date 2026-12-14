@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 712">
+<meta name="app-build" content="Version 713">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3567,6 +3567,13 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tr-rev-mail{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere;}
 .tr-rev-mail b{color:var(--ball);font-weight:600;}
 .tr-rev-mail.none{font-style:italic;}
+.tr-rev-disc{display:block;margin:4px 0 2px;font-size:12.5px;color:var(--ball);font-weight:600;line-height:1.35;}
+.tp-mu{margin:14px 0 4px;padding:14px;border:1px solid var(--line-soft);border-radius:14px;background:rgba(255,255,255,.03);}
+.tp-mu-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 10px;}
+.tp-mu-h b{font-family:Oswald,sans-serif;letter-spacing:.3px;font-size:15px;}
+.tp-mu-h small{color:var(--muted);font-size:12px;}
+.tp-mu-pv{margin-top:8px;font-size:13px;color:var(--text);line-height:1.45;}
+.tp-mu-pv b{color:var(--ball);}
 .sub-fee{display:flex;gap:12px;align-items:flex-start;margin:14px 0 4px;padding:12px 14px;border-radius:14px;background:rgba(207,234,92,.07);border:1px solid rgba(207,234,92,.22);}
 .sub-fee-ico{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:rgba(207,234,92,.14);color:var(--ball);}
 .sub-fee-ico svg{width:18px;height:18px;}
@@ -12631,7 +12638,7 @@ function openTournPaySheet(tid){
   const t = tournById(tid); if(!t) return;
   const x = (t.settings && t.settings.pay) || {}, free = !!(t.settings && t.settings.pay_free);
   const paid = !!(x.amount || x.url || x.note) || !free;
-  const dual = !!(x.amount_nm || x.url_nm);
+  const dual = !!(x.amount_nm || x.url_nm), mu = x.multi || {};
   const money = function(v){ return v ? escapeHTML(String(v).replace('.', ',')) : ''; };
   const html = `<div class="tn-form tcfg-pay">
     <div class="tcfg-q"><span class="tcfg-qn">1</span><b>Les joueurs paient-ils ?</b></div>
@@ -12644,6 +12651,33 @@ function openTournPaySheet(tid){
       <div class="tn-row2" style="margin-top:12px;">
         ${tournField('<span id="tpAmtLbl">' + (dual ? 'Prix membre' : 'Prix') + '</span> ($)', `<input id="tfPayAmt" inputmode="decimal" maxlength="8" value="${money(x.amount)}" placeholder="Ex. 40" oninput="tpsSync()">`)}
         <div id="tpNmWrap" style="${dual ? '' : 'display:none;'}">${tournField('Prix non-membre ($)', `<input id="tfPayAmtNm" inputmode="decimal" maxlength="8" value="${money(x.amount_nm)}" placeholder="Ex. 50" oninput="tpsSync()">`)}</div>
+      </div>
+      <div class="tp-mu">
+        <div class="tp-mu-h"><b>Rabais multi-catégories</b><small>Moins cher dès la 2e catégorie</small></div>
+        ${tournSeg('tpMulti', [['0','<b>Non</b>'],['1','<b>Oui</b>']], mu.on ? '1' : '0', 'tpsSync', 'tn-seg-2')}
+        <div id="tpMuBody" style="${mu.on ? '' : 'display:none;'}">
+          <div style="height:10px;"></div>
+          ${tournSeg('tpMuMode', [['price','<b>Prix réduit</b>'],['pct','<b>Pourcentage</b>']], mu.mode === 'pct' ? 'pct' : 'price', 'tpsSync', 'tn-seg-2')}
+          <div id="tpMuPrice" style="margin-top:12px;${mu.mode === 'pct' ? 'display:none;' : ''}">
+            <div class="tn-row2">
+              ${tournField('<span id="tpMuP2Lbl">2e catégorie</span> ($)', `<input id="tfMuP2" inputmode="decimal" maxlength="8" value="${money(mu.p2)}" placeholder="Ex. 25" oninput="tpsSync()">`)}
+              <div id="tpMuP2NmWrap">${tournField('2e catégorie, non-membre ($)', `<input id="tfMuP2Nm" inputmode="decimal" maxlength="8" value="${money(mu.p2_nm)}" placeholder="Ex. 35" oninput="tpsSync()">`)}</div>
+            </div>
+            <div class="tn-row2">
+              ${tournField('<span id="tpMuP3Lbl">3e et suivantes</span> ($)', `<input id="tfMuP3" inputmode="decimal" maxlength="8" value="${money(mu.p3)}" placeholder="Facultatif" oninput="tpsSync()">`)}
+              <div id="tpMuP3NmWrap">${tournField('3e et suivantes, non-membre ($)', `<input id="tfMuP3Nm" inputmode="decimal" maxlength="8" value="${money(mu.p3_nm)}" placeholder="Facultatif" oninput="tpsSync()">`)}</div>
+            </div>
+          </div>
+          <div id="tpMuPct" style="margin-top:12px;${mu.mode === 'pct' ? '' : 'display:none;'}">
+            <div class="tn-row2">
+              ${tournField('Rabais 2e catégorie (%)', `<input id="tfMuPct2" inputmode="decimal" maxlength="5" value="${money(mu.pct2)}" placeholder="Ex. 25" oninput="tpsSync()">`)}
+              ${tournField('3e et suivantes (%)', `<input id="tfMuPct3" inputmode="decimal" maxlength="5" value="${money(mu.pct3)}" placeholder="Facultatif" oninput="tpsSync()">`)}
+            </div>
+          </div>
+          <p class="tpf-note">Le prix devient « par joueur » : chaque joueur paie selon le nombre de catégories où il est inscrit. Sa 1re inscription confirmée est au plein prix. Laisse « 3e et suivantes » vide pour garder le prix de la 2e.</p>
+          <p class="tpf-note">Le rabais s'applique au paiement par carte. Un lien de paiement externe garde son prix fixe.</p>
+          <div class="tp-mu-pv" id="tpMuPv"></div>
+        </div>
       </div>
       <div class="tcfg-q"><span class="tcfg-qn">3</span><b>Où payer ?</b></div>
       ${tournSeg('tpWhere', [['card','<b>' + STRIPE_LOGO + '</b><small>Versé directement au centre</small>'],['link','<b>Lien externe</b><small>Site ou boutique du centre</small>']], x.stripe || !x.url ? 'card' : 'link', 'tpsSync', 'tn-seg-st tn-seg-2')}
@@ -12673,8 +12707,14 @@ function openTournPaySheet(tid){
 }
 // Affiche ou cache les champs selon les réponses, et met l'aperçu à jour.
 function tpsSync(){
-  const paid = tfVal('tpPaid') === '1', dual = tfVal('tpDual') === '1', unit = tfVal('tfPayUnit') === 'team' ? 'team' : 'player';
+  const paid = tfVal('tpPaid') === '1', dual = tfVal('tpDual') === '1', muOn = tfVal('tpMulti') === '1';
   const show = function(id, on){ const el = document.getElementById(id); if(el) el.style.display = on ? '' : 'none'; };
+  // Rabais multi-catégories : le prix passe « par joueur ».
+  if(muOn && tfVal('tfPayUnit') === 'team'){ const seg = document.getElementById('tfPayUnit'); const btn = seg && seg.parentNode.querySelector('button'); if(btn) tournSegPick(btn, 'tfPayUnit', 'player'); }
+  const unit = tfVal('tfPayUnit') === 'team' ? 'team' : 'player', muPct = tfVal('tpMuMode') === 'pct';
+  show('tpMuBody', muOn); show('tpMuPrice', !muPct); show('tpMuPct', muPct); show('tpMuP2NmWrap', dual); show('tpMuP3NmWrap', dual);
+  const ml = document.getElementById('tpMuP2Lbl'); if(ml) ml.textContent = dual ? '2e catégorie, membre' : '2e catégorie';
+  const ml3 = document.getElementById('tpMuP3Lbl'); if(ml3) ml3.textContent = dual ? '3e et suivantes, membre' : '3e et suivantes';
   const card = tfVal('tpWhere') !== 'link';
   show('tpBody', paid); show('tpNmWrap', dual); show('tpUrlNmWrap', dual); show('tpCard', card); show('tpLink', !card); show('tpFees', card); show('tpNetNmWrap', dual);
   tpsFeesRender(dual, unit);
@@ -12685,7 +12725,16 @@ function tpsSync(){
   const a = num('tfPayAmt'), b = dual ? num('tfPayAmtNm') : 0;
   if(!a && !b){ pv.innerHTML = '<span class="tn-k">Aperçu</span><p>Entre un prix pour voir ce que verront les joueurs.</p>'; return; }
   const lk = function(id){ const u = tfVal(id); return u ? (/^https?:\/\//i.test(u) ? u : 'https://' + u) : null; };
-  const pay = tournPay({ pay: { amount: a || b, amount_nm: a && b && a !== b ? b : null, unit: unit, url: lk('tfPayUrl'), url_nm: dual ? lk('tfPayUrlNm') : null } });
+  const pay = tournPay({ pay: { amount: a || b, amount_nm: a && b && a !== b ? b : null, unit: unit, url: lk('tfPayUrl'), url_nm: dual ? lk('tfPayUrlNm') : null, multi: tpsMultiRead() } });
+  const mpv = document.getElementById('tpMuPv');
+  if(mpv){
+    if(!muOn) mpv.innerHTML = '';
+    else if(!pay.multi) mpv.innerHTML = '<span style="color:var(--muted);">' + (muPct ? 'Entre le rabais de la 2e catégorie, en %.' : 'Entre le prix de la 2e catégorie.') + '</span>';
+    else {
+      const ex = function(m){ const ps = [1, 2, 3].map(function(r){ return tournPrice(pay, m, r); }); const tot = Math.round((ps[0] + ps[1] + ps[2]) * 100) / 100; return ps.map(tournMoney).join(' + ') + ' = <b>' + escapeHTML(tournMoney(tot)) + '</b>'; };
+      mpv.innerHTML = pay.dual ? 'Un membre inscrit dans 3 catégories paie ' + ex(true) + '.<br>Un non-membre : ' + ex(false) + '.' : 'Un joueur inscrit dans 3 catégories paie ' + ex(true) + '.';
+    }
+  }
   const lines = [];
   if(pay.dual && unit === 'player'){
     lines.push(['Équipe de deux membres', tournMoney(tournPrice(pay, true) * 2)]);
@@ -12696,6 +12745,14 @@ function tpsSync(){
     lines.push(['Équipe (inscrite par un non-membre)', tournMoney(tournPrice(pay, false))]);
   } else lines.push([unit === 'player' ? 'Une équipe de deux' : 'Une équipe', tournMoney(unit === 'player' ? pay.amount * 2 : pay.amount)]);
   pv.innerHTML = `<span class="tn-k">Aperçu pour les joueurs</span><div class="tcfg-pv-chip">${escapeHTML(tournPayRangeTxt(pay))}</div>${lines.map(function(l){ return `<div class="tcfg-pv-row"><span>${escapeHTML(l[0])}</span><b>${escapeHTML(l[1])}</b></div>`; }).join('')}<p>${card ? 'Bouton « Payer par carte » : le joueur paie dans Dinkeo et l\'argent va directement au centre. L\'inscription passe à « Payé » toute seule.' : pay.url ? 'Bouton « Payer » vers ' + escapeHTML(tournPayHost(pay.url)) + (pay.url_nm ? ' (et un lien distinct pour les non-membres)' : '') + '.' : 'Pas de lien : les joueurs verront seulement le montant et ta consigne.'}</p>`;
+}
+// Réglage « Rabais multi-catégories » lu dans le formulaire (null si désactivé).
+function tpsMultiRead(){
+  if(tfVal('tpMulti') !== '1') return null;
+  const num = function(id){ const v = parseFloat(tfVal(id).replace(',', '.').replace(/[^0-9.]/g, '')); return v > 0 ? Math.round(v * 100) / 100 : null; };
+  const dual = tfVal('tpDual') === '1';
+  if(tfVal('tpMuMode') === 'pct') return { on: true, mode: 'pct', pct2: num('tfMuPct2'), pct3: num('tfMuPct3') };
+  return { on: true, mode: 'price', p2: num('tfMuP2'), p2_nm: dual ? num('tfMuP2Nm') : null, p3: num('tfMuP3'), p3_nm: dual ? num('tfMuP3Nm') : null };
 }
 // ---- Frais Stripe (organisateur) : ce que reçoit le centre, et le prix tout compris pour un montant net voulu ----
 // Stripe Canada : 2,9 % + 0,30 $ par paiement réussi (carte canadienne), frais arrondis au cent.
@@ -12784,7 +12841,18 @@ function saveTournPay(tid){
   if(card && !amt){ showToast('Entre le prix : il sera payé par carte', true); return; }
   if(!amt && !url){ showToast('Entre au moins un prix ou un lien', true); return; }
   if(dual && amt && !nm){ showToast('Entre le prix non-membre, ou choisis « Un prix pour tous »', true); return; }
-  const pay = { amount: amt, amount_nm: nm, unit: tfVal('tfPayUnit') === 'team' ? 'team' : 'player', url: url || null, url_nm: urlNm && urlNm !== url ? urlNm : null, note: tfVal('tfPayNote') || null, stripe: card };
+  const mu = tpsMultiRead();
+  if(mu){
+    if(mu.mode === 'pct'){
+      if(!mu.pct2 || mu.pct2 >= 100){ showToast('Entre le rabais de la 2e catégorie (entre 1 et 99 %)', true); return; }
+      if(mu.pct3 && mu.pct3 >= 100){ showToast('Le rabais de la 3e catégorie doit être sous 100 %', true); return; }
+    } else {
+      if(!mu.p2){ showToast('Entre le prix de la 2e catégorie', true); return; }
+      if(dual && nm && !mu.p2_nm){ showToast('Entre le prix de la 2e catégorie pour les non-membres', true); return; }
+      if(mu.p2 >= amt || (nm && mu.p2_nm && mu.p2_nm >= nm)){ showToast('Le prix de la 2e catégorie doit être plus bas que le plein prix', true); return; }
+    }
+  }
+  const pay = { amount: amt, amount_nm: nm, unit: mu || tfVal('tfPayUnit') !== 'team' ? 'player' : 'team', url: url || null, url_nm: urlNm && urlNm !== url ? urlNm : null, note: tfVal('tfPayNote') || null, stripe: card, multi: mu };
   tcfgSave(tid, { settings: tcfgSettings(t, { pay: pay, pay_free: false }) }, 'Paiement enregistré');
 }
 // ---- Paiement par carte : « Se connecter avec Stripe » (compte Stripe du centre) ----
@@ -15802,8 +15870,21 @@ function tournPay(t){
   const amount = parseFloat(x.amount), nm = parseFloat(x.amount_nm), url = okUrl(x.url), urlNm = okUrl(x.url_nm);
   if(!(amount > 0) && !(nm > 0) && !url && !x.note) return null;
   const a = amount > 0 ? amount : 0, b = nm > 0 ? nm : 0;
-  return { amount: a || b, amount_nm: b, unit: x.unit === 'player' ? 'player' : 'team', url: url || urlNm, url_nm: urlNm, note: String(x.note || ''), stripe: !!x.stripe,
+  const multi = tournMultiNorm(x.multi);
+  return { amount: a || b, amount_nm: b, unit: x.unit === 'player' || multi ? 'player' : 'team', multi: multi, url: url || urlNm, url_nm: urlNm, note: String(x.note || ''), stripe: !!x.stripe,
     dual: !!(a && b && a !== b) || !!(urlNm && url && urlNm !== url) };
+}
+// Rabais multi-catégories : { mode: 'price', p2, p2_nm, p3, p3_nm } ou { mode: 'pct', pct2, pct3 }. null si inactif ou incomplet.
+function tournMultiNorm(mu){
+  if(!mu || !mu.on) return null;
+  const n = function(v){ v = parseFloat(v); return v > 0 ? Math.round(v * 100) / 100 : null; };
+  if(mu.mode === 'pct'){
+    const p2 = n(mu.pct2), p3 = n(mu.pct3);
+    if(!p2 || p2 >= 100) return null;
+    return { mode: 'pct', pct2: p2, pct3: p3 && p3 < 100 ? p3 : null };
+  }
+  const p2 = n(mu.p2); if(!p2) return null;
+  return { mode: 'price', p2: p2, p2_nm: n(mu.p2_nm), p3: n(mu.p3), p3_nm: n(mu.p3_nm) };
 }
 // Prix et lien pour un membre (true) ou un non-membre (false) : un seul tarif, comme avant.
 function tournPayFor(pay, member){
@@ -15813,6 +15894,7 @@ function tournPayFor(pay, member){
 // « 40 $ membre · 50 $ non-membre par équipe », ou le prix unique.
 function tournPayRangeTxt(pay){
   if(!pay || !pay.amount) return '';
+  if(pay.multi) return tournPayRangeTxt(Object.assign({}, pay, { multi: null })) + ' · rabais dès la 2e catégorie';
   if(!pay.dual || !pay.amount_nm || pay.amount_nm === pay.amount) return tournPayAmountTxt(pay, false);
   return tournPayAmountTxt(pay, true) + ' membre · ' + tournPayAmountTxt({ amount: pay.amount_nm }, true) + ' non-membre' + (pay.unit === 'player' ? ' (par joueur)' : ' (par équipe)');
 }
@@ -16023,6 +16105,9 @@ async function tournSave(id){
     if(!amt && amtNm){ amt = amtNm; amtNm = null; }
     if(amtNm === amt) amtNm = null;
     const pay = { amount: amt, amount_nm: amtNm, unit: tfVal('tfPayUnit') === 'player' ? 'player' : 'team', url: url || null, url_nm: (urlNm && urlNm !== url) ? urlNm : null, note: tfVal('tfPayNote') || null };
+    const pay0 = t0 && t0.settings && t0.settings.pay;
+    if(pay0 && pay0.stripe) pay.stripe = true;
+    if(pay0 && pay0.multi){ pay.multi = pay0.multi; pay.unit = 'player'; }
     row.settings = Object.assign({}, row.settings || (t0 && t0.settings) || {}, { pay: (pay.amount || pay.url || pay.note) ? pay : null });
   }
   if(!document.getElementById('tfStatus')){ delete row.reg_open; if(!id){ row.status = 'draft'; row.reg_open = false; } }
@@ -16603,9 +16688,11 @@ function tournTeamTariffTxt(t, x){
   const solo = !x.p2_name, w = function(m, no){ return m === true ? 'membre' + (no ? ' n° ' + no : '') : m === false ? 'non-membre' : '?'; };
   const tags = !pay0.dual ? '' : (pay0.unit === 'player' && !solo ? w(x.member, x.member_no) + ' + ' + w(x.member2, x.member2_no) : w(x.member, x.member_no));
   const unknown = pay0.dual && (typeof x.member !== 'boolean' || (pay0.unit === 'player' && !solo && typeof x.member2 !== 'boolean'));
-  const full = unknown ? 0 : trDue(pay0, solo, x.member, x.member2);
+  const rk = tournTeamRanks(x);
+  const full = unknown ? 0 : trDue(pay0, solo, x.member, x.member2, rk);
+  const rkTxt = !pay0.multi ? '' : solo ? (rk[0] > 1 ? tournRankTxt(rk[0]) : '') : (rk[0] > 1 || rk[1] > 1 ? [rk[0] > 1 ? (x.p1_name || '').split(' ')[0] + ' : ' + tournRankTxt(rk[0]) : '', rk[1] > 1 ? (x.p2_name || '').split(' ')[0] + ' : ' + tournRankTxt(rk[1]) : ''].filter(Boolean).join(', ') : '');
   const due = unknown ? '' : tournMoney(full) + (!x.paid && trCredit(x) ? ' (solde ' + tournMoney(trBalance(full, x)) + ')' : '');
-  const txt = [tags ? tags.charAt(0).toUpperCase() + tags.slice(1) : '', due, x.tariff_locked ? 'tarif modifié' : '', Number(x.dup_paid_cents) > 0 ? 'payé en double' : ''].filter(Boolean).join(' · ');
+  const txt = [tags ? tags.charAt(0).toUpperCase() + tags.slice(1) : '', rkTxt, due, x.tariff_locked ? 'tarif modifié' : '', Number(x.dup_paid_cents) > 0 ? 'payé en double' : ''].filter(Boolean).join(' · ');
   return txt;
 }
 // Autres catégories du tournoi où joue un des joueurs de cette équipe (même compte ou même courriel).
@@ -16747,11 +16834,13 @@ function tournDupDone(id){
 function tournTariffPanelHTML(t, x){
   const pay0 = tournPay(t); if(!pay0 || !pay0.amount || !pay0.dual) return '';
   const solo = !x.p2_name, both = pay0.unit === 'player' && !solo;
+  const rk = tournTeamRanks(x);
   const row = function(k, name, m, no){
-    const st = m === true ? 'Membre' + (no ? ' n° ' + escapeHTML(no) : ' · numéro non indiqué') : m === false ? 'Non-membre' : 'Tarif à indiquer';
+    const r = rk[k - 1] || 1, rkTxt = pay0.multi ? ' · ' + tournRankTxt(r) + ', ' + escapeHTML(tournMoney(tournPrice(pay0, m, r))) : '';
+    const st = (m === true ? 'Membre' + (no ? ' n° ' + escapeHTML(no) : ' · numéro non indiqué') : m === false ? 'Non-membre' : pay0.dual ? 'Tarif à indiquer' : 'Tarif unique') + rkTxt;
     return `<div class="tn-tar"><span class="tn-tar-t"><b>${escapeHTML(name || '?')}</b><small>${st}</small></span>${m === true ? `<button type="button" class="rc-mini" onclick="tournForceNonMember('${x.id}', ${k})">Passer en non-membre</button>` : ''}</div>`;
   };
-  const full = trDue(pay0, solo, x.member, x.member2), bal = trBalance(full, x);
+  const full = trDue(pay0, solo, x.member, x.member2, rk), bal = trBalance(full, x);
   return `<div class="tn-tars"><div class="tn-k" style="margin:0 0 6px;">Tarif</div>
     ${row(1, both ? x.p1_name : (solo ? x.p1_name : 'Équipe'), x.member, x.member_no)}${both ? row(2, x.p2_name, x.member2, x.member2_no) : ''}
     ${!x.paid && trCredit(x) ? `<p class="tn-tar-bal">Déjà payé ${escapeHTML(tournMoney(trCredit(x)))} · solde à payer <b>${escapeHTML(tournMoney(bal))}</b></p>` : ''}
@@ -16762,7 +16851,7 @@ function tournForceNonMember(id, k){
   const x = (TTEAMS || []).find(function(y){ return y.id === id; }); if(!x) return;
   const t = tournById(x.tournament_id), pay0 = tournPay(t); if(!pay0) return;
   const solo = !x.p2_name, m1 = k === 1 ? false : x.member, m2 = k === 2 ? false : x.member2;
-  const before = trDue(pay0, solo, x.member, x.member2), after = trDue(pay0, solo, m1, m2);
+  const rk = tournTeamRanks(x), before = trDue(pay0, solo, x.member, x.member2, rk), after = trDue(pay0, solo, m1, m2, rk);
   const paidSoFar = x.paid ? before : trCredit(x);
   const bal = Math.max(0, Math.round((after - paidSoFar) * 100) / 100);
   const name = (k === 2 ? x.p2_name : x.p1_name) || 'ce joueur';
@@ -16836,10 +16925,10 @@ async function tournTeamAdd(tid){
 function tournExportCSV(tid){
   const t = tournById(tid); if(!t) return;
   const esc = function(v){ v = v == null ? '' : String(v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const lines = [['Catégorie','Statut','Tête de série','Joueur 1','Courriel 1','Joueur 2','Courriel 2','Tarif joueur 1','N° membre 1','Tarif joueur 2','N° membre 2','Montant dû','Payé','Payé le','Confirmé par','Inscription'].join(';')];
+  const lines = [['Catégorie','Statut','Tête de série','Joueur 1','Courriel 1','Joueur 2','Courriel 2','Tarif joueur 1','N° membre 1','Tarif joueur 2','N° membre 2','Rang de catégorie','Montant dû','Payé','Payé le','Confirmé par','Inscription'].join(';')];
   tournDivs(tid).forEach(function(d){
     tournTeams(tid, d.id).forEach(function(x){
-      lines.push([d.name, x.status === 'waitlist' ? 'Liste d\'attente' : 'Inscrite', x.seed || '', x.p1_name, x.p1_email, x.p2_name, x.p2_email, x.member === true ? 'Membre' : x.member === false ? 'Non-membre' : '', x.member_no || '', !x.p2_name ? '' : x.member2 === true ? 'Membre' : x.member2 === false ? 'Non-membre' : '', x.member2_no || '', (function(){ const pay0 = tournPay(t); return pay0 && pay0.amount ? String(trDue(pay0, !x.p2_name, x.member, x.member2)).replace('.', ',') : ''; })(), x.paid ? 'Oui' : 'Non', x.paid && x.paid_at ? String(x.paid_at).slice(0, 10) : '', x.paid ? (x.paid_by || '') : '', String(x.created_at || '').slice(0, 10)].map(esc).join(';'));
+      lines.push([d.name, x.status === 'waitlist' ? 'Liste d\'attente' : 'Inscrite', x.seed || '', x.p1_name, x.p1_email, x.p2_name, x.p2_email, x.member === true ? 'Membre' : x.member === false ? 'Non-membre' : '', x.member_no || '', !x.p2_name ? '' : x.member2 === true ? 'Membre' : x.member2 === false ? 'Non-membre' : '', x.member2_no || '', (function(){ const pay0 = tournPay(t); if(!pay0 || !pay0.multi) return ''; const rk = tournTeamRanks(x); return x.p2_name ? rk[0] + ' / ' + rk[1] : String(rk[0]); })(), (function(){ const pay0 = tournPay(t); return pay0 && pay0.amount ? String(trDue(pay0, !x.p2_name, x.member, x.member2, tournTeamRanks(x))).replace('.', ',') : ''; })(), x.paid ? 'Oui' : 'Non', x.paid && x.paid_at ? String(x.paid_at).slice(0, 10) : '', x.paid ? (x.paid_by || '') : '', String(x.created_at || '').slice(0, 10)].map(esc).join(';'));
     });
   });
   const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -17003,22 +17092,59 @@ function trToggle(divId){
 }
 // Étape 2 : un partenaire par catégorie en équipe.
 // ---- Tarifs : prix par joueur (ou par équipe), membre ou non-membre pour chaque joueur ----
-function tournPrice(pay0, member){ if(!pay0 || !pay0.amount) return 0; if(!pay0.dual) return pay0.amount; return member === false ? (pay0.amount_nm || pay0.amount) : pay0.amount; }
+function tournPrice(pay0, member, rank){
+  if(!pay0 || !pay0.amount) return 0;
+  const base = !pay0.dual ? pay0.amount : member === false ? (pay0.amount_nm || pay0.amount) : pay0.amount;
+  const mu = pay0.multi; if(!mu || !(rank > 1)) return base;
+  if(mu.mode === 'pct'){ const pc = rank >= 3 && mu.pct3 ? mu.pct3 : mu.pct2; return Math.round(Math.round(base * 100) * (100 - pc) / 100) / 100; }
+  const nm = pay0.dual && member === false;
+  const p2 = nm && mu.p2_nm ? mu.p2_nm : mu.p2, p3 = nm ? mu.p3_nm : mu.p3;
+  return rank >= 3 && p3 ? p3 : p2;
+}
+// Rang de catégorie de chaque joueur d'une équipe (organisateur : toutes les équipes sont chargées).
+// Une personne = son compte ou son courriel. Ordre : date d'inscription, parmi les inscriptions confirmées (pas la liste d'attente).
+function tournTeamRanks(x){
+  const t = x ? tournById(x.tournament_id) : null, pay0 = tournPay(t);
+  if(!x || !pay0 || !pay0.multi) return [1, 1];
+  if(Array.isArray(x.ranks)) return x.ranks;
+  const keysOf = function(pr, em){ const k = []; if(pr) k.push('p:' + pr); if(em) k.push('e:' + String(em).toLowerCase()); return k; };
+  const teamKeys = function(o){ return keysOf(o.p1_profile, o.p1_email).concat(o.p2_name || o.p2_email || o.p2_profile ? keysOf(o.p2_profile, o.p2_email) : []); };
+  const rankFor = function(ks){
+    if(!ks.length) return 1;
+    const list = (TTEAMS || []).filter(function(o){ return o.tournament_id === x.tournament_id && (o.id === x.id || o.status === 'registered') && teamKeys(o).some(function(k){ return ks.indexOf(k) !== -1; }); });
+    list.sort(function(a, b){ const ca = String(a.created_at || ''), cb = String(b.created_at || ''); return ca < cb ? -1 : ca > cb ? 1 : (a.id < b.id ? -1 : 1); });
+    const i = list.findIndex(function(o){ return o.id === x.id; }); return i >= 0 ? i + 1 : 1;
+  };
+  return [rankFor(keysOf(x.p1_profile, x.p1_email)), x.p2_name ? rankFor(keysOf(x.p2_profile, x.p2_email)) : 1];
+}
+// Joueur : ses inscriptions (déjà triées par date). Le rang du partenaire vient du serveur (m.ranks).
+function trMineRanks(p, m){
+  const pay0 = tournPay(p); if(!pay0 || !pay0.multi) return [1, 1];
+  if(Array.isArray(m.ranks)) return m.ranks;
+  const list = trMines(p).filter(function(o){ return o.id === m.id || o.status === 'registered'; });
+  const i = list.findIndex(function(o){ return o.id === m.id; }), mine = i >= 0 ? i + 1 : 1;
+  const iAmP1 = m.i_am_p1 !== false;
+  return iAmP1 ? [mine, 1] : [1, mine];
+}
+// Rang de catégorie d'un joueur : « 2e catégorie ».
+function tournRankTxt(r){ return r > 1 ? r + 'e catégorie' : '1re catégorie'; }
 function tournPriceUrl(pay0, member){ if(!pay0) return ''; return member === false ? (pay0.url_nm || pay0.url) : pay0.url; }
 function tournMoney(v){ return v > 0 ? tournPayAmountTxt({ amount: Math.round(v * 100) / 100 }, true) : ''; }
 // Personnes qui paient pour une équipe : le joueur, plus son partenaire quand le prix est par joueur.
-function trPayers(pay0, solo, m1, m2){ if(!pay0) return []; return pay0.unit === 'player' && !solo ? [m1, m2] : [m1]; }
-function trDue(pay0, solo, m1, m2){ return trPayers(pay0, solo, m1, m2).reduce(function(s, m){ return s + tournPrice(pay0, m); }, 0); }
+function trPayers(pay0, solo, m1, m2, rk){ if(!pay0) return []; rk = rk || []; return pay0.unit === 'player' && !solo ? [{ m: m1, r: rk[0] || 1 }, { m: m2, r: rk[1] || 1 }] : [{ m: m1, r: rk[0] || 1 }]; }
+function trDue(pay0, solo, m1, m2, rk){ return Math.round(trPayers(pay0, solo, m1, m2, rk).reduce(function(s, o){ return s + tournPrice(pay0, o.m, o.r); }, 0) * 100) / 100; }
 // Solde d'une équipe dont le tarif a été corrigé après un paiement : montant dû moins ce qui a déjà été payé.
 function trCredit(x){ const c = x && x.paid_cents; return c > 0 ? c / 100 : 0; }
 function trBalance(due, x){ return Math.max(0, Math.round((due - trCredit(x)) * 100) / 100); }
 // Paiements regroupés par lien (un produit membre, un produit non-membre) : [{ url, member, n, unit, amount }].
 function trPayGroups(pay0, members){
   const out = [];
-  members.forEach(function(m){
-    const url = tournPriceUrl(pay0, m), price = tournPrice(pay0, m), key = pay0 && pay0.dual ? (m === false ? 'nm' : 'm') : 'all';
+  members.forEach(function(o){
+    const m = o && typeof o === 'object' ? o.m : o, r = o && typeof o === 'object' ? o.r : 1;
+    const url = tournPriceUrl(pay0, m), price = tournPrice(pay0, m, r), disc = !!(pay0 && pay0.multi && r > 1);
+    const key = (pay0 && pay0.dual ? (m === false ? 'nm' : 'm') : 'all') + (disc ? '|' + price : '');
     let g = out.find(function(x){ return x.key === key; });
-    if(!g){ g = { key: key, url: url, member: m, n: 0, unit: price, amount: 0 }; out.push(g); }
+    if(!g){ g = { key: key, url: url, member: m, n: 0, unit: price, amount: 0, disc: disc }; out.push(g); }
     g.n++; g.amount += price;
   });
   return out;
@@ -17031,6 +17157,9 @@ function trPayButtonsHTML(pay0, groups){
   return urls.map(function(g){ return `<a class="btn btn-primary" href="${escapeHTML(g.url)}" target="_blank" rel="noopener">Payer ${g.n} place${g.n > 1 ? 's' : ''} ${g.member === false ? 'non-membre' : 'membre'}</a>`; }).join('');
 }
 function trPayDetail(pay0, groups){
+  if(pay0 && groups.some(function(g){ return g.disc; })){
+    return groups.map(function(g){ return g.n + ' ' + (pay0.dual ? (g.member === false ? 'non-membre' : 'membre') : 'joueur') + (g.n > 1 ? 's' : '') + (g.disc ? ' (rabais)' : '') + ' × ' + tournMoney(g.unit); }).join(' + ');
+  }
   if(!pay0 || !pay0.dual) return groups.length && groups[0].n > 1 && groups[0].unit ? groups[0].n + ' × ' + tournMoney(groups[0].unit) : '';
   return groups.map(function(g){ return g.n + ' ' + (g.member === false ? 'non-membre' : 'membre') + (g.n > 1 ? 's' : '') + ' × ' + tournMoney(g.unit); }).join(' + ');
 }
@@ -17103,15 +17232,20 @@ function trReviewHTML(R, p){
   const picked = trPicked(R), pay0 = tournPay(p), dual = !!(pay0 && pay0.dual);
   const askMe = dual && trSteps(R).indexOf('partners') === -1;
   const tag = function(m, no){ no = String(no || '').trim(); return dual && typeof m === 'boolean' ? (m ? ' (membre' + (no ? ' n° ' + no : '') + ')' : ' (non-membre)') : ''; };
-  const payers = [];
+  const payers = [], multi = !!(pay0 && pay0.multi);
+  // Rabais multi-catégories : mes inscriptions confirmées, puis chaque nouvelle catégorie avec une place.
+  const prior = !multi ? [] : trMines(p).filter(function(o){ return o.status === 'registered'; }).map(function(o){ const dd = trDiv(p, o.division_id); return dd ? dd.name : ''; }).filter(Boolean);
   const rows = picked.map(function(d){
     const f = R.sel[d.id], full = d.count >= d.max, solo = d.format === 'rotation';
-    const due = pay0 && pay0.amount ? trDue(pay0, solo, R.member, f.pm) : 0;
-    if(!full) trPayers(pay0, solo, R.member, f.pm).forEach(function(m){ payers.push(m); });
+    const rk = multi && !full ? [prior.length + 1, (R.prank && R.prank[d.id]) || 1] : [1, 1];
+    const due = pay0 && pay0.amount ? trDue(pay0, solo, R.member, f.pm, rk) : 0;
+    if(!full) trPayers(pay0, solo, R.member, f.pm, rk).forEach(function(m){ payers.push(m); });
+    const disc = multi && rk[0] > 1 ? `<span class="tr-rev-disc">Tu es aussi inscrit(e) en ${escapeHTML(prior.join(', '))} : c'est ta ${escapeHTML(tournRankTxt(rk[0]))}, ${escapeHTML(tournMoney(tournPrice(pay0, R.member, rk[0])))} au lieu de ${escapeHTML(tournMoney(tournPrice(pay0, R.member, 1)))}.</span>` : '';
+    if(multi && !full) prior.push(d.name);
     const who = solo ? 'Inscription individuelle' + tag(R.member, R.memberNo) : 'Toi' + tag(R.member, R.memberNo) + ' et ' + String(f.pn || '').trim() + (pay0 && pay0.unit === 'player' ? tag(f.pm, f.pno) : '');
     const pe = solo ? '' : String(f.pe || '').trim().toLowerCase();
     const mail = solo ? '' : pe ? `<span class="tr-rev-mail">L'invitation partira à <b>${escapeHTML(pe)}</b></span>` : `<span class="tr-rev-mail none">Aucun courriel : tu lui enverras le lien à la fin</span>`;
-    return `<div class="tr-rev"><div><b>${escapeHTML(d.name)}</b><small>${escapeHTML([trWhen(p, d), who].filter(Boolean).join(' · '))}</small>${mail}</div><div class="tr-rev-r"><em class="${full ? 'w' : 'ok'}">${full ? 'Liste d\'attente' : 'Place disponible'}</em>${due && !full ? `<span class="tr-amt">${escapeHTML(tournMoney(due))}</span>` : ''}</div></div>`;
+    return `<div class="tr-rev"><div><b>${escapeHTML(d.name)}</b><small>${escapeHTML([trWhen(p, d), who].filter(Boolean).join(' · '))}</small>${disc}${mail}</div><div class="tr-rev-r"><em class="${full ? 'w' : 'ok'}">${full ? 'Liste d\'attente' : 'Place disponible'}</em>${due && !full ? `<span class="tr-amt">${escapeHTML(tournMoney(due))}</span>` : ''}</div></div>`;
   }).join('');
   const needMe = dual && R.member === null;
   const groups = pay0 && pay0.amount ? trPayGroups(pay0, payers) : [];
@@ -17162,6 +17296,7 @@ async function tournRegSubmit(){
   if(dual && R.member === true && !String(R.memberNo || '').trim()){ R.err = 'Indique ton numéro de membre.'; render(); setTimeout(function(){ const el = document.getElementById('trMyNo'); if(el) el.focus(); }, 40); return; }
   R.busy = true; R.err = ''; render();
   const out = [];
+  let myRank = trMines(R.data).filter(function(o){ return o.status === 'registered'; }).length;
   for(let i = 0; i < picked.length; i++){
     const d = picked[i], solo = d.format === 'rotation', f = R.sel[d.id];
     const r = await sb.rpc('tournament_register', { p_id: R.id, p_division: d.id, p_partner_name: solo ? null : String(f.pn || '').trim(), p_partner_email: solo ? null : (String(f.pe || '').trim() || null) });
@@ -17169,7 +17304,9 @@ async function tournRegSubmit(){
     if(r.error || !x || !x.ok) out.push({ ok: false, division_id: d.id, division: d.name, error: (x && x.error) || (r.error && r.error.message) });
     else {
       const m2 = solo ? null : (typeof f.pm === 'boolean' ? f.pm : null);
-      out.push({ ok: true, division_id: d.id, division: d.name, status: x.status, solo: !!x.solo, partner: String(f.pn || '').trim(), pe: !!String(f.pe || '').trim(), partner_profile: x.partner_profile, m1: R.member, m2: m2 });
+      if(x.status === 'registered') myRank++;
+      const rk = Array.isArray(x.ranks) ? x.ranks : x.status === 'registered' ? [myRank, (R.prank && R.prank[d.id]) || 1] : [1, 1];
+      out.push({ ok: true, division_id: d.id, division: d.name, status: x.status, solo: !!x.solo, partner: String(f.pn || '').trim(), pe: !!String(f.pe || '').trim(), partner_profile: x.partner_profile, m1: R.member, m2: m2, rk: rk });
       if(x.team_id && dual){
         try{ await sb.rpc('tournament_set_members', { p_team: x.team_id, p_member: R.member, p_member2: m2 }); }catch(e){}
         const n1 = R.member === true ? String(R.memberNo || '').trim() : '', n2 = m2 === true ? String(f.pno || '').trim() : '';
@@ -17198,7 +17335,7 @@ function trDoneHTML(R, p){
   const res = R.done.map(function(x){
     const cls = !x.ok ? 'ko' : x.status === 'waitlist' ? 'w' : 'ok';
     const sub = !x.ok ? (x.error || 'Inscription refusée.') : x.status === 'waitlist' ? 'Catégorie complète : l\'organisateur te préviendra si une place se libère.' : x.solo ? 'Inscription individuelle.' : 'Avec ' + x.partner + '.';
-    const due = x.ok && x.status === 'registered' && pay0 && pay0.amount ? trDue(pay0, x.solo, x.m1, x.m2) : 0;
+    const due = x.ok && x.status === 'registered' && pay0 && pay0.amount ? trDue(pay0, x.solo, x.m1, x.m2, x.rk) : 0;
     return `<div class="tr-res ${cls}"><i aria-hidden="true">${cls === 'ok' ? '✓' : cls === 'w' ? '…' : '!'}</i><div><b>${escapeHTML(x.division)}</b><small>${escapeHTML(sub)}</small></div>${due ? `<span class="tr-amt">${escapeHTML(tournMoney(due))}</span>` : ''}</div>`;
   }).join('');
   const steps = [];
@@ -17212,7 +17349,7 @@ function trDoneHTML(R, p){
       : { t: 'Préviens ' + escapeHTML(x.partner), s: 'Pas encore de compte Dinkeo : envoie-lui le lien. En créant son compte avec son courriel, il ou elle verra l\'horaire et les appels de match.', b: `<button type="button" class="btn btn-secondary" onclick="trShare('${p.id}')">Envoyer le lien</button>` });
   });
   if(pay0 && reg.length){
-    const payers = []; reg.forEach(function(x){ trPayers(pay0, x.solo, x.m1, x.m2).forEach(function(m){ payers.push(m); }); });
+    const payers = []; reg.forEach(function(x){ trPayers(pay0, x.solo, x.m1, x.m2, x.rk).forEach(function(m){ payers.push(m); }); });
     const groups = pay0.amount ? trPayGroups(pay0, payers) : [];
     const total = groups.reduce(function(s, g){ return s + g.amount; }, 0), detail = trPayDetail(pay0, groups);
     steps.push({ t: 'Paie l\'inscription' + (total ? ' : ' + escapeHTML(tournMoney(total)) : ''), s: (detail ? escapeHTML(detail) + '. ' : '') + (p.stripe ? 'Paiement par carte, versé directement au centre.' : pay0.url ? 'Le paiement se fait sur ' + escapeHTML(tournPayHost(pay0.url) || 'le site de l\'organisateur') + '.' : 'Vois avec l\'organisateur.') + (pay0.note ? ' ' + escapeHTML(pay0.note) : ''), b: p.stripe ? `<button type="button" class="btn btn-primary" onclick="tournRegMineView()">Payer par carte</button>` : trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]) });
@@ -17234,7 +17371,8 @@ function trMinesHTML(p, mines){
     const d = trDiv(p, m.division_id) || {};
     const solo = !m.p2_name, wait = m.status === 'waitlist', iAmP1 = m.i_am_p1 !== false && !(MY_TOURNS || []).some(function(x){ return x.team_id === m.id && !x.i_am_p1; });
     const m1 = typeof m.member === 'boolean' ? m.member : trMemberPref(p), m2 = typeof m.member2 === 'boolean' ? m.member2 : null;
-    const groups = pay0 && pay0.amount ? trPayGroups(pay0, trPayers(pay0, solo, m1, m2)) : [];
+    const rk = trMineRanks(p, m), myRk = iAmP1 ? rk[0] : rk[1];
+    const groups = pay0 && pay0.amount ? trPayGroups(pay0, trPayers(pay0, solo, m1, m2, rk)) : [];
     const credit = trCredit(m), due = trBalance(groups.reduce(function(s, g){ return s + g.amount; }, 0), m);
     // Suivi en 3 étapes : inscription, partenaire, paiement.
     const steps = [
@@ -17274,11 +17412,12 @@ function trMinesHTML(p, mines){
     if(canMail && !editing) acts.push(`<button type="button" class="rc-btn" onclick="trShare('${p.id}')">${ICO.send}<span>Envoyer le lien<span class="rc-wide">&nbsp;à ${escapeHTML(mateFirst)}</span></span></button>`);
     if(p.stripe && pay0 && pay0.amount && !m.paid && !wait && iAmP1) acts.push(`<button type="button" class="rc-btn primary" onclick="trPayCard('${m.id}', this)">${ICO.card}${credit ? 'Payer le solde' : 'Payer'}${due ? ' ' + escapeHTML(tournMoney(due)) : ''}</button>`);
     else if(pay0 && pay0.url && !m.paid && !wait && iAmP1) acts.push(trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]));
-    const detail = credit && !m.paid ? '' : dual ? trPayDetail(pay0, groups) : '';
+    const detail = credit && !m.paid ? '' : dual || (pay0 && pay0.multi) ? trPayDetail(pay0, groups) : '';
+    const discNote = pay0 && pay0.multi && myRk > 1 && !wait ? 'Rabais multi-catégories : c\'est ta ' + tournRankTxt(myRk) + ' (' + tournMoney(tournPrice(pay0, iAmP1 ? m1 : m2, myRk)) + ' au lieu de ' + tournMoney(tournPrice(pay0, iAmP1 ? m1 : m2, 1)) + ')' : '';
     // Tarif modifié par le centre (numéro de membre non confirmé) : bandeau bien visible.
     const changed = !m.tariff_locked ? [] : [m.member === false ? (iAmP1 ? 'toi' : m.p1_name) : null, !solo && m.member2 === false ? (iAmP1 ? m.p2_name : 'toi') : null].filter(Boolean);
     const changedBox = changed.length ? `<div class="rc-changed" role="status"><b>Tarif modifié par le centre</b><span>Le numéro de membre ${changed.length > 1 ? 'n\'a pas pu être confirmé pour ' + escapeHTML(changed.join(' et ')) : changed[0] === 'toi' ? 'que tu as indiqué n\'a pas pu être confirmé' : 'de ' + escapeHTML(changed[0]) + ' n\'a pas pu être confirmé'} : le tarif non-membre s'applique.${credit && !m.paid ? ' Déjà payé ' + escapeHTML(tournMoney(credit)) + ', solde à payer <b>' + escapeHTML(tournMoney(due)) + '</b>.' : ''}</span></div>` : '';
-    const note = pay0 && !m.paid && !wait && (pay0.note || detail) ? [detail, pay0.note].filter(Boolean).join(' · ') : '';
+    const note = pay0 && !wait && (discNote || (!m.paid && (pay0.note || detail))) ? [discNote, m.paid ? '' : detail, m.paid ? '' : pay0.note].filter(Boolean).join(' · ') : '';
     const tariff = dual && !m.paid ? (function(){ const myM = iAmP1 ? m.member : m.member2; return `<div class="rc-tariff"><span>Ton tarif <b>${myM === true ? 'Membre' : myM === false ? 'Non-membre' : 'À indiquer'}</b></span>${m.tariff_locked ? '<small class="rc-lock">Fixé par le centre</small>' : `<button type="button" class="rc-mini" onclick="tournChangeTariff('${m.id}','${p.id}')">Changer</button>`}</div>`; })() : '';
     const when = trWhen(p, d);
     return `<section class="tr-mine rc">
@@ -17301,7 +17440,7 @@ function trMinesHTML(p, mines){
   if(payable.length > 1){
     const items = payable.map(function(m){
       const solo = !m.p2_name, m1 = typeof m.member === 'boolean' ? m.member : trMemberPref(p), m2 = typeof m.member2 === 'boolean' ? m.member2 : null;
-      const due = trBalance(trPayGroups(pay0, trPayers(pay0, solo, m1, m2)).reduce(function(s, g){ return s + g.amount; }, 0), m);
+      const due = trBalance(trPayGroups(pay0, trPayers(pay0, solo, m1, m2, trMineRanks(p, m))).reduce(function(s, g){ return s + g.amount; }, 0), m);
       return { id: m.id, name: (trDiv(p, m.division_id) || {}).name || '', due: due };
     });
     const total = items.reduce(function(s, x){ return s + x.due; }, 0);
