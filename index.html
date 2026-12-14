@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 726">
+<meta name="app-build" content="Version 727">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2844,6 +2844,7 @@ table.tn-std{display:table;white-space:normal;}
 .tn-card-btn .tn-k em{font-style:normal;color:var(--ball);text-transform:none;letter-spacing:0;font-weight:600;}
 .tn-card-btn.warn{border-color:rgba(242,153,74,.55);}
 .tn-warn-t{color:var(--paddle);font-weight:700;}
+.tn-qwarn,.tdpg-note.tn-qwarn{color:var(--paddle);font-weight:600;margin:6px 0 10px;}
 .tn-ok-t{color:var(--ball);font-weight:700;}
 .tn-info{display:flex;flex-direction:column;gap:10px;}
 .tn-info-big{font-family:var(--font-display);font-size:26px;text-transform:uppercase;line-height:1.1;}
@@ -12096,9 +12097,10 @@ function tournAutoPlan(r, n, M){
   const key = [r.format, n, M, r.qualifiers, r.rot_group, r.de_mode, r.rr_final].join('|');
   if(TOURN_AUTO_CACHE[key]) return TOURN_AUTO_CACHE[key];
   let best = null;
+  // Une structure dont le tableau peut être créé (assez de qualifiés) passe toujours avant les autres.
   const consider = function(c){
     const ok = c.guar >= M;
-    if(!best || (ok && !best.ok) || (ok === best.ok && (ok ? (c.total < best.total || (c.total === best.total && Math.abs(c.pool_size - 4) < Math.abs(best.pool_size - 4))) : c.guar > best.guar))){ c.ok = ok; best = c; }
+    if(!best || (c.brOk !== best.brOk ? c.brOk : ((ok && !best.ok) || (ok === best.ok && (ok ? (c.total < best.total || (c.total === best.total && Math.abs(c.pool_size - 4) < Math.abs(best.pool_size - 4))) : c.guar > best.guar))))){ c.ok = ok; best = c; }
   };
   if(r.format === 'rotation'){
     const k = tournRotGroupCount(n, r), sz = Math.floor(n / k), play = 4 * Math.floor(sz / 4);
@@ -12118,13 +12120,25 @@ function tournAutoPlan(r, n, M){
           else if(q >= 99 && r.format === 'pools_de') br = r.de_mode === 'consolation' ? 1 : 2;
           const fake = { format: r.format, pool_size: sz, qualifiers: q || 2, placement: place, de_mode: r.de_mode, bronze_match: false };
           const tot = tournPlanFor(null, fake, n);
-          consider({ pool_size: sz, qualifiers: q || 2, placement: place, k: k, sizes: tot.pools, guar: (smin - 1) + br, total: tot.pool + tot.bracket });
+          const brOk = r.format === 'pools_only' || Math.min(n, q >= 99 ? n : k * q) >= tournBracketNeed(r);
+          consider({ pool_size: sz, qualifiers: q || 2, placement: place, k: k, sizes: tot.pools, guar: (smin - 1) + br, total: tot.pool + tot.bracket, brOk: brOk });
         });
       });
     }
   }
   TOURN_AUTO_CACHE[key] = best;
   return best;
+}
+// Qualifiés nécessaires pour créer le tableau : 4 en double élimination complète, sinon 2.
+function tournBracketNeed(r){ return (r.format === 'pools_de' || r.format === 'double_elim') && r.de_mode !== 'consolation' ? 4 : 2; }
+// Avertissement du formulaire : avec ces réglages, les poules ne donneraient pas assez de qualifiés pour le tableau.
+function tournQualWarnTxt(r, n, guess){
+  if(!r || (r.format !== 'pools_ko' && r.format !== 'pools_de') || !(n >= 2)) return '';
+  const k = tournPoolCount(n, r.pool_size, r.format), qn = Math.min(n, r.qualifiers >= 99 ? n : k * r.qualifiers), need = tournBracketNeed(r);
+  if(qn >= need) return '';
+  const full = need === 4;
+  if(n < need) return 'Avec ' + n + ' équipes, ' + (full ? 'une double élimination complète est impossible (il en faut au moins 4) : choisis « Consolante seulement ».' : 'aucun tableau n\'est possible.');
+  return 'Avec ' + n + ' équipes' + (guess ? ' (si la catégorie est complète)' : '') + ' : ' + (k > 1 ? k + ' poules' : 'une seule poule') + ' et ' + qn + ' qualifiée' + (qn > 1 ? 's' : '') + '. Il en faut au moins ' + need + ' pour ' + (full ? 'une double élimination complète' : 'le tableau') + ' : qualifie plus d\'équipes par poule' + (full ? ', choisis « Consolante seulement »' : '') + ' ou prends des poules plus petites.';
 }
 // Phrase qui explique la structure choisie automatiquement.
 function tournAutoText(r){
@@ -16353,7 +16367,8 @@ function tournDivPageHTML(t){
       <div class="tn-row2">
         <div class="tn-span" data-f="pools_ko pools_de pools_only rotation"${show(TOURN_MIN_FMTS)}>${tournField('<span id="tdMinLbl">Matchs garantis par ' + (r.format === 'rotation' ? 'joueur' : 'équipe') + '</span>', tournSeg('tdMin', [[0,'Libre'],[3,'3'],[4,'4'],[5,'5'],[6,'6']], (d && d.min_matches) || 0, 'tournDivMinVis'), 'L\'app choisit elle-même la taille des poules, qui passe au tableau, les matchs de classement ou le nombre de rondes, selon le nombre d\'inscrits. « Libre » : tu règles tout toi-même dans « Ajuster ».')}<div id="tdMinInfo" class="tn-min-info"></div></div>
       </div>
-      <p class="tdpg-note" id="tdFmtSum">${escapeHTML(tournFmtDetail(t, d))}</p>`),
+      <p class="tdpg-note" id="tdFmtSum">${escapeHTML(tournFmtDetail(t, d))}</p>
+      ${(function(){ const w = tournQualWarnTxt(r, reg || (d && d.max_teams) || 12, !reg); return `<p class="tdpg-note tn-qwarn" id="tdQualWarn" role="status"${w ? '' : ' style="display:none"'}>${escapeHTML(w)}</p>`; })()}`),
     sec('pools', 'Poules ou rondes', `
       <div class="tn-row2">
         <div data-man="1" data-f="pools_ko pools_de pools_only"${show(['pools_ko','pools_de','pools_only'])}>${tournField('Équipes par poule', tournSeg('tdPool', [[3,'3'],[4,'4'],[5,'5'],[6,'6'],[7,'7'],[8,'8']], r.pool_size, 'tournDivSum'), 'Chaque équipe joue toutes les autres de sa poule (round robin). Exemple : 16 équipes en poules de 8 = 2 poules, 7 matchs de poule par équipe.')}</div>
@@ -16556,6 +16571,7 @@ function openTournDivForm(tid, divId){
         <div id="tdPlaceWrap" class="tn-span"${tournBronzeAllowed(r) ? '' : ' style="display:none"'}>${tournField('Matchs de classement', tournSeg('tdPlace', [['0','<b>Non</b><small>Une équipe éliminée a fini</small>'],['1','<b>Oui</b><small>Chaque équipe joue jusqu\'à connaître son rang</small>']], r.placement ? '1' : '0', 'tournDivOptVis', 'tn-seg-st tn-seg-2'), 'Exemple avec 8 équipes au tableau : les perdants des quarts jouent pour les places 5 à 8, puis les matchs pour la 5e et la 7e place. Chaque équipe joue 3 matchs de tableau. Le match pour la 3e place est inclus.')}</div>
         <div id="tdBronzeWrap" data-f="pools_ko pools_de double_elim round_robin rotation"${tournBronzeAllowed(r) ? '' : ' style="display:none"'}>${tournField('Match pour la médaille de bronze', `<div id="tdBronzeSeg">${tournSeg('tdBronze', [['0','Non'],['1','Oui']], r.bronze_match ? '1' : '0', 'tournDivSum')}<div class="small" style="color:var(--muted);margin-top:4px;">Les deux perdants des demi-finales jouent pour la 3e place.</div></div><div id="tdBronzeIncl" class="tn-bronze-incl" style="display:none;"><b>✓ Inclus</b><span>Avec les matchs de classement, le match pour la 3e place (médaille de bronze) est déjà joué. Mets « Matchs de classement » à Non pour choisir seulement le bronze.</span></div>`)}</div>
       </div>
+      <p class="small tn-qwarn" id="tdQualWarn" role="status" style="display:none"></p>
       <details class="tn-adv"><summary><span id="tdFmtSum">${escapeHTML(tournFmtDetail(t, d))}</span><em>Ajuster</em></summary>
       <div class="tn-row2 tn-fmt-opts">
         <div data-man="1" data-f="pools_ko pools_de pools_only"${show(['pools_ko','pools_de','pools_only'])}>${tournField('Équipes par poule', tournSeg('tdPool', [[3,'3'],[4,'4'],[5,'5'],[6,'6'],[7,'7'],[8,'8']], r.pool_size, 'tournDivSum'), 'Chaque équipe joue toutes les autres de sa poule (round robin). Exemple : 16 équipes en poules de 8 = 2 poules, 7 matchs de poule par équipe.')}</div>
@@ -16619,6 +16635,8 @@ function tournDivSum(){
   const el = document.getElementById('tdFmtSum'); if(!el) return;
   const n = function(id){ return parseInt(tfVal(id), 10) || null; };
   el.textContent = tournFmtDetail(null, { min_matches: parseInt(tfVal('tdMin'), 10) || 0, max_teams: TD_FORM_N || n('tdMax'), format: tfVal('tdFormat') || 'pools_ko', pool_size: n('tdPool'), qualifiers: n('tdQual'), rr_final: (tfVal('tdFormat') === 'rotation' ? n('tdRotFinal') : n('tdRrFinal')) || 0, rot_rounds: n('tdRounds') || 0, rot_group: n('tdRotGroup') || 0, win_by2: tfVal('tdBy2') !== '0', placement: tfVal('tdPlace') === '1', pool_points: n('tdPoolPts'), bracket_points: n('tdBrPts'), round_fmt: tournFormRoundFmt(), de_mode: tfVal('tdDeMode') || 'full', bronze_match: tfVal('tdBronze') === '1' });
+  { const dv = { min_matches: parseInt(tfVal('tdMin'), 10) || 0, max_teams: TD_FORM_N || n('tdMax'), format: tfVal('tdFormat') || 'pools_ko', pool_size: n('tdPool'), qualifiers: n('tdQual'), rr_final: (tfVal('tdFormat') === 'rotation' ? n('tdRotFinal') : n('tdRrFinal')) || 0, rot_rounds: n('tdRounds') || 0, rot_group: n('tdRotGroup') || 0, win_by2: tfVal('tdBy2') !== '0', placement: tfVal('tdPlace') === '1', pool_points: n('tdPoolPts'), bracket_points: n('tdBrPts'), round_fmt: tournFormRoundFmt(), de_mode: tfVal('tdDeMode') || 'full', bronze_match: tfVal('tdBronze') === '1' }, rq = tournDivRules(null, dv), nq = TD_FORM_N || dv.max_teams || 12, w = document.getElementById('tdQualWarn');
+    if(w){ const tx = tournQualWarnTxt(rq, nq, !TD_FORM_N); w.textContent = tx; w.style.display = tx ? '' : 'none'; } }
   tournCapVis();
 }
 // Médaille de bronze : choix Oui / Non, ou « Inclus » quand les matchs de classement sont joués (choisis à la main,
