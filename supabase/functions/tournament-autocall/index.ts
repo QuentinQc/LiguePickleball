@@ -72,7 +72,6 @@ async function runTournament(supabase: any, t: any, scheduled: boolean) {
   const E = makeEngine([t], D, TT, M);
   const cfg = E.tournSettings(t);
   const now = Date.now();
-  const today = new Date().toISOString().slice(0, 10);
   const recent = M.some((m: { called_at?: string; ended_at?: string }) => [m.called_at, m.ended_at].some((x) => x && now - Date.parse(x) < 3 * 3600000));
   const qd = quebecDate();
   const inDays = !!t.event_date && qd >= t.event_date && qd <= (t.end_date || t.event_date);
@@ -108,7 +107,8 @@ async function runTournament(supabase: any, t: any, scheduled: boolean) {
     }
   }
   // 2. « Prépare-toi » : comme tournPrepNotify dans l'app (pendant le tournoi seulement).
-  const live = M.some((m: { status: string; ended_at?: string }) => m.status === 'playing' || (m.status === 'done' && String(m.ended_at || '').slice(0, 10) === today));
+  // « Aujourd'hui » à l'heure du Québec (un tournoi du soir dépasse minuit en heure UTC).
+  const live = M.some((m: { status: string; ended_at?: string }) => m.status === 'playing' || (m.status === 'done' && !!m.ended_at && quebecDate(new Date(m.ended_at)) === qd));
   if (cfg.prepNotify && live) {
     const q = E.tournQueue(t);
     for (const m of q) {

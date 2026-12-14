@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 735">
+<meta name="app-build" content="Version 736">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -13396,6 +13396,8 @@ async function tournRotLock(tid, divId){
   const players = tournSeededTeams(t, divId), ids = players.map(function(x){ return x.id; });
   if(ids.length < 4){ showAlert('Il faut au moins 4 joueurs.'); return; }
   const r = tournDivRules(t, d), k = tournRotK(divId, ids.length, r), groups = tournPrepSplit(divId, players, k, tournRotSizes(ids.length, k));
+  const tiny = groups.findIndex(function(g){ return g.length < 4; });
+  if(tiny !== -1){ showAlert('Le groupe ' + String.fromCharCode(65 + tiny) + ' n\'a que ' + groups[tiny].length + ' joueur' + (groups[tiny].length > 1 ? 's' : '') + ' : il en faut au moins 4 pour jouer. Retire un groupe (− Groupe) avant de créer les rondes.'); return; }
   const rounds = Math.max(1, Math.min(20, parseInt(tfVal('trRounds'), 10) || tournRotRounds(groups.reduce(function(mn, g){ return Math.min(mn, g.length); }, ids.length), r)));
   const nM = groups.reduce(function(sum, g){ return sum + rounds * Math.floor(g.length / 4); }, 0);
   return showConfirm('Créer ' + rounds + ' rondes (' + nM + ' matchs' + (k > 1 ? ', ' + k + ' groupes' : '') + ') pour « ' + d.name + ' » ?' + tournRotEvenTxt(groups, rounds) + ' Tu pourras recommencer tant qu\'aucun score n\'est entré.', async function(){
@@ -14377,6 +14379,7 @@ function tournScoreRead(m){
     for(let g = 0; g < nG; g++){
       const x = parseInt(tfVal('tsg_0' + g), 10), y = parseInt(tfVal('tsg_1' + g), 10);
       if(isNaN(x) && isNaN(y)) continue;
+      if(Math.max(wa, wb) >= need){ showAlert('Le match était déjà gagné avant la manche ' + (g + 1) + ' : laisse-la vide.'); return null; }
       if(isNaN(x) || isNaN(y) || x === y){ showToast('Manche ' + (g + 1) + ' : entre deux scores différents', true); return null; }
       const bad = tournScoreCheck(rr, x, y, tournScorePts(m)); if(bad){ showAlert('Manche ' + (g + 1) + ' : ' + bad); return null; }
       games.push([x, y]); if(x > y) wa++; else wb++;
@@ -14417,6 +14420,7 @@ async function tournScoreSave(id){
     for(let g = 0; g < nG; g++){
       const x = parseInt(tfVal('tsg_0' + g), 10), y = parseInt(tfVal('tsg_1' + g), 10);
       if(isNaN(x) && isNaN(y)) continue;
+      if(Math.max(wa, wb) >= need){ showAlert('Le match était déjà gagné avant la manche ' + (g + 1) + ' : laisse-la vide.'); return; }
       if(isNaN(x) || isNaN(y) || x === y){ showToast('Manche ' + (g + 1) + ' : entre deux scores différents', true); return; }
       const bad = tournScoreCheck(rr, x, y, tournScorePts(m)); if(bad){ showAlert('Manche ' + (g + 1) + ' : ' + bad); return; }
       games.push([x, y]); if(x > y) wa++; else wb++;
@@ -14846,8 +14850,14 @@ function tournRotPlayoff(t, d, q){
 }
 function tournCancelBracket(divId){
   showConfirm('Annuler le tableau ? Les matchs du tableau seront effacés ; les résultats des poules sont conservés.', async function(){
+    // Partenaires qui changent : les paires formées pour la finale sont effacées avec elle (celles des rondes restent).
+    const inPool = {}; tournMatches(divId, 'pool').forEach(function(m){ inPool[m.team_a] = 1; inPool[m.team_b] = 1; });
+    const finalPairs = [];
+    tournMatches(divId).forEach(function(m){ if(m.phase === 'pool') return; [m.team_a, m.team_b].forEach(function(id){ const x = id ? tournTeamById(id) : null; if(x && x.status === 'pair' && !inPool[id] && finalPairs.indexOf(id) === -1) finalPairs.push(id); }); });
+    (TTEAMS || []).forEach(function(x){ if(x.division_id === divId && x.status === 'pair' && !inPool[x.id] && finalPairs.indexOf(x.id) === -1) finalPairs.push(x.id); });
     const del = await sb.from('tournament_matches').delete().eq('division_id', divId).neq('phase', 'pool');
     if(del && del.error){ showAlert(del.error.message); return; }
+    if(finalPairs.length){ const dp = await sb.from('tournament_teams').delete().in('id', finalPairs).eq('status', 'pair'); if(dp && dp.error) console.error('paires de la finale', dp.error.message); }
     await sb.from('tournament_divisions').update({ stage: 'pools' }).eq('id', divId);
     await loadTournaments(true); tournLiveNotify(); tournBackToSheet(); render();
   });
