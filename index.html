@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 727">
+<meta name="app-build" content="Version 728">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -12103,10 +12103,12 @@ function tournAutoPlan(r, n, M){
     if(!best || (c.brOk !== best.brOk ? c.brOk : ((ok && !best.ok) || (ok === best.ok && (ok ? (c.total < best.total || (c.total === best.total && Math.abs(c.pool_size - 4) < Math.abs(best.pool_size - 4))) : c.guar > best.guar))))){ c.ok = ok; best = c; }
   };
   if(r.format === 'rotation'){
-    const k = tournRotGroupCount(n, r), sz = Math.floor(n / k), play = 4 * Math.floor(sz / 4);
-    let R = 1; while(R < 20 && Math.floor(R * play / sz) < M) R++;
+    // Garantie du groupe le moins favorisé : le repos tourne, donc chacun joue au moins R × (joueurs en jeu) / (taille) matchs.
+    const sizes = tournRotSizes(n, tournRotGroupCount(n, r));
+    const guarOf = function(R){ return sizes.reduce(function(mn, sz){ return sz >= 4 ? Math.min(mn, Math.floor(R * 4 * Math.floor(sz / 4) / sz)) : 0; }, 99); };
+    let R = 1; while(R < 20 && guarOf(R) < M) R++;
     const tot = tournPlanFor(null, { format: 'rotation', rot_group: r.rot_group, rot_rounds: R, rr_final: r.rr_final }, n);
-    best = { rounds: R, guar: sz ? Math.floor(R * play / sz) : 0, total: tot.pool + tot.bracket, sizes: tot.pools, pool_size: 0, ok: true };
+    best = { rounds: R, guar: guarOf(R), total: tot.pool + tot.bracket, sizes: tot.pools, pool_size: 0, ok: true };
     best.ok = best.guar >= M;
   } else {
     const quals = r.format === 'pools_only' ? [0] : (r.qualifiers >= 99 ? [99] : [r.qualifiers, 99]);
@@ -12165,7 +12167,28 @@ function tournDivIsRot(divId){ const d = (TDIVS || []).find(function(x){ return 
 // Nombre de rondes : le réglage, sinon assez pour que chacun change souvent de partenaire.
 function tournRotRounds(n, r){ return (r && r.rot_rounds) || (n <= 8 ? Math.max(3, n - 1) : 7); }
 // Groupes de la formule « partenaires qui changent » : taille choisie (0 = tout le monde ensemble), groupes équilibrés d'au moins 4.
-function tournRotGroupCount(n, r){ const g = (r && r.rot_group) || 0; if(!g || n <= g) return 1; let k = Math.ceil(n / g); while(k > 1 && Math.floor(n / k) < 4) k--; return k; }
+// Nombre de groupes : la taille choisie au plus, et au moins 8 joueurs (deux terrains) par groupe pour que les partenaires changent.
+function tournRotGroupCount(n, r){ const g = (r && r.rot_group) || 0; if(!g || n <= g) return 1; let k = Math.ceil(n / g); while(k > 1 && Math.floor(Math.floor(n / 4) / k) < 2) k--; return k; }
+// Taille de chaque groupe : un terrain prend 4 joueurs, donc des groupes en multiples de 4 autant que possible
+// (20 joueurs : 12 + 8, et non 7 + 7 + 6 où 8 joueurs attendent à chaque ronde). Les joueurs en trop vont aux plus petits groupes.
+function tournRotSizes(n, k){
+  const out = [], B = Math.floor(n / 4);
+  if(k <= 1) return [n];
+  if(B < k){ for(let i = 0; i < k; i++) out.push(Math.floor(n / k) + (i < n % k ? 1 : 0)); return out; }
+  for(let i = 0; i < k; i++) out.push(4 * (Math.floor(B / k) + (i < B % k ? 1 : 0)));
+  for(let i = 0; i < n % 4; i++) out[k - 1 - (i % k)]++;
+  return out;
+}
+// Répartit les joueurs dans des groupes de tailles données : en serpentin (têtes de série) ou à tour de rôle (tirage).
+function tournFillGroups(ids, sizes, snake){
+  const k = sizes.length, pools = []; for(let i = 0; i < k; i++) pools.push([]);
+  let pass = 0, j = 0;
+  while(j < ids.length && pass < ids.length + k){
+    for(let c = 0; c < k && j < ids.length; c++){ const g = snake && pass % 2 ? k - 1 - c : c; if(pools[g].length < sizes[g]) pools[g].push(ids[j++]); }
+    pass++;
+  }
+  return pools;
+}
 function tournRotLabel(i, k){ return k > 1 ? 'R' + String.fromCharCode(65 + i) : 'R'; }
 // Titre d'une poule ou d'un groupe : « Poule A », « Groupe A », « Classement ».
 function tournPoolTitle(lb, single){ if(lb === 'U') return single ? 'Classement' : 'Poule unique'; if(lb === 'R') return 'Classement'; if(/^R[A-Z]$/.test(lb)) return 'Groupe ' + lb.charAt(1); return 'Poule ' + lb; }
@@ -13068,8 +13091,13 @@ var TPREP = {}; // brouillon des poules par catégorie : { divId: [[teamId…], 
 var TPREPK = {}, TROTK = {}; // nombre de poules (ou de groupes) choisi à la main avant de verrouiller : { divId: k }
 var TPREPRND = {}; // tirage au sort : { divId: [ids dans l'ordre tiré] } (sinon répartition selon les têtes de série)
 // Répartit dans k poules : en serpentin selon les têtes de série, ou dans l'ordre du tirage au sort.
-function tournPrepSplit(divId, teams, k){
+function tournPrepSplit(divId, teams, k, sizes){
   const order = TPREPRND[divId];
+  if(sizes && sizes.length === k){
+    const ids0 = teams.map(function(x){ return x.id; });
+    const list0 = order ? order.filter(function(id){ return ids0.indexOf(id) !== -1; }).concat(ids0.filter(function(id){ return order.indexOf(id) === -1; })) : ids0;
+    return tournFillGroups(list0, sizes, !order);
+  }
   if(!order) return tournSnake(teams, k);
   const ids = teams.map(function(x){ return x.id; });
   const list = order.filter(function(id){ return ids.indexOf(id) !== -1; }).concat(ids.filter(function(id){ return order.indexOf(id) === -1; }));
@@ -13264,8 +13292,8 @@ function tournRotSchedule(ids, rounds){
 }
 function tournRotDraftHTML(t, d, r, n){
   const players = tournSeededTeams(t, d.id), k = tournRotK(d.id, n, r);
-  const groups = tournPrepSplit(d.id, players, k);
-  const small = Math.floor(n / k), rounds = tournRotRounds(small, r);
+  const groups = tournPrepSplit(d.id, players, k, tournRotSizes(players.length, k));
+  const small = groups.reduce(function(mn, g){ return Math.min(mn, g.length); }, n), rounds = tournRotRounds(small, r);
   const sizes = groups.map(function(g){ return g.length; });
   const desc = k > 1 ? k + ' groupes (' + sizes.join(', ') + ' joueurs)' : n + ' joueurs';
   const perTxt = groups.map(function(g){ const per = Math.floor(g.length / 4), sit = g.length - per * 4; return per + ' match' + (per > 1 ? 's' : '') + (sit ? ' + ' + sit + ' au repos' : ''); });
@@ -13294,8 +13322,8 @@ async function tournRotLock(tid, divId){
   if(tournMatches(divId).length){ showToast('Les rondes sont déjà créées', true); return; }
   const players = tournSeededTeams(t, divId), ids = players.map(function(x){ return x.id; });
   if(ids.length < 4){ showAlert('Il faut au moins 4 joueurs.'); return; }
-  const r = tournDivRules(t, d), k = tournRotK(divId, ids.length, r), groups = tournPrepSplit(divId, players, k);
-  const rounds = Math.max(1, Math.min(20, parseInt(tfVal('trRounds'), 10) || tournRotRounds(Math.floor(ids.length / k), r)));
+  const r = tournDivRules(t, d), k = tournRotK(divId, ids.length, r), groups = tournPrepSplit(divId, players, k, tournRotSizes(ids.length, k));
+  const rounds = Math.max(1, Math.min(20, parseInt(tfVal('trRounds'), 10) || tournRotRounds(groups.reduce(function(mn, g){ return Math.min(mn, g.length); }, ids.length), r)));
   const nM = groups.reduce(function(sum, g){ return sum + rounds * Math.floor(g.length / 4); }, 0);
   return showConfirm('Créer ' + rounds + ' rondes (' + nM + ' matchs' + (k > 1 ? ', ' + k + ' groupes' : '') + ') pour « ' + d.name + ' » ?' + tournRotEvenTxt(groups, rounds) + ' Tu pourras recommencer tant qu\'aucun score n\'est entré.', async function(){
     if(tournMatches(divId).length){ showToast('Les rondes sont déjà créées', true); return; }
@@ -15704,8 +15732,8 @@ function tournPlanFor(t, d, n){
   const r = tournDivRules(t, d), out = { pool: 0, bracket: 0, q: 0, pools: [] };
   if(n < 2) return out;
   if(tournIsRot(r)){
-    const k = tournRotGroupCount(n, r), base = Math.floor(n / k), extra = n % k;
-    for(let i = 0; i < k; i++){ const sz = base + (i < extra ? 1 : 0); out.pools.push(sz); out.pool += sz >= 4 ? tournRotRounds(sz, r) * Math.floor(sz / 4) : 0; }
+    const sizes = tournRotSizes(n, tournRotGroupCount(n, r)), small = Math.min.apply(null, sizes);
+    sizes.forEach(function(sz){ out.pools.push(sz); out.pool += sz >= 4 ? tournRotRounds(small, r) * Math.floor(sz / 4) : 0; });
     return out;
   }
   if(r.format === 'round_robin'){ out.pool = n * (n - 1) / 2; out.pools = [n]; if(!r.rr_final) return out;
