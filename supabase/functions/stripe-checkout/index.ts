@@ -87,13 +87,15 @@ export function teamLines(pay: any, team: any, ranks: number[] = [1, 1]) {
   const dual = !!(a && b && a !== b), multi = !!multiNorm(pay.multi), unit = pay.unit === 'player' || multi ? 'player' : 'team';
   const solo = !team.p2_name;
   const payers = unit === 'player' && !solo ? [team.member, team.member2] : [team.member];
-  const lines: { label: string; cents: number; qty: number }[] = [];
+  // Une ligne par joueur (prix par joueur), ou une seule ligne pour l'équipe (prix par équipe), avec le nom.
+  const lines: { label: string; cents: number; qty: number; who: string }[] = [];
   payers.forEach((m, i) => {
     const r = multi ? (ranks[i] || 1) : 1;
-    const cents = playerCents(pay, m, r);
-    const label = [dual ? (m === false ? 'non-membre' : 'membre') : '', r > 1 ? r + 'e catégorie' : ''].filter(Boolean).join(', ');
-    const g = lines.find((x) => x.label === label && x.cents === cents);
-    if (g) g.qty++; else lines.push({ label, cents, qty: 1 });
+    const cents = playerCents(pay, m, r), full = playerCents(pay, m, 1);
+    const who = unit === 'player' || solo ? String((i ? team.p2_name : team.p1_name) || 'Joueur') : `${team.p1_name} et ${team.p2_name}`;
+    const rank = !multi ? '' : r > 1 && cents < full ? `rabais ${r}e catégorie, au lieu de ${(full / 100).toFixed(2).replace('.', ',')} $` : '1re catégorie, plein prix';
+    const label = [dual ? (m === false ? 'non-membre' : 'membre') : '', rank].filter(Boolean).join(' · ');
+    lines.push({ label, cents, qty: 1, who });
   });
   return lines;
 }
@@ -210,11 +212,11 @@ Deno.serve(async (req) => {
       if (credit) {
         const bal = ls.reduce((s, l) => s + l.cents * l.qty, 0) - credit;
         if (bal <= 0) return json({ error: x.paid ? alreadyPaid : 'Aucun solde à payer.' }, 409);
-        ls = [{ label: 'solde', cents: bal, qty: 1 }];
+        ls = [{ label: 'solde à payer (tarif ou rang de catégorie modifié)', cents: bal, qty: 1, who: x.p2_name ? `${x.p1_name} et ${x.p2_name}` : x.p1_name }];
         balanceIds.push(x.id);
       }
       for (const l of ls) {
-        line_items[n++] = { quantity: l.qty, price_data: { currency: 'cad', unit_amount: l.cents, product_data: { name: `${t.name} · ${divName(x.division_id)}` + (l.label ? ` (${l.label})` : ''), description: x.p2_name ? `${x.p1_name} et ${x.p2_name}` : x.p1_name } } };
+        line_items[n++] = { quantity: l.qty, price_data: { currency: 'cad', unit_amount: l.cents, product_data: { name: `${divName(x.division_id)} · ${l.who}`, description: [t.name, l.label ? l.label.charAt(0).toUpperCase() + l.label.slice(1) : ''].filter(Boolean).join(' · ') } } };
         cents += l.cents * l.qty;
         teamCents[x.id] = (teamCents[x.id] || 0) + l.cents * l.qty;
       }
