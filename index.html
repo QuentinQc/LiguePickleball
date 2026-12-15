@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 752">
+<meta name="app-build" content="Version 753">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -17069,12 +17069,12 @@ function openTournDivForm(tid, divId){
       ${tournField(`<span id="tdMaxLbl">${tournDivSolo(r) ? 'Joueurs max.' : 'Équipes max.'}</span>`, tournStepper('tdMax', v.max_teams || 12, 2, 64), 'Une fois le maximum atteint, les nouvelles inscriptions vont en liste d\'attente.')}
     </div>`;
   const catGrp = `    <div class="tn-grp"><div class="tn-grp-t">3. La catégorie</div>
-      ${tournField('Nom', `<input id="tdName" maxlength="60" value="${escapeHTML(v.name || '')}" placeholder="Mixte 3.5">`)}
-      ${tournField('Genre', tournSeg('tdGender', [['mixte','Mixte'],['hommes','Hommes'],['femmes','Femmes'],['ouvert','Ouvert']], v.gender || 'mixte'))}
+      ${tournField('Genre', tournSeg('tdGender', [['mixte','Mixte'],['hommes','Hommes'],['femmes','Femmes'],['ouvert','Ouvert']], v.gender || 'mixte', 'tournDivAutoName'))}
       <div class="tn-row2">
-        ${tournField('Niveau', `<input id="tdLevel" maxlength="20" value="${escapeHTML(v.level || '')}" placeholder="Tous">`)}
-        ${tournField('Âge', `<input id="tdAge" maxlength="20" value="${escapeHTML(v.age || '')}" placeholder="Tous">`)}
+        ${tournField('Niveau', `<input id="tdLevel" maxlength="20" value="${escapeHTML(v.level || '')}" placeholder="Tous" oninput="tournDivAutoName()">`)}
+        ${tournField('Âge', `<input id="tdAge" maxlength="20" value="${escapeHTML(v.age || '')}" placeholder="Tous" oninput="tournDivAutoName()">`)}
       </div>
+      ${tournField('Nom', `<input id="tdName" maxlength="60" value="${escapeHTML(v.name || '')}" placeholder="Mixte 3.5" data-auto="${v.name ? '0' : '1'}" oninput="tournDivNameInput(this)">`, 'Proposé selon tes choix. Tu peux le changer.')}
       ${tournWhenPickHTML(t, d)}
       ${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}
     </div>`;
@@ -17116,7 +17116,7 @@ function openTournDivForm(tid, divId){
   setModal({ kind:'content', title: d ? 'Modifier la catégorie' : 'Ajouter une catégorie', htmlContent: html });
   TD_FORM_N = d ? (TTEAMS || []).filter(function(x){ return x.division_id === d.id && x.status === 'registered'; }).length : 0;
   render();
-  setTimeout(function(){ tournDivMinVis(); tournWhenUpd(); }, 0);
+  setTimeout(function(){ tournDivMinVis(); tournWhenUpd(); tournDivAutoName(); }, 0);
 }
 // Matchs garantis : cache les réglages que l'app choisit elle-même et explique la structure retenue.
 var TD_FORM_N = 0;
@@ -17255,8 +17255,24 @@ function tournModePick(m){
   else if(f === 'rotation') f = TD_LAST_FMT || 'pools_ko';
   if(fe) fe.value = f;
   if(cards){ cards.style.display = m === 'rotation' ? 'none' : ''; cards.querySelectorAll('button').forEach(function(b){ const on = (b.getAttribute('onclick') || '').indexOf("'" + f + "'") !== -1; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }); }
-  tournDivFmt(f); tournDivSum();
+  tournDivFmt(f); tournDivSum(); tournDivAutoName();
   try{ tdpgSecVis(); }catch(e){}
+}
+// Nom proposé à la création : Simple, genre, niveau, âge (« Tous » ou vide : omis). Un nom tapé à la main n'est plus touché.
+var TOURN_NAME_G = { hommes:'Homme', femmes:'Femme', mixte:'Mixte', ouvert:'Open' };
+function tournDivAutoNameOf(mode, gender, level, age){
+  const clean = function(x){ x = String(x || '').trim().replace(/\s+/g, ' '); return /^tou(s|tes)$/i.test(x) ? '' : x; };
+  const parts = [mode === 'single' ? 'Simple' : '', TOURN_NAME_G[gender || 'mixte'] || '', clean(level), clean(age)].filter(Boolean);
+  return (parts.join(' ') + (mode === 'rotation' ? ' (partenaires qui changent)' : '')).slice(0, 60);
+}
+function tournDivAutoName(){
+  const el = document.getElementById('tdName'); if(!el || el.getAttribute('data-auto') !== '1') return;
+  el.value = tournDivAutoNameOf(tfVal('tdMode') || 'double', tfVal('tdGender'), tfVal('tdLevel'), tfVal('tdAge'));
+}
+function tournDivNameInput(el){
+  const own = !!String(el.value || '').trim();
+  el.setAttribute('data-auto', own ? '0' : '1');
+  if(!own) tournDivAutoName();
 }
 function tournPlayPick(){ tournPlayLbls(tfVal('tdFormat') || 'pools_ko'); tournDivMinVis(); tournDivSum(); }
 function tournPlayLbls(f){
