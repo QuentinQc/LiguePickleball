@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 754">
+<meta name="app-build" content="Version 755">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -17944,10 +17944,18 @@ function trPayDetail(pay0, groups){
   if(!pay0 || !pay0.dual) return groups.length && groups[0].n > 1 && groups[0].unit ? groups[0].n + ' × ' + tournMoney(groups[0].unit) : '';
   return groups.map(function(g){ return g.n + ' ' + (g.member === false ? 'non-membre' : 'membre') + (g.n > 1 ? 's' : '') + ' × ' + tournMoney(g.unit); }).join(' + ');
 }
-function trTariffHTML(pay0, cur, onclick, label, no){
+// Prix montré sous Membre / Non-membre : en simple, en double, ou les deux selon les catégories choisies.
+function trTariffPx(pay0, m, mix){
+  const unit = pay0.unit === 'player' ? ' par joueur' : '';
+  if(!mix || !mix.s) return tournMoney(tournPrice(pay0, m)) + unit;
+  const sg = tournMoney(tournPrice(pay0, m, 1, true));
+  return mix.d ? sg + ' en simple · ' + tournMoney(tournPrice(pay0, m)) + ' en double' + unit : sg;
+}
+function trTariffMix(R){ const pk = trPicked(R); return { s: pk.some(function(d){ return trSoloDiv(d) === 'single'; }), d: pk.some(function(d){ return trSoloDiv(d) !== 'single'; }) }; }
+function trTariffHTML(pay0, cur, onclick, label, no, mix){
   const noHTML = no && cur === true ? `<label class="tr-mno"><span>Numéro de membre${no.opt ? ' <em>(si tu le connais)</em>' : ''}</span><input id="${no.id}" inputmode="text" autocomplete="off" maxlength="30" value="${escapeHTML(no.val || '')}" oninput="${no.set}" placeholder="Ex. : 1234"><small class="tr-mno-h">Le centre vérifie les numéros. Un numéro invalide entraîne le tarif non-membre.</small></label>` : '';
   return `<div class="tr-member"><div class="tn-k" style="margin:0 0 8px;">${label}</div>
-    <div class="tr-member-opts"><button type="button" class="${cur === true ? 'on' : ''}" aria-pressed="${cur === true}" onclick="${onclick}(true)"><b>Membre</b><span>${escapeHTML(tournMoney(tournPrice(pay0, true)))}${pay0.unit === 'player' ? ' par joueur' : ''}</span></button><button type="button" class="${cur === false ? 'on' : ''}" aria-pressed="${cur === false}" onclick="${onclick}(false)"><b>Non-membre</b><span>${escapeHTML(tournMoney(tournPrice(pay0, false)))}${pay0.unit === 'player' ? ' par joueur' : ''}</span></button></div>${noHTML}</div>`;
+    <div class="tr-member-opts"><button type="button" class="${cur === true ? 'on' : ''}" aria-pressed="${cur === true}" onclick="${onclick}(true)"><b>Membre</b><span>${escapeHTML(trTariffPx(pay0, true, mix))}</span></button><button type="button" class="${cur === false ? 'on' : ''}" aria-pressed="${cur === false}" onclick="${onclick}(false)"><b>Non-membre</b><span>${escapeHTML(trTariffPx(pay0, false, mix))}</span></button></div>${noHTML}</div>`;
 }
 // Étape 2 : ton tarif, puis un partenaire (et son tarif) par catégorie en équipe.
 function trPartnersHTML(R, p){
@@ -17964,7 +17972,7 @@ function trPartnersHTML(R, p){
     </section>`;
   }).join('');
   const solo = trPicked(R).filter(tournDivSolo);
-  return `${dual ? `<section class="tr-pcard tr-me">${trTariffHTML(pay0, R.member, 'trMember', 'Ton tarif', trMyNo(R))}<p class="small" style="color:var(--muted);margin:6px 2px 10px;">Membre chez ${escapeHTML(p.organization || 'l\'organisateur')} : le statut est vérifié au paiement.</p></section>` : ''}
+  return `${dual ? `<section class="tr-pcard tr-me">${trTariffHTML(pay0, R.member, 'trMember', 'Ton tarif', trMyNo(R), trTariffMix(R))}<p class="small" style="color:var(--muted);margin:6px 2px 10px;">Membre chez ${escapeHTML(p.organization || 'l\'organisateur')} : le statut est vérifié au paiement.</p></section>` : ''}
     <p class="tr-lead">Ta place est réservée dès l'inscription : c'est toi qui inscris l'équipe. Ton partenaire n'a rien à confirmer : avec son courriel, il ou elle reçoit l'horaire et les appels de match dans Dinkeo.</p>
     ${cards}
     ${solo.length ? `<p class="small" style="color:var(--muted);margin:4px 2px 0;">${escapeHTML(solo.map(function(d){ return d.name; }).join(', '))} : inscription individuelle, pas de partenaire à indiquer.</p>` : ''}
@@ -18043,7 +18051,7 @@ function trReviewHTML(R, p){
   const fullPrice = multi ? Math.round(payers.reduce(function(s0, o){ return s0 + tournPrice(pay0, o.m, 1, o.s); }, 0) * 100) / 100 : 0;
   const save = multi ? Math.round((fullPrice - total) * 100) / 100 : 0;
   return `<div class="tr-revs">${rows}</div>
-    ${askMe ? trTariffHTML(pay0, R.member, 'trMember', 'Ton tarif', trMyNo(R)) : ''}
+    ${askMe ? trTariffHTML(pay0, R.member, 'trMember', 'Ton tarif', trMyNo(R), trTariffMix(R)) : ''}
     ${total && !needMe ? `<div class="tr-total"><span>Total à payer après l'inscription</span><b>${escapeHTML(tournMoney(total))}</b>${save > 0 ? `<span class="tr-save">Rabais multi-catégories : ${escapeHTML(tournMoney(save))} de moins que le plein prix (${escapeHTML(tournMoney(fullPrice))})</span>` : ''}<small>${detail ? escapeHTML(detail) + ' · ' : ''}${p.stripe ? 'par carte, juste après l\'inscription.' : pay0.url ? 'sur ' + escapeHTML(tournPayHost(pay0.url) || 'le site de l\'organisateur') + ', le lien t\'est donné à la fin.' : 'l\'organisateur t\'indiquera comment payer.'}</small></div>` : ''}
     <p class="tr-consent">En confirmant, ton nom et ton courriel (et ceux de tes partenaires) sont transmis à ${escapeHTML(p.organization || 'l\'organisateur')} pour gérer le tournoi.</p>
     ${trFootHTML('<button type="button" class="btn btn-secondary" onclick="trBack()">Retour</button>', `<button type="button" class="btn btn-primary" ${R.busy || needMe ? 'disabled' : ''} onclick="tournRegSubmit()">${R.busy ? 'Inscription en cours…' : needMe ? 'Choisis ton tarif' : p.stripe && total ? 'Confirmer et payer ' + escapeHTML(tournMoney(total) + tournTaxSfx(pay0)) : 'Confirmer mon inscription'}</button>`)}`;
