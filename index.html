@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 743">
+<meta name="app-build" content="Version 744">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -9457,6 +9457,26 @@ function finalizeSession(session){
         pl.groupId = g.id;
       });
     });
+    // Correction d'une soirée (V744) : seuls les groupes dont les scores ont changé sont recalculés.
+    // Entre deux groupes inchangés, on garde les montées et descentes de la première clôture
+    // (même si la règle a changé depuis).
+    if(session.origMovements && session.reopenScores){
+      const changedG = {};
+      sorted.forEach(function(g){ const gd = (session.groupsData || []).find(function(x){ return x.groupId === g.id; }); if(session.reopenScores[g.id] !== groupScoreSignature(gd)) changedG[g.id] = true; });
+      const touches = function(m){ return !!(changedG[m.fromGroupId] || changedG[m.toGroupId]); };
+      const keep = movements.filter(touches), taken = {};
+      keep.forEach(function(m){ taken[m.playerId] = 1; });
+      session.origMovements.forEach(function(m){
+        if(touches(m) || taken[m.playerId] || idx[m.toGroupId] === undefined || start[m.playerId] !== m.fromGroupId) return;
+        keep.push(m); taken[m.playerId] = 1;
+      });
+      movements.length = 0; keep.forEach(function(m){ movements.push(m); });
+      DATA.players.forEach(function(p){
+        if(start[p.id] === undefined) return;
+        const m = keep.find(function(x){ return x.playerId === p.id; });
+        p.groupId = m ? m.toGroupId : start[p.id];
+      });
+    }
     session.loanTransfers = loanTransfers;
   }
 
@@ -9475,6 +9495,7 @@ function finalizeSession(session){
   delete session.closeOrder;
 
   session.movements = movements;
+  delete session.origMovements;
   session.status = 'closed';
   // Ordre donné par cette clôture : à la prochaine correction, on saura quelles places
   // l'organisateur a changées à la main (et seulement celles-là seront reprises).
@@ -25977,6 +25998,8 @@ function reopenLadderSession(sessionId){
       pl.rating = Math.round(((typeof pl.rating==='number'?pl.rating:RATING_DEFAULT) - s.ratingDeltas[pid]) * 1000) / 1000;
       pl.ratingGames = Math.max(0, (typeof pl.ratingGames==='number'?pl.ratingGames:0) - ((s.ratingGamesDeltas && typeof s.ratingGamesDeltas[pid]==='number') ? s.ratingGamesDeltas[pid] : 1));
     });
+    // Montées et descentes de cette clôture : gardées pour les groupes dont les scores ne changeront pas.
+    if(exact && s.movements) s.origMovements = s.movements.slice(); else delete s.origMovements;
     delete s.standingsByGroup; delete s.movements; delete s.loanTransfers; delete s.ratingDeltas; delete s.ratingGamesDeltas; delete s.preSnapshot;
     clearMatchRatingDetail(s);
     s.status = 'open';
