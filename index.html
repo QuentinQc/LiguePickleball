@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 748">
+<meta name="app-build" content="Version 749">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -16192,7 +16192,7 @@ function tournDayEstimate(t){
   return { rows: rows, matches: matches, minutes: minutes, courts: tournCourts(t).length, span: span, start: start, end: end, finish: start != null ? start + span : null };
 }
 function tournCardsHTML(t, divs, hours, courts, regTxt){
-  const est = tournDayEstimate(t);
+  const est = tournDayEstimate(t), ds0 = tournDaysSummary(t, est);
   const pl0 = tournPeriodLast(t, est);
   if(pl0){ est.finish = pl0.fin; if(est.end != null && pl0.st >= est.end) est.end = null; }
   const late = est.finish != null && est.end != null && est.finish > est.end;
@@ -16207,21 +16207,22 @@ function tournCardsHTML(t, divs, hours, courts, regTxt){
         + (est.matches && est.finish != null ? ' · fin estimée <b class="' + (late ? 'tn-warn-t' : 'tn-ok-t') + '">' + (pl0 && pl0.day ? pl0.day : '') + tournHm(est.finish) + '</b>' : ''), late || !est.courts)
     + card(`openTournFormatsInfo('${t.id}')`, 'Formules',
       est.matches ? est.matches + ' matchs prévus' : 'Aucune catégorie',
-      divs.length ? divs.length + ' catégorie' + (divs.length > 1 ? 's' : '') + (est.matches ? ' · ≈ ' + tournFmtMin(est.span) + ' sur ' + (est.courts || 1) + ' terrain' + ((est.courts || 1) > 1 ? 's' : '') : '') : 'Ajoute une catégorie pour commencer', false)
+      divs.length ? divs.length + ' catégorie' + (divs.length > 1 ? 's' : '') + (est.matches && ds0 ? '<br>' + escapeHTML(tournDaysShort(ds0)) : est.matches ? ' · ≈ ' + tournFmtMin(est.span) + ' sur ' + (est.courts || 1) + ' terrain' + ((est.courts || 1) > 1 ? 's' : '') : '') : 'Ajoute une catégorie pour commencer', false)
     + card(`openTournRegInfo('${t.id}')`, 'Inscriptions',
       escapeHTML(regTxt),
       reg.length + (cap ? ' / ' + cap : '') + ' équipe' + ((cap || reg.length) > 1 ? 's' : '') + (wait ? ' · ' + wait + ' en attente' : '') + (todo ? '<br><span class="tn-warn-t">' + escapeHTML(todo) + '</span>' : '<br>Tout est en ordre'), !!todo);
 }
 function openTournDayInfo(tid){
   const t = tournById(tid); if(!t) return;
-  const est = tournDayEstimate(t);
+  const est = tournDayEstimate(t), ds = tournDaysSummary(t, est);
   const pl = tournPeriodLast(t, est);
   if(pl){ est.finish = pl.fin; if(est.end != null && pl.st >= est.end) est.end = null; }
   const late = est.finish != null && est.end != null && est.finish > est.end;
   const rows = est.rows.map(function(x){ return `<tr><td><b>${escapeHTML(x.d.name)}</b><small>${x.guess ? 'si complète (' + x.n + ' équipes)' : x.reg + (x.reg > 1 ? ' équipes inscrites' : ' équipe inscrite')}</small></td><td class="num">${x.plan.pool + x.plan.bracket}</td><td class="num">${(function(){ const f = tournDivFinish(t, est, x); return f != null && x.plan.pool + x.plan.bracket ? 'vers ' + tournHm(f) : '—'; })()}</td></tr>`; }).join('');
   const html = `<div class="tn-info">
     <div class="tn-info-big ${late ? 'warn' : ''}">${est.finish != null && est.matches ? 'Fin estimée ' + (pl && pl.day ? pl.day : '') + 'vers ' + tournHm(est.finish) : est.matches ? '≈ ' + tournFmtMin(est.span) + ' de tournoi' : 'Pas encore de matchs prévus'}</div>
-    <p class="small">${est.start != null ? 'Début à ' + tournHm(est.start) + (est.end != null ? ', fin prévue à ' + tournHm(est.end) : '') + '. ' : ''}${est.matches} matchs joués en même temps sur ${est.courts || 1} terrain${(est.courts || 1) > 1 ? 's' : ''} : environ ${tournFmtMin(est.span)} de tournoi, changements de terrain compris.</p>
+    <p class="small">${est.start != null ? 'Début à ' + tournHm(est.start) + (est.end != null ? ', fin prévue à ' + tournHm(est.end) : '') + '. ' : ''}${ds ? est.matches + ' matchs sur ' + (est.courts || 1) + ' terrain' + ((est.courts || 1) > 1 ? 's' : '') + ' sur ' + ds.days.length + ' journées, changements de terrain compris.' : est.matches + ' matchs joués en même temps sur ' + (est.courts || 1) + ' terrain' + ((est.courts || 1) > 1 ? 's' : '') + ' : environ ' + tournFmtMin(est.span) + ' de tournoi, changements de terrain compris.'}</p>
+    ${tournDaysHTML(t, ds)}
     ${late ? `<div class="tn-note tn-note-warn">Le tournoi risque de dépasser l'heure de fin d'environ <b>${tournFmtMin(est.finish - est.end)}</b>. Pistes : ajouter des terrains, passer des matchs à 11 points, réduire la taille des poules ou finir en 1 match au lieu de 2 de 3.</div>` : ''}
     ${!est.courts ? `<div class="tn-note tn-note-warn">Aucun terrain n'est configuré : la file d'attente ne pourra appeler aucun match.</div>` : ''}
     ${tournPeriodEstimateHTML(t, est)}
@@ -16257,9 +16258,42 @@ function tournPeriodEstimateHTML(t, est){
     return `<div class="tn-info-row" style="cursor:default;"><span><b>${escapeHTML(tournPeriodTitle(t, p.key))}</b><small>${escapeHTML(names)}</small></span><span class="tn-info-r"><b class="${late ? 'tn-warn-t' : ''}" style="font-size:16px;">${fin != null ? tournHm(st) + ' → ' + tournHm(fin) : tournFmtMin(Math.ceil(mins * 1.15 / courts))}</b><em>${late ? 'déborde' : 'fin estimée'}</em></span></div>`;
   }).join('')}</div>`;
 }
+// Tournoi de plusieurs jours : durée de chaque journée, de la première heure de début à la dernière fin estimée.
+function tournDaysSummary(t, est){
+  const days = tournDaysOf(t); if(days.length < 2) return null;
+  const per = tournPeriods(t), out = [];
+  days.forEach(function(day){
+    const ps = per.filter(function(p){ return p.day === day; });
+    let st = null, fin = null, late = false, n = 0, m = 0;
+    ps.forEach(function(p, i){
+      const rows = est.rows.filter(function(x){ return tournDivPeriod(t, x.d) === p.key; });
+      const s0 = tournParseTime(p.start); if(!rows.length || s0 == null) return;
+      const f = s0 + tournSimSpan(t, rows);
+      n += rows.length; m += rows.reduce(function(a, x){ return a + x.plan.pool + x.plan.bracket; }, 0);
+      if(st == null || s0 < st) st = s0;
+      if(fin == null || f > fin) fin = f;
+      const nx = ps[i + 1], ns = nx ? tournParseTime(nx.start) : null;
+      if(ns != null && f > ns) late = true;
+    });
+    if(n) out.push({ day: day, st: st, fin: fin, span: fin - st, divs: n, matches: m, late: late });
+  });
+  if(!out.length) return null;
+  return { days: out, none: est.rows.filter(function(x){ return !tournDivPeriod(t, x.d); }) };
+}
+// « samedi ≈ 9 h 30 · dimanche ≈ 6 h 00 »
+function tournDaysShort(ds){
+  return ds.days.map(function(x){ return tournDayName(x.day).split(' ')[0].toLowerCase() + ' ≈ ' + tournFmtMin(x.span); }).join(' · ');
+}
+function tournDaysHTML(t, ds){
+  if(!ds) return '';
+  const nn = ds.none.length;
+  return `<div class="tn-info-k">Par journée</div><div class="tn-info-list">${ds.days.map(function(x){
+    return `<div class="tn-info-row" style="cursor:default;"><span><b>${escapeHTML(tournDayName(x.day))}</b><small>${tournHm(x.st)} → ${tournHm(x.fin)} · ${x.divs} catégorie${x.divs > 1 ? 's' : ''} · ${x.matches} match${x.matches > 1 ? 's' : ''}</small></span><span class="tn-info-r"><b class="${x.late ? 'tn-warn-t' : ''}" style="font-size:16px;">≈ ${tournFmtMin(x.span)}</b><em>${x.late ? 'déborde' : 'de jeu'}</em></span></div>`;
+  }).join('')}${nn ? `<button type="button" class="tn-info-row" onclick="closeModal();openTournDivForm('${t.id}','${ds.none[0].d.id}')"><span><b class="tn-warn-t">Sans journée</b><small>${escapeHTML(ds.none.map(function(x){ return x.d.name; }).join(', '))}</small></span><span class="tn-info-r"><b style="font-size:16px;">${nn}</b><em>choisis leur heure</em></span></button>` : ''}</div>`;
+}
 function openTournFormatsInfo(tid){
   const t = tournById(tid); if(!t) return;
-  const est = tournDayEstimate(t);
+  const est = tournDayEstimate(t), ds = tournDaysSummary(t, est);
   const rows = est.rows.map(function(x){
     const r = tournDivRules(t, x.d), stage = { setup: 'À préparer', pools: 'Poules en cours', bracket: 'Tableau en cours', done: 'Terminée' }[x.d.stage || 'setup'];
     const detail = [x.plan.pools.length > 1 ? x.plan.pools.length + ' poules (' + x.plan.pools.join(', ') + ' équipes)' : x.plan.pool ? 'une poule de ' + x.n : '', x.plan.pool ? x.plan.pool + (x.plan.pool > 1 ? ' matchs de poule' : ' match de poule') : '', x.plan.bracket ? x.plan.bracket + (x.plan.bracket > 1 ? ' matchs de tableau' : ' match de tableau') + (x.plan.q && r.format !== 'double_elim' ? ' (' + x.plan.q + ' qualifiés)' : '') : ''].filter(Boolean).join(' · ');
@@ -16267,7 +16301,9 @@ function openTournFormatsInfo(tid){
   }).join('');
   const html = `<div class="tn-info">
     <div class="tn-info-big">${est.matches} matchs prévus</div>
-    <p class="small">≈ ${tournFmtMin(est.span)} de tournoi sur ${est.courts || 1} terrain${(est.courts || 1) > 1 ? 's' : ''}. Touche une catégorie pour changer sa formule.</p>
+    <p class="small">${ds ? ds.days.length + ' journées sur ' : '≈ ' + tournFmtMin(est.span) + ' de tournoi sur '}${est.courts || 1} terrain${(est.courts || 1) > 1 ? 's' : ''}. Touche une catégorie pour changer sa formule.</p>
+    ${tournDaysHTML(t, ds)}
+    ${ds ? '<div class="tn-info-k">Par catégorie</div>' : ''}
     <div class="tn-info-list">${rows || '<p class="small">Aucune catégorie.</p>'}</div>
     ${tournRole(tid) !== 'scorer' ? `<div class="tn-form-acts"><span style="flex:1"></span><button type="button" class="btn btn-primary" onclick="closeModal();openTournDivForm('${tid}')">+ Ajouter une catégorie</button></div>` : ''}
   </div>`;
