@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 749">
+<meta name="app-build" content="Version 750">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -13196,12 +13196,12 @@ function openTournPaySheet(tid){
         <div class="tpf-h"><b>Je veux recevoir</b><small>Entre ce que le centre veut garder : Dinkeo calcule le prix à afficher. Visible par toi seulement.</small></div>
         <div class="tpf-in"><label><input id="tpNet" inputmode="decimal" maxlength="8" placeholder="40" oninput="tpsNetLive()" onkeydown="if(event.key==='Enter') tpsNetApply()"><span id="tpNetLbl">$ net</span></label>
         <label id="tpNetNmWrap" style="${dual ? '' : 'display:none;'}"><input id="tpNetNm" inputmode="decimal" maxlength="8" placeholder="50" oninput="tpsNetLive()" onkeydown="if(event.key==='Enter') tpsNetApply()"><span id="tpNetNmLbl">$ net</span></label></div>
-        <label class="notif-row tpf-tax"><span><strong>Le centre remet la TPS et la TVQ</strong><span class="small">Le prix affiché inclut alors les taxes (5 % + 9,975 %), et « Reçu » les retire.</span></span><input type="checkbox" id="tpTax" ${x.tax ? 'checked' : ''} onchange="tpsSync()"></label>
+        <label class="notif-row tpf-tax"><span><strong>Ajouter la TPS et la TVQ au paiement</strong><span class="small">Stripe ajoute 5 % + 9,975 % au prix, à la caisse. Le prix que tu entres est alors avant taxes. Le centre doit être inscrit aux taxes.</span></span><input type="checkbox" id="tpTax" ${x.tax ? 'checked' : ''} onchange="tpsSync()"></label>
         <div id="tpNetRes" class="tpf-res"></div>
         <div class="tpf-h tpf-sub"><b>Ce que reçoit le centre</b><small>Frais Stripe : 2,9 % + 0,30 $ par paiement (carte canadienne).</small></div>
         <div id="tpFeesRows"></div>
         <p class="tpf-note" id="tpTaxNote"></p>
-        <p class="tpf-note">Le joueur voit seulement le prix tout compris. Au Québec, on ne peut pas ajouter des frais de carte à part.</p>
+        <p class="tpf-note" id="tpAllIn">Le joueur voit seulement le prix tout compris. Au Québec, on ne peut pas ajouter des frais de carte à part.</p>
       </div></div>
       <div id="tpLink" style="margin:12px 0 0;${x.stripe || !x.url ? 'display:none;' : ''}">
       ${tournField('<span id="tpUrlLbl">' + (dual ? 'Lien de paiement (membres)' : 'Lien de paiement') + '</span>', `<input id="tfPayUrl" type="url" maxlength="400" value="${escapeHTML(x.url || '')}" placeholder="https://…" oninput="tpsSync()">`, 'La page où on paie, sur le site du Centre par exemple.')}
@@ -13234,7 +13234,7 @@ function tpsSync(){
   const a = num('tfPayAmt'), b = dual ? num('tfPayAmtNm') : 0;
   if(!a && !b){ pv.innerHTML = '<span class="tn-k">Aperçu</span><p>Entre un prix pour voir ce que verront les joueurs.</p>'; return; }
   const lk = function(id){ const u = tfVal(id); return u ? (/^https?:\/\//i.test(u) ? u : 'https://' + u) : null; };
-  const pay = tournPay({ pay: { amount: a || b, amount_nm: a && b && a !== b ? b : null, unit: unit, url: lk('tfPayUrl'), url_nm: dual ? lk('tfPayUrlNm') : null, multi: tpsMultiRead() } });
+  const pay = tournPay({ pay: { amount: a || b, amount_nm: a && b && a !== b ? b : null, unit: unit, url: lk('tfPayUrl'), url_nm: dual ? lk('tfPayUrlNm') : null, multi: tpsMultiRead(), stripe: card, tax: card && tpsTax() } });
   const mpv = document.getElementById('tpMuPv');
   if(mpv){
     if(!muOn) mpv.innerHTML = '';
@@ -13267,13 +13267,14 @@ function tpsMultiRead(){
 // Stripe Canada : 2,9 % + 0,30 $ par paiement réussi (carte canadienne), frais arrondis au cent.
 const STRIPE_PCT = 0.029, STRIPE_FIXED_C = 30;
 function stripeFeeC(c){ return c > 0 ? Math.round(c * STRIPE_PCT) + STRIPE_FIXED_C : 0; }
-// Taxes du Québec (TPS 5 % + TVQ 9,975 %), seulement si l'organisateur coche la case : le prix payé les inclut.
-const QC_TAX = 1.14975;
-function taxInC(c, tax){ return tax && c > 0 ? c - Math.round(c / QC_TAX) : 0; }
-function stripeNetC(c, tax){ return c - stripeFeeC(c) - taxInC(c, tax); }
-// Plus petit montant payé (en cents) qui laisse au moins netC au centre (après frais, et taxes si tax).
+// Taxes du Québec (TPS 5 % + TVQ 9,975 %), seulement si l'organisateur coche la case : Stripe les ajoute
+// au prix à la caisse. Le prix entré est donc avant taxes ; les frais Stripe portent sur le total avec taxes.
+function taxOnC(c, tax){ return tax && c > 0 ? Math.round(c * 0.05) + Math.round(c * 0.09975) : 0; }
+// Ce qui reste au centre pour un prix c (avant taxes) : le prix, moins les frais Stripe sur le total payé.
+function stripeNetC(c, tax){ return c - stripeFeeC(c + taxOnC(c, tax)); }
+// Plus petit prix (en cents, avant taxes si tax) qui laisse au moins netC au centre.
 function stripeGrossC(netC, tax){
-  let c = Math.ceil((netC + STRIPE_FIXED_C) / ((tax ? 1 / QC_TAX : 1) - STRIPE_PCT));
+  let c = Math.ceil((netC + STRIPE_FIXED_C) / (1 - STRIPE_PCT * (tax ? 1.14975 : 1)));
   while(c > 1 && stripeNetC(c - 1, tax) >= netC) c--;
   while(stripeNetC(c, tax) < netC) c++;
   return c;
@@ -13313,14 +13314,15 @@ function tpsFeesRender(dual, unit){
   if(lb) lb.textContent = '$ net ' + (dual ? 'membre, ' : '') + per;
   if(lbn) lbn.textContent = '$ net non-membre, ' + per;
   const tax = tpsTax(), tn = document.getElementById('tpTaxNote');
-  if(tn) tn.textContent = tax ? '« Reçu » : ce qui reste au centre après les frais Stripe et les taxes à remettre. Estimation : le centre reste responsable de ses prix et de ses taxes.' : '« Reçu » : montant versé au centre après les frais Stripe, avant toute taxe qu\'il aurait à remettre. Le centre est responsable de ses prix et de ses taxes.';
+  if(tn) tn.textContent = tax ? '« Payé » : prix + TPS et TVQ ajoutées par Stripe. « Reçu » : ce qui reste au centre après les frais Stripe et les taxes à remettre. Estimation : le centre reste responsable de ses prix et de ses taxes.' : '« Reçu » : montant versé au centre après les frais Stripe, avant toute taxe qu\'il aurait à remettre. Le centre est responsable de ses prix et de ses taxes.';
+  const ai = document.getElementById('tpAllIn'); if(ai) ai.textContent = tax ? 'Le joueur voit le prix suivi de « + taxes ». Les frais de carte restent dans le prix : au Québec, on ne peut pas les ajouter à part.' : 'Le joueur voit seulement le prix tout compris. Au Québec, on ne peut pas ajouter des frais de carte à part.';
   tpsNetLive();
   const cs = tpsCases(dual, unit);
   box.classList.toggle('tpf-tx', tax);
   if(!cs.length){ box.innerHTML = '<p class="tpf-empty">Entre un prix pour voir les frais et ce que reçoit le centre.</p>'; return; }
   box.innerHTML = `<div class="tpf-t"><span></span><span>Payé</span><span>Frais</span>${tax ? '<span>Taxes</span>' : ''}<span>Reçu</span></div>` + cs.map(function(x){
-    const fee = stripeFeeC(x[1]), tx = taxInC(x[1], tax), net = x[1] - fee - tx;
-    return `<div class="tpf-r"><span>${escapeHTML(x[0])}${x[2] === 2 ? `<small>${tpsFmt(Math.floor(net / 2))} par joueur</small>` : ''}</span><span>${tpsFmt(x[1])}</span><span class="f">−${tpsFmt(fee)}</span>${tax ? `<span class="f">−${tpsFmt(tx)}</span>` : ''}<b>${tpsFmt(net)}</b></div>`;
+    const tx = taxOnC(x[1], tax), tot = x[1] + tx, fee = stripeFeeC(tot), net = tot - fee - tx;
+    return `<div class="tpf-r"><span>${escapeHTML(x[0])}${x[2] === 2 ? `<small>${tpsFmt(Math.floor(net / 2))} par joueur</small>` : ''}</span><span>${tpsFmt(tot)}</span><span class="f">−${tpsFmt(fee)}</span>${tax ? `<span class="f">−${tpsFmt(tx)}</span>` : ''}<b>${tpsFmt(net)}</b></div>`;
   }).join('');
 }
 function tpsTax(){ const el = document.getElementById('tpTax'); return !!(el && el.checked); }
@@ -13345,8 +13347,9 @@ function tpsNetLive(){
   const box = document.getElementById('tpNetRes'); if(!box) return;
   const r = tpsNetCalc();
   if(!r){ box.innerHTML = ''; return; }
-  const sub = '<small> ' + r.per + (r.tax ? ', taxes incluses' : '') + '</small>';
-  box.innerHTML = `<div class="tpf-pr">Prix à afficher${r.dual ? ' (membre / non-membre)' : ''}<b>${tpsFmt(r.p1)}${r.dual ? ' / ' + tpsFmt(r.p2) : ''}${sub}</b></div><button type="button" class="btn btn-secondary" onclick="tpsNetApply()">Utiliser ce prix</button>`;
+  const sub = '<small> ' + r.per + (r.tax ? ', avant taxes' : '') + '</small>';
+  const paid = r.tax ? '<small style="display:block;margin-top:2px;">Le joueur paiera ' + tpsFmt(r.p1 + taxOnC(r.p1, true)) + (r.dual ? ' / ' + tpsFmt(r.p2 + taxOnC(r.p2, true)) : '') + ' avec les taxes.</small>' : '';
+  box.innerHTML = `<div class="tpf-pr">Prix à entrer${r.dual ? ' (membre / non-membre)' : ''}<b>${tpsFmt(r.p1)}${r.dual ? ' / ' + tpsFmt(r.p2) : ''}${sub}</b>${paid}</div><button type="button" class="btn btn-secondary" onclick="tpsNetApply()">Utiliser ce prix</button>`;
 }
 function tpsNetApply(){
   const r = tpsNetCalc();
@@ -13354,7 +13357,7 @@ function tpsNetApply(){
   const put = function(id, c){ const el = document.getElementById(id); if(el) el.value = (c / 100).toFixed(2).replace('.', ','); };
   put('tfPayAmt', r.p1); if(r.dual) put('tfPayAmtNm', r.p2);
   tpsSync();
-  showToast('Prix ajusté : ' + tpsFmt(r.p1) + (r.dual ? ' (membre) et ' + tpsFmt(r.p2) + ' (non-membre)' : '') + ' ' + r.per + (r.tax ? ', taxes incluses' : ''));
+  showToast('Prix ajusté : ' + tpsFmt(r.p1) + (r.dual ? ' (membre) et ' + tpsFmt(r.p2) + ' (non-membre)' : '') + ' ' + r.per + (r.tax ? ', avant taxes' : ''));
 }
 function saveTournPay(tid){
   const t = tournById(tid); if(!t) return;
@@ -16454,7 +16457,7 @@ function tournPay(t){
   // Prix en simple (facultatif) : un joueur seul dans une catégorie en simple. Absent = même prix que les autres.
   const sa = x.single ? parseFloat(x.single.amount) : 0, sb = x.single ? parseFloat(x.single.amount_nm) : 0;
   const single = sa > 0 || sb > 0 ? { amount: sa > 0 ? sa : sb, amount_nm: sb > 0 ? sb : (sa > 0 ? sa : sb) } : null;
-  return { amount: a || b, amount_nm: b, unit: x.unit === 'player' || multi ? 'player' : 'team', multi: multi, single: single, url: url || urlNm, url_nm: urlNm, note: String(x.note || ''), stripe: !!x.stripe,
+  return { amount: a || b, amount_nm: b, unit: x.unit === 'player' || multi ? 'player' : 'team', multi: multi, single: single, url: url || urlNm, url_nm: urlNm, note: String(x.note || ''), stripe: !!x.stripe, tax: !!(x.tax && x.stripe),
     dual: !!(a && b && a !== b) || !!(urlNm && url && urlNm !== url) };
 }
 // Rabais multi-catégories : { mode: 'price', p2, p2_nm, p3, p3_nm } ou { mode: 'pct', pct2, pct3 }. null si inactif ou incomplet.
@@ -16478,9 +16481,11 @@ function tournPayFor(pay, member){
 function tournPayRangeTxt(pay){
   if(!pay || !pay.amount) return '';
   if(pay.multi) return tournPayRangeTxt(Object.assign({}, pay, { multi: null })) + ' · rabais dès la 2e catégorie';
-  if(!pay.dual || !pay.amount_nm || pay.amount_nm === pay.amount) return tournPayAmountTxt(pay, false);
-  return tournPayAmountTxt(pay, true) + ' membre · ' + tournPayAmountTxt({ amount: pay.amount_nm }, true) + ' non-membre' + (pay.unit === 'player' ? ' (par joueur)' : ' (par équipe)');
+  if(!pay.dual || !pay.amount_nm || pay.amount_nm === pay.amount) return tournPayAmountTxt(pay, false) + tournTaxSfx(pay);
+  return tournPayAmountTxt(pay, true) + ' membre · ' + tournPayAmountTxt({ amount: pay.amount_nm }, true) + ' non-membre' + (pay.unit === 'player' ? ' (par joueur)' : ' (par équipe)') + tournTaxSfx(pay);
 }
+// Taxes ajoutées par Stripe à la caisse (case de l'organisateur) : le prix affiché est avant taxes.
+function tournTaxSfx(pay){ return pay && pay.tax ? ' + taxes' : ''; }
 function trMemberKey(p){ return 'dk_member_' + dupNorm((p && p.organization) || ''); }
 function trMemberPref(p){ try{ const v = localStorage.getItem(trMemberKey(p)); return v === '1' ? true : v === '0' ? false : null; }catch(e){ return null; } }
 function tournPayAmountTxt(pay, solo){
@@ -18018,7 +18023,7 @@ function trDoneHTML(R, p){
     const payers = []; reg.forEach(function(x){ trPayers(pay0, x.solo, x.m1, x.m2, x.rk).forEach(function(m){ payers.push(m); }); });
     const groups = pay0.amount ? trPayGroups(pay0, payers) : [];
     const total = groups.reduce(function(s, g){ return s + g.amount; }, 0), detail = trPayDetail(pay0, groups);
-    steps.push({ t: 'Paie l\'inscription' + (total ? ' : ' + escapeHTML(tournMoney(total)) : ''), s: (detail ? escapeHTML(detail) + '. ' : '') + (p.stripe ? 'Paiement par carte, versé directement au centre.' : pay0.url ? 'Le paiement se fait sur ' + escapeHTML(tournPayHost(pay0.url) || 'le site de l\'organisateur') + '.' : 'Vois avec l\'organisateur.') + (pay0.note ? ' ' + escapeHTML(pay0.note) : ''), b: p.stripe ? `<button type="button" class="btn btn-primary" onclick="tournRegMineView()">Payer par carte</button>` : trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]) });
+    steps.push({ t: 'Paie l\'inscription' + (total ? ' : ' + escapeHTML(tournMoney(total) + tournTaxSfx(pay0)) : ''), s: (detail ? escapeHTML(detail) + '. ' : '') + (p.stripe ? 'Paiement par carte, versé directement au centre.' : pay0.url ? 'Le paiement se fait sur ' + escapeHTML(tournPayHost(pay0.url) || 'le site de l\'organisateur') + '.' : 'Vois avec l\'organisateur.') + (pay0.note ? ' ' + escapeHTML(pay0.note) : ''), b: p.stripe ? `<button type="button" class="btn btn-primary" onclick="tournRegMineView()">Payer par carte</button>` : trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]) });
   }
   if(p.event_date) steps.push({ t: 'Garde la date', s: escapeHTML(tournDateLabel(p)) + (p.venue ? ' · ' + escapeHTML(p.venue) : '') + '.', b: `<button type="button" class="btn btn-secondary" onclick="tournIcs()">Ajouter à mon calendrier</button>` });
   if(typeof PUSH_SUBSCRIBED !== 'undefined' && !PUSH_SUBSCRIBED) steps.push({ t: 'Active les notifications', s: 'Le jour du tournoi, ton téléphone sonne quand ton match est appelé et t\'indique ton terrain.', b: `<button type="button" class="btn btn-secondary" onclick="togglePushNotifications()">Activer</button>` });
@@ -18076,7 +18081,7 @@ function trMinesHTML(p, mines){
     else mateRow = `<div class="rc-mate"><span class="rc-av">${escapeHTML(initials)}</span><span class="rc-mate-t"><b>${escapeHTML(mate)}</b><small>${iAmP1 ? (m.p2_email ? escapeHTML(m.p2_email) : 'Pas de courriel : envoie-lui le lien') : 'Ton partenaire · a inscrit l\'équipe'}</small></span>${canMail ? `<button type="button" class="rc-ibtn" aria-label="Modifier le partenaire" title="Modifier le partenaire" onclick="VIEW.trMailEdit='${m.id}';render();setTimeout(function(){ const el = document.getElementById('trNameEd_${m.id}'); if(el){ el.focus(); el.select(); } }, 40)">${ICO.pen}</button>` : ''}</div>`;
     const acts = [];
     if(canMail && !editing) acts.push(`<button type="button" class="rc-btn" onclick="trShare('${p.id}')">${ICO.send}<span>Envoyer le lien<span class="rc-wide">&nbsp;à ${escapeHTML(mateFirst)}</span></span></button>`);
-    if(p.stripe && pay0 && pay0.amount && unpaid && !wait && iAmP1) acts.push(`<button type="button" class="rc-btn primary" onclick="trPayCard('${m.id}', this)">${ICO.card}${credit ? 'Payer le solde' : 'Payer'}${due ? ' ' + escapeHTML(tournMoney(due)) : ''}</button>`);
+    if(p.stripe && pay0 && pay0.amount && unpaid && !wait && iAmP1) acts.push(`<button type="button" class="rc-btn primary" onclick="trPayCard('${m.id}', this)">${ICO.card}${credit ? 'Payer le solde' : 'Payer'}${due ? ' ' + escapeHTML(tournMoney(due) + tournTaxSfx(pay0)) : ''}</button>`);
     else if(pay0 && pay0.url && unpaid && !wait && iAmP1) acts.push(trPayButtonsHTML(pay0, groups.length ? groups : [{ url: pay0.url, member: true, n: 1 }]));
     const pxOn = !!(pay0 && pay0.amount && !wait && unpaid && !credit && (pay0.multi || (pay0.unit === 'player' && !solo) || dual));
     const px = !pxOn ? '' : trPxHTML(pay0, pay0.unit === 'player' && !solo
@@ -18120,8 +18125,8 @@ function trMinesHTML(p, mines){
     const total = items.reduce(function(s, x){ return s + x.due; }, 0);
     all = `<section class="tr-mine tr-payall"><div class="tr-mine-h"><b>Tout payer en une fois</b><span>${payable.length} catégories</span></div>
       <div class="tr-pa-rows">${items.map(function(x){ return `<div class="tr-pa-r"><span>${escapeHTML(x.name)}</span><b>${escapeHTML(tournMoney(x.due))}</b></div>`; }).join('')}
-      <div class="tr-pa-r tot"><span>Total</span><b>${escapeHTML(tournMoney(total))}</b></div></div>
-      <div class="tr-mine-acts"><button type="button" class="btn btn-primary" onclick="trPayCard('${items.map(function(x){ return x.id; }).join(',')}', this)">Payer ${escapeHTML(tournMoney(total))} par carte</button></div>
+      <div class="tr-pa-r tot"><span>Total${pay0 && pay0.tax ? ' avant taxes' : ''}</span><b>${escapeHTML(tournMoney(total))}</b></div></div>
+      <div class="tr-mine-acts"><button type="button" class="btn btn-primary" onclick="trPayCard('${items.map(function(x){ return x.id; }).join(',')}', this)">Payer ${escapeHTML(tournMoney(total) + tournTaxSfx(pay0))} par carte</button></div>
       <p class="small" style="margin:8px 0 0;color:var(--muted);">Un seul paiement, le détail par catégorie et par joueur sur le reçu. Tu peux aussi payer chaque catégorie séparément ci-dessous.</p></section>`;
   }
   return `<p class="tr-lead">Tes inscriptions</p>${all}${cards}

@@ -10,6 +10,7 @@
 // POST { action: 'sync', team_id } → { paid } : relit chez Stripe les paiements en attente de l'équipe
 //   (filet de sécurité si l'avis automatique de Stripe n'est pas encore arrivé).
 // Le montant est toujours recalculé ici, à partir des prix du tournoi (jamais envoyé par l'app).
+// Si le tournoi a pay.tax, Stripe ajoute la TPS et la TVQ au total ; amount_cents reste le montant avant taxes.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -131,6 +132,24 @@ export async function markPaid(admin: any, sessionId: string) {
     await admin.from('tournament_teams').update(patch).eq('id', id);
   }
 }
+// Taxes du Québec ajoutées à la caisse (case « Ajouter la TPS et la TVQ au paiement » du tournoi) :
+// deux taux (TPS 5 %, TVQ 9,975 %), créés une seule fois dans le compte Stripe du centre, puis réutilisés.
+const QC_RATES = [
+  { key: 'tps', display_name: 'TPS', percentage: 5, tax_type: 'gst', jurisdiction: 'Canada' },
+  { key: 'tvq', display_name: 'TVQ', percentage: 9.975, tax_type: 'qst', jurisdiction: 'Québec' },
+];
+async function qcTaxRates(d: Dest): Promise<string[]> {
+  const list = await stripe('GET', '/tax_rates?active=true&limit=100', null, d);
+  const out: string[] = [];
+  for (const r of QC_RATES) {
+    // deno-lint-ignore no-explicit-any
+    const found = ((list && list.data) || []).find((x: any) => x.metadata && x.metadata.dinkeo === r.key && !x.inclusive && Number(x.percentage) === r.percentage);
+    if (found) { out.push(found.id); continue; }
+    const c = await stripe('POST', '/tax_rates', { display_name: r.display_name, percentage: r.percentage, inclusive: false, country: 'CA', state: 'QC', jurisdiction: r.jurisdiction, tax_type: r.tax_type, metadata: { dinkeo: r.key } }, d);
+    out.push(c.id);
+  }
+  return out;
+}
 // Compte Stripe d'un paiement déjà enregistré.
 // deno-lint-ignore no-explicit-any
 async function destOf(admin: any, p: any): Promise<Dest | null> {
@@ -200,6 +219,8 @@ Deno.serve(async (req) => {
     const teamCents: Record<string, number> = {};
     const balanceIds: string[] = [];
     const multi = !!multiNorm(pay.multi);
+    const taxed = pay.tax === true;
+    const taxRates = taxed ? await qcTaxRates(dest) : null;
     for (const x of teams) {
       // Rabais multi-catégories : rang de catégorie de chaque joueur, calculé par la base.
       let ranks = [1, 1];
@@ -216,7 +237,7 @@ Deno.serve(async (req) => {
         balanceIds.push(x.id);
       }
       for (const l of ls) {
-        line_items[n++] = { quantity: l.qty, price_data: { currency: 'cad', unit_amount: l.cents, product_data: { name: `${divName(x.division_id)} · ${l.who}`, description: [t.name, l.label ? l.label.charAt(0).toUpperCase() + l.label.slice(1) : ''].filter(Boolean).join(' · ') } } };
+        line_items[n++] = { quantity: l.qty, tax_rates: taxRates || undefined, price_data: { currency: 'cad', unit_amount: l.cents, product_data: { name: `${divName(x.division_id)} · ${l.who}`, description: [t.name, l.label ? l.label.charAt(0).toUpperCase() + l.label.slice(1) : ''].filter(Boolean).join(' · ') } } };
         cents += l.cents * l.qty;
         teamCents[x.id] = (teamCents[x.id] || 0) + l.cents * l.qty;
       }
@@ -233,7 +254,8 @@ Deno.serve(async (req) => {
       let s;
       try { s = await stripe('GET', '/checkout/sessions/' + p.checkout_session_id, null, d); } catch (_) { continue; }
       if (s.payment_status === 'paid') { await markPaid(admin, p.checkout_session_id); return json({ error: 'Ce paiement vient d\'être reçu. Recharge la page.' }, 409); }
-      if (s.status === 'open' && sameSet(p) && Number(p.amount_cents) === cents && s.url) return json({ url: s.url });
+      const sTaxed = !!(s.total_details && Number(s.total_details.amount_tax) > 0);
+      if (s.status === 'open' && sameSet(p) && Number(p.amount_cents) === cents && sTaxed === taxed && s.url) return json({ url: s.url });
       if (s.status === 'open') { try { await stripe('POST', '/checkout/sessions/' + p.checkout_session_id + '/expire', {}, d); } catch (_) { /* déjà fermée */ } }
       await admin.from('tournament_payments').update({ status: 'expired' }).eq('checkout_session_id', p.checkout_session_id).eq('status', 'pending');
     }
