@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 741">
+<meta name="app-build" content="Version 742">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2115,6 +2115,25 @@ body.desk .org-act b{font-size:15px;}
 .ris-in .ri-pill{background:rgba(91,208,138,.14);color:#5BD08A;border-color:rgba(91,208,138,.4);}
 .ris-out .ri-pill{background:rgba(248,113,113,.12);color:#f87171;border-color:rgba(248,113,113,.38);}
 .ris-add .ri-pill,.ri-pill.add{background:rgba(111,168,255,.14);color:#6FA8FF;border-color:rgba(111,168,255,.42);}
+/* Nouveaux de la liste d'attente : sélectionné, demande envoyée, confirmé, a refusé */
+.ri-new{border-left:4px solid #6FA8FF;margin-bottom:12px;}
+.ri-new .rz-dot{background:#6FA8FF;}
+.ri-new-send{width:100%;margin:4px 0 8px;}
+@media (min-width:641px){.ri-new-send{width:auto;min-width:280px;padding-left:28px;padding-right:28px;}}
+.ri-new .ri-rows{margin-top:4px;}
+.ri-row.ris-sel .ri-av{background:rgba(255,255,255,.06);border-color:var(--line-soft);color:var(--muted);}
+.ri-row.ris-inv .ri-av{background:rgba(245,185,74,.12);border-color:rgba(245,185,74,.45);color:#F5B94A;}
+.ri-row.ris-wout .ri-av{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.4);color:#f87171;}
+.ris-inv .ri-pill{background:rgba(245,185,74,.12);color:#F5B94A;border-color:rgba(245,185,74,.42);}
+.ris-wout .ri-pill{background:rgba(248,113,113,.12);color:#f87171;border-color:rgba(248,113,113,.38);}
+.ri-row.ris-wout .ri-n{color:var(--muted);}
+.ri-invmsg{white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.5;color:var(--muted);padding:10px 12px;border-radius:12px;background:var(--court-elevated-2);border:1px solid var(--line-soft);margin:0 0 12px;}
+.rd-p.ris-sel .rd-av,.rd-p.ris-inv .rd-av{background:rgba(245,185,74,.10);color:#F5B94A;border-color:rgba(245,185,74,.4);border-style:dashed;}
+.rd-p.ris-wout{opacity:.7;}
+.rd-p.ris-wout .rd-av{background:rgba(248,113,113,.12);color:#f87171;border-color:rgba(248,113,113,.4);}
+.rix-dots i.ris-sel,.rix-dots i.ris-inv{background:rgba(245,185,74,.55);}
+.rix-p.ris-sel::before,.rix-p.ris-inv::before{background:rgba(245,185,74,.55);}
+
 .ri-row:not(:disabled):hover{background:rgba(255,255,255,.03);}
 .ri-row{padding-left:4px;padding-right:4px;border-radius:10px;}
 .ri-addwl{display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;padding:10px 12px;border-radius:14px;border:1px dashed rgba(111,168,255,.5);background:rgba(111,168,255,.06);color:var(--text);font:600 15px var(--font-body);text-align:left;cursor:pointer;}
@@ -2301,7 +2320,8 @@ body.desk .rix-grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));}
 .ri-sumline{font-size:13px;color:var(--muted);margin:8px 0 0;}
 .ri-me-acts{margin-top:14px;}
 .ri-me-acts .btn{flex:1 1 160px;}
-.ri-quit{display:block;margin:12px auto 0;background:none;border:0;color:var(--muted);font:600 14px var(--font-body);text-decoration:underline;cursor:pointer;padding:6px;}
+.ri-quit{display:block;margin:12px auto 0;background:none;border:1px solid var(--line-soft);border-radius:999px;color:var(--muted);font:600 14px var(--font-body);cursor:pointer;padding:9px 20px;}
+.ri-quit:hover{color:var(--text);border-color:var(--muted);}
 
 /* ===== Communauté (v375) ===== */
 .cmx-compose{display:flex;align-items:center;gap:12px;width:100%;padding:8px 8px 8px 8px;margin:2px 0 12px;border-radius:999px;border:1px solid var(--line-soft);background:var(--court-elevated-2);color:var(--muted);font:inherit;cursor:pointer;text-align:left;transition:border-color .15s, transform .12s;-webkit-tap-highlight-color:transparent;}
@@ -5130,6 +5150,8 @@ async function maybeShowRegistration(){
 }
 async function regOpenById(id){
   try{
+    const inv = await regInvFetch(id);
+    if(inv){ regInvOpenMine(inv); return; }
     const { data: c } = await sb.from('registration_campaigns').select('*').eq('id', id).maybeSingle();
     if(!c){ showAlert('Cette campagne d\'inscription n\'existe plus.'); return; }
     const me = await regFetchMine(c);
@@ -5194,6 +5216,96 @@ async function regMineSubmit(){
   const yes = rows.filter(function(r){ return r.status === 'in'; }).length;
   REG_ME = null; MODAL = null; MODAL_UNDER = null; render();
   showToast(!yes ? 'C\'est noté : tu ne continues pas. Merci pour la saison !' : (yes === rows.length ? 'Merci ! Ton inscription est confirmée.' : 'Merci ! Ton choix est enregistré.'));
+}
+// ---- Nouveaux de la liste d'attente, côté personne : place offerte à confirmer ----
+// my_registration_invites / registration_invite_respond (la personne n'est pas encore joueuse de la ligue).
+let REG_INV_CHECKED = false, REG_INV_ME = null; // { cid, title, deadline, rows, sel }
+async function regInvFetch(cid){
+  const { data, error } = await sb.rpc('my_registration_invites');
+  if(error || !data) return null;
+  const rows = data.filter(function(r){ return !cid || r.campaign_id === cid; });
+  if(!rows.length) return null;
+  // Une campagne à la fois : celle qui a encore une demande sans réponse, sinon la première.
+  const first = rows.find(function(r){ return r.status === 'invited'; }) || rows[0];
+  const mine = rows.filter(function(r){ return r.campaign_id === first.campaign_id; });
+  return { cid: first.campaign_id, title: first.title, deadline: first.deadline, org: first.organization_id, rows: mine };
+}
+function regInvMissing(me){ return me.rows.some(function(r){ return r.status === 'invited'; }); }
+async function maybeShowRegInvites(){
+  if(REG_INV_CHECKED || !CURRENT_PROFILE || !SESSION_USER) return;
+  if(SESSION_USER.role === 'admin' && !ADMIN_VIEWING_AS) return;
+  REG_INV_CHECKED = true;
+  try{
+    const me = await regInvFetch(null);
+    if(me && regInvMissing(me)){
+      const show = function(){ if(MODAL){ setTimeout(show, 1500); return; } regInvOpenMine(me); };
+      show();
+    }
+  }catch(e){}
+}
+function regInvOpenMine(me){
+  me.sel = {};
+  me.rows.forEach(function(r){ me.sel[r.league_id] = r.status !== 'out'; });
+  REG_INV_ME = me;
+  setModal({ kind:'content', title: me.title || 'Inscription', htmlContent: regInvMineHTML, locked: regInvMissing(me) });
+  render();
+}
+function regInvMineHTML(){
+  const me = REG_INV_ME; if(!me) return '';
+  const pending = regInvMissing(me), multi = me.rows.length > 1;
+  const yes = me.rows.filter(function(r){ return me.sel[r.league_id]; });
+  const changed = me.rows.some(function(r){ return r.status === 'invited' || (r.status === 'in') !== !!me.sel[r.league_id]; });
+  const msgs = []; me.rows.forEach(function(r){ const m = String(r.invite_msg || '').trim(); if(m && msgs.indexOf(m) === -1) msgs.push(m); });
+  const dl = me.deadline ? regDay(me.deadline) : '';
+  const head = pending ? (multi ? 'Une place t\'est offerte dans ' + me.rows.length + ' ligues : garde cochées celles que tu acceptes.' : 'Une place t\'est offerte dans ' + regLgIn(me.rows[0].league_name) + '.') + (dl ? ' Réponds d\'ici le ' + dl + '.' : '')
+    : 'Ta réponse est enregistrée. Tu peux la changer' + (dl ? ' jusqu\'au ' + dl : '') + '.';
+  const main = !yes.length ? 'Confirmer : je refuse' : (!multi ? 'J\'accepte ma place' : (yes.length === me.rows.length ? 'J\'accepte mes ' + yes.length + ' places' : 'J\'accepte : ' + yes.map(function(r){ return r.league_name; }).join(', ')));
+  return `<div class="wl-box ri-me">
+    ${msgs.map(function(m){ return `<div class="wl-msg">${escapeHTML(m)}</div>`; }).join('')}
+    <div class="wl-req">${escapeHTML(head)}</div>
+    ${multi || !pending ? `<div class="ri-mine">${me.rows.map(function(r){ const on = !!me.sel[r.league_id]; return `<button type="button" class="ri-lg big${on ? ' on' : ''}" onclick="regInvToggle('${r.league_id}')"><span class="ri-box">${on ? '✓' : ''}</span><span class="ri-lt">${escapeHTML(r.league_name)}<small>${on ? 'J\'accepte ma place' : 'Je refuse'}</small></span></button>`; }).join('')}</div>` : ''}
+    <div class="wl-acts ri-me-acts">
+      ${pending ? '' : `<button type="button" class="btn btn-secondary" onclick="closeModal()">Fermer</button>`}
+      ${pending || changed ? `<button type="button" class="btn btn-primary ri-send" onclick="regInvSubmit()">${pending ? escapeHTML(main) : 'Enregistrer'}</button>` : ''}
+    </div>
+    ${pending && yes.length ? `<button type="button" class="ri-quit" onclick="regInvQuit()">Je refuse${multi ? ' (aucune ligue)' : ''}</button>` : ''}
+    ${pending ? `<div class="small" style="color:var(--muted);margin-top:10px;text-align:center;">Si tu refuses, tu gardes ton rang sur la liste d'attente.</div>` : ''}
+  </div>`;
+}
+function regInvToggle(lid){ if(!REG_INV_ME) return; REG_INV_ME.sel[lid] = !REG_INV_ME.sel[lid]; render(); }
+function regInvQuit(){
+  if(!REG_INV_ME) return;
+  showConfirm('Tu refuses ' + (REG_INV_ME.rows.length > 1 ? 'ces places' : 'cette place') + ' pour la prochaine session ? Tu restes sur la liste d\'attente.', function(){
+    REG_INV_ME.rows.forEach(function(r){ REG_INV_ME.sel[r.league_id] = false; });
+    regInvSubmit();
+  });
+}
+async function regInvSubmit(){
+  const me = REG_INV_ME; if(!me || !CURRENT_PROFILE) return;
+  document.querySelectorAll('.ri-send, .ri-quit, .ri-mine .ri-lg').forEach(function(b){ b.disabled = true; });
+  const who = (CURRENT_PROFILE.display_name || String(CURRENT_PROFILE.email || '').split('@')[0] || 'Un joueur');
+  let yes = 0, err = '';
+  for(let i = 0; i < me.rows.length; i++){
+    const r = me.rows[i], acc = !!me.sel[r.league_id], want = acc ? 'in' : 'out';
+    if(r.status === want) { if(acc) yes++; continue; }
+    const { data, error } = await sb.rpc('registration_invite_respond', { p_campaign: r.campaign_id, p_league: r.league_id, p_player: r.player_id, p_accept: acc });
+    if(error || !data || !data.ok){ err = (data && data.error) || (error ? error.message : 'erreur inconnue'); continue; }
+    r.status = want; if(acc) yes++;
+    // Alerte aux organisateurs de la ligue ; si la personne n'y est pas encore reliée, alerte d'organisation.
+    const note = { audience: 'admins', category: 'admin_alerts', title: (acc ? 'Place confirmée : ' : 'Place refusée : ') + who,
+      body: acc ? who + ' a confirmé sa place dans ' + regLgIn(r.league_name) + ' pour la prochaine session (Inscriptions).' : who + ' a refusé la place dans ' + regLgIn(r.league_name) + ' et reste sur la liste d\'attente. Tu peux sélectionner la personne suivante (Inscriptions).' };
+    const linked = (MY_LEAGUE_LINKS_ALL || []).some(function(l){ return l.league_id === r.league_id; });
+    if(linked) invokeSendNotification(Object.assign({ league_id: r.league_id }, note));
+    else if(r.organization_id) invokeSendNotification(Object.assign({ organization_id: r.organization_id }, note));
+  }
+  if(err){
+    document.querySelectorAll('.ri-send, .ri-quit, .ri-mine .ri-lg').forEach(function(b){ b.disabled = false; });
+    showAlert('Ta réponse n\'a pas pu être enregistrée : ' + err);
+    render();
+    return;
+  }
+  REG_INV_ME = null; MODAL = null; MODAL_UNDER = null; render();
+  showToast(!yes ? 'C\'est noté : tu restes sur la liste d\'attente.' : 'Merci ! Ta place est confirmée. L\'organisateur te placera dans un groupe.');
 }
 function sendAnnouncement(){
   const a = ANN_AUD, text = (a.text||'').trim();
@@ -9809,6 +9921,7 @@ function renderInner(){
   ensureInboxLoaded();
   ensureRulesLoaded();
   if(!REG_CHECKED) setTimeout(maybeShowRegistration, 200);
+  if(!REG_INV_CHECKED) setTimeout(maybeShowRegInvites, 900);
   if(!WELCOME_CHECKED) setTimeout(maybeShowWelcome, 300);
   if(!INSTALL_PROMPT_SCHEDULED && SESSION_USER && SESSION_USER.role !== 'pending'){ INSTALL_PROMPT_SCHEDULED = true; setTimeout(maybeShowInstallPrompt, 4000); }
   ensurePushStatusChecked();
@@ -18927,8 +19040,13 @@ function regStats(c){
   Object.keys(ans).forEach(function(k){
     if(k.indexOf(CURRENT_LEAGUE_ID + '|wl:') !== 0) return;
     const r = ans[k];
-    out.added.push({ id: r.player_id, wl: r.player_id.slice(3), name: r.name || 'Joueur', group: '', profile: null, nights: 0, row: r });
+    out.added.push({ id: r.player_id, wl: r.player_id.slice(3), name: r.name || 'Joueur', group: '', profile: r.profile_id || null, nights: 0, row: r });
   });
+  // Nouveaux : sélectionnés (personne n'est prévenu), demande envoyée, confirmés, refusés. Seuls les confirmés prennent une place.
+  out.newIn = out.added.filter(function(x){ return x.row.status === 'in'; });
+  out.newSel = out.added.filter(function(x){ return regWlSt(x.row) === 'sel'; });
+  out.newInv = out.added.filter(function(x){ return x.row.status === 'invited'; });
+  out.newOut = out.added.filter(function(x){ return x.row.status === 'out'; });
   const byName = function(a, b){ return a.name.localeCompare(b.name); };
   out.inn.sort(byName); out.out.sort(byName); out.none.sort(byName); out.added.sort(byName); out.all.sort(byName);
   return out;
@@ -18947,7 +19065,8 @@ function regCardHTML(){
     <div class="ar-row"><span class="ar-dot c0"></span><span class="ar-c">Acceptés</span><b>${st.inn.length}</b></div>
     <div class="ar-row"><span class="ar-dot c1"></span><span class="ar-c">Refusés</span><b>${st.out.length}</b></div>
     <div class="ar-row ar-none"><span class="ar-dot"></span><span class="ar-c">En attente</span><b>${st.none.length}</b></div>
-    ${st.added.length ? `<div class="ar-row"><span class="ar-dot c3"></span><span class="ar-c">Nouveaux (liste d'attente)</span><b>${st.added.length}</b></div>` : ''}`,
+    ${st.newIn.length ? `<div class="ar-row"><span class="ar-dot c3"></span><span class="ar-c">Nouveaux confirmés</span><b>${st.newIn.length}</b></div>` : ''}
+    ${st.newSel.length + st.newInv.length ? `<div class="ar-row ar-none"><span class="ar-dot"></span><span class="ar-c">Nouveaux à confirmer</span><b>${st.newSel.length + st.newInv.length}</b></div>` : ''}`,
     lghMore('Gérer', "setAdminTab('inscriptions')"), 'ar-card');
 }
 // ---- Onglet Inscriptions ----
@@ -18964,16 +19083,15 @@ function regTabHTML(){
   const st = regStats(c), n = st.all.length, done = n - st.none.length;
   const closed = !!c.closed_at;
   const late = !closed && c.deadline && c.deadline < fmtDate(new Date());
-  const reach = st.none.filter(function(x){ return x.profile; }).length;
+  const reach = st.none.filter(function(x){ return x.profile; }).length + st.newInv.filter(function(x){ return x.row.profile_id; }).length;
   setTimeout(function(){ const m = {}; st.all.concat(st.added).forEach(function(x){ m[x.id] = regStOf(x); }); REG_SEEN = m; }, 0);
   const wlAll = typeof waitlistFor === 'function' ? waitlistFor(CURRENT_LEAGUE_ID) : [];
-  const wlFree = wlAll.filter(function(e){ return !st.added.some(function(x){ return x.wl === e.id; }); });
-  const regAdd = closed ? '' : `<button type="button" class="ri-addwl" onclick="regWlOpen()" ${wlFree.length ? '' : 'disabled'}>
-        <span class="ri-addico">+</span><span class="ri-n">Ajouter depuis la liste d'attente<small>${wlFree.length ? wlFree.length + ' personne' + (wlFree.length > 1 ? 's' : '') + ' en attente d\'une place' : 'Personne sur la liste d\'attente'}</small></span></button>`;
+  const regAdd = '';
+  const newCard = regNewCardHTML(c, st, closed, wlAll);
   const regNote = !closed && st.none.length > reach ? `<div class="ri-note">${st.none.length - reach > 1 ? (st.none.length - reach) + ' joueurs sans compte : touche leur nom pour noter leur réponse.' : '1 joueur sans compte : touche son nom pour noter sa réponse.'}</div>` : '';
   const sub = REG_SUB === 'grp' && !isRecLeague() ? 'grp' : 'rep';
   const z = REG_Z || (st.none.length ? 'wait' : 'in');
-  const prevC = REG_CNT; REG_CNT = { 'in': st.inn.length + st.added.length, wait: st.none.length, out: st.out.length };
+  const prevC = REG_CNT; REG_CNT = { 'in': st.inn.length + st.newIn.length, wait: st.none.length, out: st.out.length };
   const tile = function(k, label, num, small){ return `<button type="button" class="ri-tile rt-${k}${z === k ? ' on' : ''}${prevC && prevC[k] < num ? ' rt-bump' : ''}" onclick="REG_Z='${k}';render()" aria-pressed="${z === k}">
       <span class="rt-top"><span class="rt-dot"></span>${label}</span><b>${num}</b><small>${small}</small></button>`; };
   const col = function(k, label, list, small, empty, extra){ return `<section class="ri-col rt-${k}${prevC && prevC[k] < list.length ? ' rt-bump' : ''}">
@@ -18997,23 +19115,23 @@ function regTabHTML(){
       <button type="button" role="tab" class="${sub === 'rep' ? 'on' : ''}" onclick="REG_SUB='rep';render()">Réponses</button>
       <button type="button" role="tab" class="${sub === 'grp' ? 'on' : ''}" onclick="REG_SUB='grp';render()">${RD_ICO}Groupes${regDraftGet(c) ? '<i class="ri-seg-dot" title="Brouillon en cours"></i>' : ''}</button>
     </div>`}
-    ${sub === 'grp' ? regBoardHTML(st, closed) + regDraftHTML(c, st, closed) : `
+    ${sub === 'grp' ? regBoardHTML(st, closed) + regDraftHTML(c, st, closed) : `${newCard}
     <div class="ri-mob"><div class="ri-tiles">
-      ${tile('in', 'Confirmés', st.inn.length + st.added.length, st.added.length ? 'dont ' + st.added.length + ' nouveau' + (st.added.length > 1 ? 'x' : '') : 'joueurs actuels')}
+      ${tile('in', 'Confirmés', st.inn.length + st.newIn.length, st.newIn.length ? 'dont ' + st.newIn.length + ' nouveau' + (st.newIn.length > 1 ? 'x' : '') : 'joueurs actuels')}
       ${tile('wait', 'En attente', st.none.length, st.none.length ? 'pas encore répondu' : 'tout le monde a répondu')}
       ${tile('out', 'Refusés', st.out.length, st.out.length ? 'place' + (st.out.length > 1 ? 's' : '') + ' libérée' + (st.out.length > 1 ? 's' : '') : 'aucun pour l\'instant')}
     </div>
     ${z === 'wait' ? regZoneHTML('wait', 'En attente de réponse', st.none, closed, 'Tout le monde a répondu.', regNote)
       : z === 'out' ? regZoneHTML('out', 'Ne continuent pas', st.out, closed, 'Personne pour l\'instant.', '')
-      : regZoneHTML('in', 'Confirmés', st.inn.concat(st.added), closed, 'Personne pour l\'instant.', regAdd)}</div>
+      : regZoneHTML('in', 'Confirmés', st.inn.concat(st.newIn), closed, 'Personne pour l\'instant.', regAdd)}</div>
     <div class="ri-cols">
-      ${col('in', 'Confirmés', st.inn.concat(st.added), st.added.length ? 'dont ' + st.added.length + ' nouveau' + (st.added.length > 1 ? 'x' : '') : 'joueurs actuels', 'Personne pour l\'instant.', regAdd)}
+      ${col('in', 'Confirmés', st.inn.concat(st.newIn), st.newIn.length ? 'dont ' + st.newIn.length + ' nouveau' + (st.newIn.length > 1 ? 'x' : '') : 'joueurs actuels', 'Personne pour l\'instant.', regAdd)}
       ${col('wait', 'En attente', st.none, 'pas encore répondu', 'Tout le monde a répondu.', regNote)}
       ${col('out', 'Refusés', st.out, 'places libérées', 'Personne pour l\'instant.', '')}
     </div>`}
     ${sub === 'rep' && st.out.length ? `<section class="lgh-card ri-end">
       <div class="lgh-h"><span>Au début de la nouvelle session</span></div>
-      <p class="ri-p">Rien ne change tant que la session actuelle n'est pas terminée. Au début de la nouvelle session, retire les ${st.out.length} refusé${st.out.length > 1 ? 's' : ''} : ${st.out.length > 1 ? 'ils sortent' : 'il sort'} de ${st.out.length > 1 ? 'leur' : 'son'} groupe et ${st.out.length > 1 ? 'leur compte n\'est plus lié' : 'son compte n\'est plus lié'} à la ligue.${st.added.length ? ' Place ensuite les nouveaux depuis l\'onglet Joueurs (liste d\'attente).' : ''}</p>
+      <p class="ri-p">Rien ne change tant que la session actuelle n'est pas terminée. Au début de la nouvelle session, retire les ${st.out.length} refusé${st.out.length > 1 ? 's' : ''} : ${st.out.length > 1 ? 'ils sortent' : 'il sort'} de ${st.out.length > 1 ? 'leur' : 'son'} groupe et ${st.out.length > 1 ? 'leur compte n\'est plus lié' : 'son compte n\'est plus lié'} à la ligue.${st.newIn.length ? ' Les nouveaux confirmés deviennent joueurs quand tu appliques le brouillon des groupes.' : ''}</p>
       <div class="ri-acts">
         <button type="button" class="btn btn-secondary" onclick="regRemoveOut('${c.id}')">Retirer les ${st.out.length} refusé${st.out.length > 1 ? 's' : ''}</button>
         ${wlAll.length ? `<button type="button" class="btn btn-secondary" onclick="setAdminTab('joueurs')">Liste d'attente</button>` : ''}
@@ -19022,7 +19140,10 @@ function regTabHTML(){
   </div>`;
 }
 var REG_SEEN = null, REG_SUB = 'rep', REG_Z = null, REG_CNT = null;
-function regStOf(x){ return x.wl ? 'add' : (x.row ? (x.row.status === 'in' ? 'in' : 'out') : 'wait'); }
+function regStOf(x){ return x.wl ? regWlSt(x.row) : (x.row ? (x.row.status === 'in' ? 'in' : 'out') : 'wait'); }
+// État d'un nouveau de la liste d'attente : add (confirmé), inv (demande envoyée), wout (a refusé), sel (sélectionné).
+function regWlSt(r){ const s = r && r.status; return s === 'in' ? 'add' : s === 'invited' ? 'inv' : s === 'out' ? 'wout' : 'sel'; }
+function regGone(x){ const k = regStOf(x); return k === 'out' || k === 'wout'; }
 function regShort(name){ const w = String(name || '').trim().split(/\s+/); return w.length > 1 ? w[0] + ' ' + w[w.length - 1].charAt(0) + '.' : (w[0] || 'Joueur'); }
 // Ligne d'un joueur dans une zone. Un joueur qui vient de changer de zone s'allume un instant.
 function regRowHTML(x, closed){
@@ -19048,7 +19169,7 @@ function regZoneHTML(k, title, list, closed, empty, extra){
 }
 // Barre de la saison : places actuelles, confirmées, à combler.
 function regBoardHTML(st, closed){
-  const n = st.all.length, inn = st.inn.length, add = st.added.length, wait = st.none.length, out = st.out.length;
+  const n = st.all.length, inn = st.inn.length, add = st.newIn.length, wait = st.none.length, out = st.out.length, pend = st.newSel.length + st.newInv.length;
   const tot = Math.max(1, inn + add + wait + out);
   const seg = function(cls, v){ return v ? `<i class="${cls}" style="width:${(100 * v / tot).toFixed(2)}%"></i>` : ''; };
   const holes = Math.max(0, out - add), over = Math.max(0, add - out);
@@ -19059,7 +19180,7 @@ function regBoardHTML(st, closed){
     <div class="rb-bar" title="${n - wait} / ${n} ont répondu">${seg('c-in', inn)}${seg('c-add', add)}${seg('c-wait', wait)}${seg('c-out', out)}</div>
     <div class="rb-leg"><span><i class="c-in"></i>Acceptés ${inn}</span>${add ? `<span><i class="c-add"></i>Nouveaux ${add}</span>` : ''}<span><i class="c-wait"></i>En attente ${wait}</span><span><i class="c-out"></i>Refusés ${out}</span></div>
     <div class="rb-resp"><b>${n - wait}</b> / ${n} ont répondu</div>
-    <div class="rb-msg">${out ? `${out} place${out > 1 ? 's' : ''} libérée${out > 1 ? 's' : ''} par les refus${add ? `, ${Math.min(add, out)} déjà comblée${Math.min(add, out) > 1 ? 's' : ''} par ${add > 1 ? 'des nouveaux' : 'un nouveau'}` : ''}.` : 'Aucune place libérée pour l\'instant.'}${over ? ` ${over} nouveau${over > 1 ? 'x' : ''} de plus que les places libérées.` : ''}${wait ? ` ${wait} réponse${wait > 1 ? 's' : ''} à venir.` : ''} Les groupes actuels ne changent pas.</div>
+    <div class="rb-msg">${out ? `${out} place${out > 1 ? 's' : ''} libérée${out > 1 ? 's' : ''} par les refus${add ? `, ${Math.min(add, out)} déjà comblée${Math.min(add, out) > 1 ? 's' : ''} par ${add > 1 ? 'des nouveaux' : 'un nouveau'}` : ''}.` : 'Aucune place libérée pour l\'instant.'}${over ? ` ${over} nouveau${over > 1 ? 'x' : ''} de plus que les places libérées.` : ''}${wait ? ` ${wait} réponse${wait > 1 ? 's' : ''} à venir.` : ''} ${pend ? ` ${pend} nouveau${pend > 1 ? 'x' : ''} ${pend > 1 ? 'n\'ont' : 'n\'a'} pas encore confirmé.` : ''} Les groupes actuels ne changent pas.</div>
   </section>`;
 }
 // ---- Brouillon des groupes de la prochaine session ----
@@ -19076,7 +19197,7 @@ function regDraftLive(c, st){
   const ix = regDraftIndex(st), seen = {};
   const g = {}; groupsSorted().forEach(function(gr){ g[gr.id] = ((d.g || {})[gr.id] || []).filter(function(id){ if(!ix[id] || seen[id]) return false; seen[id] = 1; return true; }); });
   const pool = (d.pool || []).filter(function(id){ if(!ix[id] || seen[id]) return false; seen[id] = 1; return true; });
-  st.all.concat(st.added).forEach(function(x){ if(!seen[x.id] && regStOf(x) !== 'out'){ pool.push(x.id); seen[x.id] = 1; } });
+  st.all.concat(st.added).forEach(function(x){ if(!seen[x.id] && !regGone(x)){ pool.push(x.id); seen[x.id] = 1; } });
   return { cap: d.cap || {}, g: g, pool: pool, at: d.at };
 }
 function regDraftSave(live){
@@ -19093,7 +19214,7 @@ function regDraftFresh(c, st){
     g[gr.id] = ids.filter(function(id){ return !st.out.some(function(x){ return x.id === id; }); });
   });
   const pool = (DATA.players || []).filter(function(p){ return !p.groupId && !st.out.some(function(x){ return x.id === p.id; }); }).map(function(p){ return p.id; })
-    .concat(st.added.map(function(x){ return x.id; }));
+    .concat(st.added.filter(function(x){ return !regGone(x); }).map(function(x){ return x.id; }));
   return { cap: cap, g: g, pool: pool, at: new Date().toISOString() };
 }
 function regDraftBuild(){
@@ -19107,7 +19228,7 @@ function regDraftFill(){
   const st = regStats(c), live = regDraftLive(c, st); if(!live) return;
   const ix = regDraftIndex(st);
   const gs = groupsSorted();
-  const keep = function(id){ return ix[id] && regStOf(ix[id]) !== 'out'; };
+  const keep = function(id){ return ix[id] && !regGone(ix[id]); };
   let line = [];
   gs.forEach(function(gr){ line = line.concat(live.g[gr.id].filter(keep)); });
   const oldPool = live.pool.filter(keep);
@@ -19126,9 +19247,9 @@ function regDraftMove(id){
   const x = regDraftIndex(st)[id]; if(!x) return;
   const gs = groupsSorted();
   const opts = gs.map(function(gr){ return gr.name + ' (' + live.g[gr.id].length + ')'; }).concat(['À placer']);
-  if(!x.wl && regStOf(x) !== 'add') opts.push('Noter sa réponse…');
+  opts.push(x.wl ? 'Sa confirmation…' : 'Noter sa réponse…');
   showChoice('Où placer ' + x.name + ' ?', opts, function(i){
-    if(i === gs.length + 1){ regPick(id); return; }
+    if(i === gs.length + 1){ if(x.wl) regWlPick(id); else regPick(id); return; }
     gs.forEach(function(gr){ live.g[gr.id] = live.g[gr.id].filter(function(v){ return v !== id; }); });
     live.pool = live.pool.filter(function(v){ return v !== id; });
     if(i < gs.length) live.g[gs[i].id].push(id); else live.pool.push(id);
@@ -19143,19 +19264,19 @@ function regDraftHTML(c, st, closed){
   if(!live || isRecLeague()) return regGroupsHTML(st, closed);
   const ix = regDraftIndex(st), gs = groupsSorted();
   const nm = function(id, gid){ const x = ix[id]; const k = regStOf(x);
-    const sub = k === 'add' ? 'Nouveau · liste d\'attente' : k === 'out' ? 'Ne continue pas : sortira' : [k === 'wait' ? 'Sans réponse' : '', x.gid && x.gid !== gid ? 'vient du ' + escapeHTML(x.group) : ''].filter(Boolean).join(' · ');
+    const sub = k === 'add' ? 'Nouveau · confirmé' : k === 'inv' ? 'Nouveau · demande envoyée' : k === 'sel' ? 'Nouveau · à confirmer' : k === 'wout' ? 'Nouveau · a refusé' : k === 'out' ? 'Ne continue pas : sortira' : [k === 'wait' ? 'Sans réponse' : '', x.gid && x.gid !== gid ? 'vient du ' + escapeHTML(x.group) : ''].filter(Boolean).join(' · ');
     return `<button type="button" class="rd-p ris-${k}" onclick="regDraftMove('${id}')"><span class="rd-av">${escapeHTML(regIni(x.name))}</span><span class="rd-nm">${escapeHTML(x.name)}${sub ? `<small>${sub}</small>` : ''}</span></button>`; };
   let tot = 0, totCap = 0, outIn = 0;
   const cards = gs.map(function(gr){
     const ids = live.g[gr.id], cap = live.cap[gr.id] || 0;
     tot += ids.length; totCap += cap;
-    outIn += ids.filter(function(id){ return regStOf(ix[id]) === 'out'; }).length;
-    const n = ids.filter(function(id){ return regStOf(ix[id]) !== 'out'; }).length;
+    outIn += ids.filter(function(id){ return regGone(ix[id]); }).length;
+    const n = ids.filter(function(id){ return !regGone(ix[id]); }).length;
     const cls = n === cap ? 'ok' : n < cap ? 'low' : 'high';
     return `<div class="rd-card"><div class="rd-h"><span>${escapeHTML(gr.name)}</span><b class="rd-c ${cls}">${n}<small>/${cap}</small></b></div>
       <div class="rd-list">${ids.length ? ids.map(function(id){ return nm(id, gr.id); }).join('') : '<div class="rd-empty">Groupe vide</div>'}${n < cap ? new Array(cap - n + 1).join('<div class="rd-hole">Place libre</div>') : ''}</div></div>`;
   }).join('');
-  const holes = gs.reduce(function(a, gr){ const n = live.g[gr.id].filter(function(id){ return regStOf(ix[id]) !== 'out'; }).length; return a + Math.max(0, (live.cap[gr.id] || 0) - n); }, 0);
+  const holes = gs.reduce(function(a, gr){ const n = live.g[gr.id].filter(function(id){ return !regGone(ix[id]); }).length; return a + Math.max(0, (live.cap[gr.id] || 0) - n); }, 0);
   const pool = live.pool;
   return `<section class="lgh-card rd-wrap">
     <div class="rz-h"><span class="rz-t">Groupes de la prochaine session</span><span class="rd-tag">Brouillon</span></div>
@@ -19179,13 +19300,14 @@ function regDraftApply(){
   const st = regStats(c), live = regDraftLive(c, st); if(!live) return;
   const ix = regDraftIndex(st), gs = groupsSorted();
   const outIds = st.out.map(function(x){ return x.id; });
-  const wlIds = []; gs.forEach(function(gr){ live.g[gr.id].forEach(function(id){ if(id.indexOf('wl:') === 0) wlIds.push(id); }); });
+  const wlIds = [], wlPend = []; gs.forEach(function(gr){ live.g[gr.id].forEach(function(id){ if(id.indexOf('wl:') !== 0) return; if(ix[id] && regStOf(ix[id]) === 'add') wlIds.push(id); else if(ix[id] && !regGone(ix[id])) wlPend.push(id); }); });
   let moves = 0;
   gs.forEach(function(gr){ live.g[gr.id].forEach(function(id){ const p = (DATA.players || []).find(function(x){ return x.id === id; }); if(p && p.groupId !== gr.id) moves++; }); });
   const wait = st.none.length, poolN = live.pool.length;
   const msg = 'Appliquer le brouillon à ' + currentLeagueLabel() + ' ? '
     + (outIds.length ? outIds.length + ' refusé' + (outIds.length > 1 ? 's sortent' : ' sort') + ' de la ligue. ' : '')
     + (wlIds.length ? wlIds.length + ' nouveau' + (wlIds.length > 1 ? 'x deviennent' : ' devient') + ' joueur' + (wlIds.length > 1 ? 's' : '') + ' de la ligue. ' : '')
+    + (wlPend.length ? wlPend.length + ' nouveau' + (wlPend.length > 1 ? 'x n\'ont' : ' n\'a') + ' pas confirmé : ' + (wlPend.length > 1 ? 'ils ne sont pas ajoutés' : 'il n\'est pas ajouté') + ' et ' + (wlPend.length > 1 ? 'restent' : 'reste') + ' sur la liste d\'attente. ' : '')
     + moves + ' joueur' + (moves > 1 ? 's changent' : ' change') + ' de groupe. '
     + (wait ? wait + ' joueur' + (wait > 1 ? 's' : '') + ' sans réponse ' + (wait > 1 ? 'restent' : 'reste') + ' dans le groupe prévu. ' : '')
     + (poolN ? poolN + ' personne' + (poolN > 1 ? 's' : '') + ' « à placer » ' + (poolN > 1 ? 'restent' : 'reste') + ' sans groupe. ' : '')
@@ -19243,7 +19365,7 @@ function regDraftApply(){
 function regGroupsHTML(st, closed){
   if(isRecLeague() || !(DATA.groups || []).length) return '';
   const gs = DATA.groups.slice().sort(function(a, b){ return (a.order || 0) - (b.order || 0); });
-  const ordK = { 'in': 0, wait: 1, out: 2 };
+  const ordK = { 'in': 0, add: 0, inv: 1, sel: 1, wait: 1, out: 2, wout: 2 };
   const card = function(name, list, cls){
     const inn = list.filter(function(x){ return regStOf(x) === 'in' || regStOf(x) === 'add'; }).length;
     const items = list.slice().sort(function(a, b){ return ordK[regStOf(a)] - ordK[regStOf(b)] || a.name.localeCompare(b.name); });
@@ -19255,46 +19377,187 @@ function regGroupsHTML(st, closed){
   const cards = gs.map(function(g){ return card(g.name, st.all.filter(function(x){ return x.gid === g.id; }), ''); });
   const none = st.all.filter(function(x){ return !x.gid; });
   if(none.length) cards.push(card('Sans groupe', none, ''));
-  if(st.added.length) cards.push(card('Nouveaux', st.added, 'rix-new'));
+  const nw = st.added.filter(function(x){ return !regGone(x); });
+  if(nw.length) cards.push(card('Nouveaux', nw, 'rix-new'));
   return `<section class="lgh-card ri-groups"><div class="rz-h"><span class="rz-t">Par groupe actuel</span>${closed ? '' : `<button type="button" class="rd-mk" onclick="regDraftBuild()">${RD_ICO}Préparer les groupes</button>`}</div>
     <div class="rix-grid">${cards.join('')}</div></section>`;
 }
 function regIni(name){ const w = String(name || '').trim().split(/\s+/); return ((w[0] || '').charAt(0) + (w.length > 1 ? w[w.length - 1].charAt(0) : '')).toUpperCase() || '?'; }
-// Ajouter à la liste de la prochaine session une personne de la liste d'attente (sans toucher aux groupes).
+// ---- Nouveaux de la liste d'attente : sélection, demande de confirmation, réponse ----
+// registration_answers, player_id 'wl:<id>' : status 'selected' (personne n'est prévenu), 'invited' (demande envoyée,
+// invited_at + invite_msg), 'in' (confirmé), 'out' (a refusé, reste sur la liste d'attente).
+var REG_WL_LBL = { add: 'Confirmé', inv: 'Demande envoyée', sel: 'Sélectionné', wout: 'A refusé' };
+// Compte à prévenir : celui de l'entrée, sinon celui relié à sa fiche de remplaçant.
+function regWlProfile(e){
+  if(!e) return null;
+  if(e.profile_id) return e.profile_id;
+  const sub = wlSubFor(e);
+  if(sub){ const lk = (LEAGUE_PLAYER_LINKS || []).find(function(l){ return l.substitute_id === sub.id && (!l.league_id || l.league_id === e.league_id); }); if(lk) return lk.profile_id; }
+  return null;
+}
+function regWlEntry(x){ return x && x.wl ? wlById(x.wl) : null; }
+function regWlRowHTML(x, closed){
+  const k = regStOf(x), e = regWlEntry(x), meta = [];
+  const rk = e ? waitlistFor(CURRENT_LEAGUE_ID).indexOf(e) : -1;
+  if(rk !== -1) meta.push((rk + 1) + (rk ? 'e' : 'er') + ' sur la liste');
+  if(!regWlProfile(e) && !(x.row && x.row.profile_id)) meta.push('sans compte');
+  if(k === 'inv' && x.row.invited_at) meta.push('envoyée le ' + escapeHTML(new Date(x.row.invited_at).toLocaleDateString('fr-CA', { day:'numeric', month:'long' })));
+  if((k === 'add' || k === 'wout') && x.row.set_by_admin) meta.push('noté par un admin');
+  return `<button type="button" class="ri-row ris-${k}" ${closed ? 'disabled' : `onclick="regWlPick('${x.id}')"`}>
+    <span class="ri-av">${escapeHTML(regIni(x.name))}</span>
+    <span class="ri-n">${escapeHTML(x.name)}${meta.length ? `<small>${meta.join(' · ')}</small>` : ''}</span>
+    <span class="ri-pill">${REG_WL_LBL[k]}</span></button>`;
+}
+function regNewCardHTML(c, st, closed, wlAll){
+  const wlFree = (wlAll || []).filter(function(e){ return !st.added.some(function(x){ return x.wl === e.id; }); });
+  const ord = { sel: 0, inv: 1, add: 2, wout: 3 };
+  const rkOf = function(x){ const e = regWlEntry(x); const i = e ? wlAll.indexOf(e) : -1; return i === -1 ? 999 : i; };
+  const list = st.added.slice().sort(function(a, b){ return ord[regStOf(a)] - ord[regStOf(b)] || rkOf(a) - rkOf(b) || a.name.localeCompare(b.name); });
+  const nSel = st.newSel.length;
+  const sum = [st.newIn.length ? st.newIn.length + ' confirmé' + (st.newIn.length > 1 ? 's' : '') : '', st.newInv.length ? st.newInv.length + ' demande' + (st.newInv.length > 1 ? 's' : '') + ' envoyée' + (st.newInv.length > 1 ? 's' : '') : '',
+    nSel ? nSel + ' sélectionné' + (nSel > 1 ? 's' : '') : '', st.newOut.length ? st.newOut.length + ' refus' : ''].filter(Boolean).join(' · ');
+  if(!list.length && closed) return '';
+  return `<section class="lgh-card ri-new">
+    <div class="rz-h"><span class="rz-dot"></span><span class="rz-t">Nouveaux de la liste d'attente</span><b class="rz-n">${list.length}</b></div>
+    <div class="ah-meta" style="margin:0 0 8px;">${list.length ? escapeHTML(sum) + '. ' : ''}Seuls les nouveaux confirmés prennent une place. Personne n'est prévenu tant que tu n'envoies pas la demande.</div>
+    ${!closed && nSel ? `<button type="button" class="btn btn-primary ri-new-send" onclick="regInvOpen()">Demander la confirmation (${nSel})</button>` : ''}
+    ${list.length ? `<div class="ri-rows">${list.map(function(x){ return regWlRowHTML(x, closed); }).join('')}</div>` : ''}
+    ${closed ? '' : `<button type="button" class="ri-addwl" onclick="regWlOpen()" ${wlFree.length ? '' : 'disabled'}>
+        <span class="ri-addico">+</span><span class="ri-n">Sélectionner dans la liste d'attente<small>${wlFree.length ? wlFree.length + ' personne' + (wlFree.length > 1 ? 's' : '') + ' pas encore sélectionnée' + (wlFree.length > 1 ? 's' : '') : 'Tout le monde est déjà sélectionné'}</small></span></button>`}
+  </section>`;
+}
+// Sélectionner des personnes de la liste d'attente pour la prochaine session (personne n'est prévenu).
 function regWlOpen(){
   const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
-  showContentModal('Ajouter depuis la liste d\'attente', function(){
+  showContentModal('Sélectionner dans la liste d\'attente', function(){
     const st = regStats(c);
     const free = waitlistFor(CURRENT_LEAGUE_ID).filter(function(e){ return !st.added.some(function(x){ return x.wl === e.id; }); });
-    if(!free.length) return `<div class="ri-empty">Tout le monde sur la liste d'attente est déjà ajouté.</div>`;
-    return `<div class="ah-meta" style="margin:0 0 10px;">Dans l'ordre de la liste d'attente. La personne est ajoutée à la liste de la prochaine session : les groupes actuels ne changent pas.</div>
-      <div class="ri-rows ri-wlrows">${free.map(function(e, i){ return `<button type="button" class="ri-row" onclick="regWlAdd('${e.id}')">
+    if(!free.length) return `<div class="ri-empty">Tout le monde sur la liste d'attente est déjà sélectionné.</div>`;
+    return `<div class="ah-meta" style="margin:0 0 10px;">Dans l'ordre de la liste d'attente. La personne n'est pas prévenue : tu lui demandes de confirmer ensuite, avec « Demander la confirmation ». Les groupes actuels ne changent pas.</div>
+      <div class="ri-rows ri-wlrows">${free.map(function(e){ return `<button type="button" class="ri-row" onclick="regWlAdd('${e.id}')">
         <span class="ri-av">${escapeHTML(regIni(e.name))}</span>
-        <span class="ri-n">${escapeHTML(e.name)}<small>${(function(n){ return n + '<sup>' + (n > 1 ? 'e' : 'er') + '</sup>'; })(waitlistFor(CURRENT_LEAGUE_ID).indexOf(e) + 1)} sur la liste${e.profile_id ? '' : ' · sans compte'}</small></span>
-        <span class="ri-pill add">Ajouter</span></button>`; }).join('')}</div>`;
+        <span class="ri-n">${escapeHTML(e.name)}<small>${(function(n){ return n + '<sup>' + (n > 1 ? 'e' : 'er') + '</sup>'; })(waitlistFor(CURRENT_LEAGUE_ID).indexOf(e) + 1)} sur la liste${regWlProfile(e) ? '' : ' · sans compte'}</small></span>
+        <span class="ri-pill add">Sélectionner</span></button>`; }).join('')}</div>`;
   });
 }
 async function regWlAdd(wid){
   const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
   const e = (WAITLIST || []).find(function(x){ return x.id === wid; }); if(!e) return;
-  const row = { campaign_id: c.id, league_id: CURRENT_LEAGUE_ID, player_id: 'wl:' + wid, profile_id: null, name: e.name, status: 'in', set_by_admin: true, answered_at: new Date().toISOString() };
+  const row = { campaign_id: c.id, league_id: CURRENT_LEAGUE_ID, player_id: 'wl:' + wid, profile_id: regWlProfile(e), name: e.name, status: 'selected', set_by_admin: true, answered_at: new Date().toISOString() };
   const { error } = await sb.from('registration_answers').upsert(row, { onConflict: 'campaign_id,league_id,player_id' });
-  if(error){ showAlert("L'ajout n'a pas pu être enregistré : " + error.message); return; }
+  if(error){ showAlert("La sélection n'a pas pu être enregistrée : " + error.message); return; }
   (REG.ans[c.id] = REG.ans[c.id] || {})[CURRENT_LEAGUE_ID + '|wl:' + wid] = row;
-  showToast(e.name + ' est ajouté(e) comme nouveau pour la prochaine session.');
+  showToast(e.name + ' est sélectionné(e). Personne n\'est prévenu pour l\'instant.');
   const left = waitlistFor(CURRENT_LEAGUE_ID).filter(function(x){ return !(REG.ans[c.id] || {})[CURRENT_LEAGUE_ID + '|wl:' + x.id]; }).length;
   if(!left) MODAL = null;
   render();
 }
+// Fiche d'un nouveau : demander, relancer, noter sa réponse, retirer.
 function regWlPick(pid){
   const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
   const r = (REG.ans[c.id] || {})[CURRENT_LEAGUE_ID + '|' + pid]; if(!r) return;
-  showConfirm('Retirer ' + (r.name || 'cette personne') + ' de la liste de la prochaine session ? Elle reste sur la liste d\'attente.', async function(){
+  const x = regStats(c).added.find(function(y){ return y.id === pid; }); if(!x) return;
+  const e = regWlEntry(x), prof = r.profile_id || regWlProfile(e), k = regStOf(x);
+  const when = function(t){ return t ? new Date(t).toLocaleDateString('fr-CA', { day:'numeric', month:'long' }) : ''; };
+  const line = k === 'sel' ? 'Sélectionné(e) : la demande de confirmation n\'est pas encore envoyée.'
+    : k === 'inv' ? 'Demande envoyée le ' + when(r.invited_at) + ' : en attente de sa réponse.'
+    : (k === 'add' ? 'A confirmé sa place' : 'A refusé la place') + (r.set_by_admin ? ' (noté par un admin)' : '') + (r.answered_at ? ' le ' + when(r.answered_at) : '') + '.';
+  showContentModal(r.name || 'Nouveau', function(){ return `<div class="ri-pick">
+    <div class="ah-meta" style="margin:0 0 12px;">${escapeHTML(line)}${prof ? '' : ' Pas de compte Dinkeo : note sa réponse toi-même.'}</div>
+    ${r.invite_msg ? `<div class="ri-invmsg">${escapeHTML(r.invite_msg)}</div>` : ''}
+    <div class="wl-chs">
+      ${k === 'sel' && prof ? `<button type="button" class="wl-ch" onclick="regInvOpen('${pid}')">Demander la confirmation</button>` : ''}
+      ${k === 'inv' && prof ? `<button type="button" class="wl-ch" onclick="regInvRemind('${pid}')">Relancer par notification</button>` : ''}
+      <button type="button" class="wl-ch${k === 'add' ? ' on' : ''}" onclick="regWlSet('${pid}','in')">A confirmé sa place</button>
+      <button type="button" class="wl-ch${k === 'wout' ? ' on' : ''}" onclick="regWlSet('${pid}','out')">A refusé : reste sur la liste d'attente</button>
+      ${k !== 'sel' ? `<button type="button" class="wl-ch" onclick="regWlSet('${pid}','selected')">Remettre « sélectionné »</button>` : ''}
+      <button type="button" class="wl-ch" onclick="regWlRemove('${pid}')">Retirer de la prochaine session</button>
+    </div></div>`; });
+}
+async function regWlSet(pid, status){
+  const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
+  const key = CURRENT_LEAGUE_ID + '|' + pid, r = (REG.ans[c.id] || {})[key]; if(!r) return;
+  const p = { status: status, set_by_admin: true, answered_at: new Date().toISOString() };
+  if(status === 'selected'){ p.invited_at = null; p.invite_msg = null; }
+  const { error } = await sb.from('registration_answers').update(p).eq('campaign_id', c.id).eq('league_id', CURRENT_LEAGUE_ID).eq('player_id', pid);
+  if(error){ showAlert("La réponse n'a pas pu être enregistrée : " + error.message); return; }
+  Object.assign(r, p);
+  const e = wlById(pid.slice(3));
+  if(e && status !== 'selected') wlUpdate(e.id, {}, status === 'in' ? 'Place confirmée pour la prochaine session (noté par un admin)' : 'A refusé la place pour la prochaine session (noté par un admin)');
+  MODAL = null; render();
+}
+function regWlRemove(pid){
+  const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
+  const r = (REG.ans[c.id] || {})[CURRENT_LEAGUE_ID + '|' + pid]; if(!r) return;
+  showConfirm('Retirer ' + (r.name || 'cette personne') + ' de la prochaine session ? Elle reste sur la liste d\'attente, à son rang.' + (r.status === 'invited' || r.status === 'in' ? ' Elle a déjà reçu la demande : préviens-la toi-même.' : ''), async function(){
     const { error } = await sb.from('registration_answers').delete().eq('campaign_id', c.id).eq('league_id', CURRENT_LEAGUE_ID).eq('player_id', pid);
     if(error){ showAlert('Erreur : ' + error.message); return; }
     delete REG.ans[c.id][CURRENT_LEAGUE_ID + '|' + pid];
-    render();
+    MODAL = null; render();
   });
+}
+// ---- Demander la confirmation : message de l'organisateur + choix des personnes ----
+var REG_INV = null;
+// « dans la ligue compétitive du lundi » plutôt que « dans la Lundi 17h à 19h ».
+function regLgIn(name){ name = String(name || 'la ligue'); return /^ligue\b/i.test(name) ? 'la l' + name.slice(1) : name; }
+function regLgName(lid){ const l = (LEAGUES || []).find(function(x){ return x.id === lid; }); return (l && l.name) || currentLeagueLabel(); }
+function regInvDefault(c){
+  return 'Bonne nouvelle : une place s\'est libérée pour toi dans ' + regLgIn(regLgName(CURRENT_LEAGUE_ID)) + ' pour la prochaine session.\n\nConfirme ta place' + (c.deadline ? ' d\'ici le ' + regDay(c.deadline) : '') + ' en touchant « J\'accepte ma place ». Si tu ne peux pas jouer, touche « Je refuse » : tu gardes ton rang sur la liste d\'attente.';
+}
+function regInvOpen(only){
+  const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
+  const st = regStats(c), sel = {};
+  st.newSel.forEach(function(x){ sel[x.id] = only ? x.id === only : !!(x.row.profile_id || regWlProfile(regWlEntry(x))); });
+  const prev = REG_INV && REG_INV.cid === c.id ? REG_INV.msg : '';
+  REG_INV = { cid: c.id, sel: sel, msg: prev || regInvDefault(c), busy: false };
+  showContentModal('Demander la confirmation', regInvHTML);
+}
+function regInvHTML(){
+  const s = REG_INV; if(!s) return '';
+  const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return '';
+  const list = regStats(c).newSel;
+  const n = list.filter(function(x){ return s.sel[x.id]; }).length;
+  return `<div class="ri-form">
+    <div class="ah-meta" style="margin:0 0 12px;">Les personnes cochées reçoivent une notification. À l'ouverture de Dinkeo, elles voient ton message et répondent « J'accepte ma place » ou « Je refuse »${c.deadline ? ', d\'ici le ' + escapeHTML(regDay(c.deadline)) : ''}.</div>
+    <label class="wz-lab">Ton message</label>
+    <textarea class="wz-in ri-ta" maxlength="2000" oninput="REG_INV.msg=this.value">${escapeHTML(s.msg)}</textarea>
+    <label class="wz-lab">À qui (${n} sur ${list.length})</label>
+    <div class="ri-lgs">${list.map(function(x){ const on = !!s.sel[x.id], acc = !!(x.row.profile_id || regWlProfile(regWlEntry(x)));
+      return `<button type="button" class="ri-lg${on ? ' on' : ''}" ${acc ? `onclick="REG_INV.sel['${x.id}']=!REG_INV.sel['${x.id}'];render()"` : 'disabled'}><span class="ri-box">${on ? '✓' : ''}</span><span class="ri-lt">${escapeHTML(x.name)}${acc ? '' : '<small>Sans compte : note sa réponse toi-même</small>'}</span></button>`; }).join('')}</div>
+    <button type="button" class="btn btn-primary" style="width:100%;margin-top:14px;" ${s.busy || !n ? 'disabled' : ''} onclick="regInvSend()">${s.busy ? 'Envoi…' : 'Envoyer à ' + n + ' personne' + (n > 1 ? 's' : '')}</button>
+  </div>`;
+}
+async function regInvSend(){
+  const s = REG_INV; if(!s || s.busy) return;
+  const c = regForLeague(CURRENT_LEAGUE_ID); if(!c || c.id !== s.cid) return;
+  const msg = String(s.msg || '').trim();
+  if(!msg){ showAlert('Écris le message que les personnes verront.'); return; }
+  const list = regStats(c).newSel.filter(function(x){ return s.sel[x.id]; });
+  if(!list.length) return;
+  s.busy = true; render();
+  const now = new Date().toISOString(), label = currentLeagueLabel();
+  let ok = 0, fail = 0;
+  for(let i = 0; i < list.length; i++){
+    const x = list[i], prof = x.row.profile_id || regWlProfile(regWlEntry(x));
+    if(!prof){ fail++; continue; }
+    const p = { status: 'invited', invited_at: now, invite_msg: msg, profile_id: prof, set_by_admin: true, answered_at: now };
+    const { error } = await sb.from('registration_answers').update(p).eq('campaign_id', c.id).eq('league_id', CURRENT_LEAGUE_ID).eq('player_id', x.id);
+    if(error){ fail++; continue; }
+    Object.assign(x.row, p); ok++;
+    const e = regWlEntry(x); if(e) wlUpdate(e.id, {}, 'Demande de confirmation envoyée pour la prochaine session');
+    invokeSendNotification({ profile_id: prof, category: 'league_announce', title: 'Une place t\'attend : ' + regLgName(CURRENT_LEAGUE_ID),
+      body: 'Confirme ta place pour la prochaine session' + (c.deadline ? ' d\'ici le ' + regDay(c.deadline) : '') + '. Ouvre Dinkeo pour répondre.', url: goUrl('inscription:' + c.id) });
+  }
+  REG_INV = null; MODAL = null; render();
+  if(fail) showAlert(ok + ' demande' + (ok > 1 ? 's envoyées' : ' envoyée') + '. ' + fail + ' n\'' + (fail > 1 ? 'ont' : 'a') + ' pas pu partir : réessaie.');
+  else showToast(ok + ' demande' + (ok > 1 ? 's' : '') + ' de confirmation envoyée' + (ok > 1 ? 's' : '') + '.');
+}
+function regInvRemind(pid){
+  const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
+  const r = (REG.ans[c.id] || {})[CURRENT_LEAGUE_ID + '|' + pid]; if(!r || !r.profile_id) return;
+  invokeSendNotification({ profile_id: r.profile_id, category: 'league_announce', title: 'Ta place t\'attend : ' + regLgName(CURRENT_LEAGUE_ID),
+    body: 'Petit rappel : confirme ta place pour la prochaine session' + (c.deadline ? ' d\'ici le ' + regDay(c.deadline) : '') + '. Ouvre Dinkeo pour répondre.', url: goUrl('inscription:' + c.id) });
+  MODAL = null; render(); showToast('Rappel envoyé à ' + (r.name || 'la personne') + '.');
 }
 // Export Excel (CSV) pour le centre : toutes les ligues de la campagne, joueurs actuels + nouveaux de la liste d'attente.
 function regExportOpen(cid){
@@ -19315,7 +19578,7 @@ async function regExport(cid, fmt){
     try{ const r = await sb.from('league_data').select('data').eq('league_id', lid).single(); datas[lid] = r && r.data ? r.data.data : null; }catch(e){ datas[lid] = null; }
   }
   const fmtT = function(t){ return t ? new Date(t).toLocaleString('fr-CA', { day:'numeric', month:'long', hour:'2-digit', minute:'2-digit' }) : ''; };
-  const order = { 'Accepté': 0, 'Nouveau': 1, 'En attente': 2, 'Refusé': 3 };
+  const order = { 'Accepté': 0, 'Nouveau': 1, 'Nouveau à confirmer': 2, 'En attente': 3, 'Refusé': 4, 'Nouveau refusé': 5 };
   const out = [];
   lids.forEach(function(lid){
     const lname = regLeagueName(lid), d = datas[lid];
@@ -19327,7 +19590,8 @@ async function regExport(cid, fmt){
     Object.keys(ans).forEach(function(k){
       if(k.indexOf(lid + '|wl:') !== 0) return;
       const r = ans[k], w = (WAITLIST || []).find(function(e){ return 'wl:' + e.id === r.player_id; });
-      out.push({ lg: lname, name: r.name || (w ? w.name : 'Joueur'), type: 'Nouveau', st: 'Nouveau', group: '', contact: w && w.contact ? w.contact : '', when: fmtT(r.answered_at), by: 'Admin' });
+      const wst = r.status === 'in' ? 'Nouveau' : r.status === 'out' ? 'Nouveau refusé' : 'Nouveau à confirmer';
+      out.push({ lg: lname, name: r.name || (w ? w.name : 'Joueur'), type: 'Nouveau', st: wst, group: '', contact: w && w.contact ? w.contact : '', when: r.status === 'in' || r.status === 'out' ? fmtT(r.answered_at) : '', by: r.set_by_admin ? 'Admin' : 'Joueur' });
     });
   });
   out.sort(function(a, b){ return a.lg.localeCompare(b.lg) || (order[a.st] - order[b.st]) || a.name.localeCompare(b.name); });
@@ -19338,11 +19602,11 @@ async function regExport(cid, fmt){
     lids.forEach(function(lid){
       const lname = regLeagueName(lid), mine = out.filter(function(x){ return x.lg === lname; });
       const cnt = function(st){ return mine.filter(function(x){ return x.st === st; }).length; };
-      body += `<section><h2 style="font:800 18px Arial,Helvetica,sans-serif;text-transform:none;letter-spacing:0;color:#000;margin:20px 0 4px;">${h(lname)}</h2><p style="font-size:13px;margin:0 0 8px;color:#333;">Acceptés : <b>${cnt('Accepté')}</b> · Nouveaux : <b>${cnt('Nouveau')}</b> · En attente : <b>${cnt('En attente')}</b> · Refusés : <b>${cnt('Refusé')}</b> · Total prochaine session : <b>${cnt('Accepté') + cnt('Nouveau')}</b></p>`;
-      ['Accepté', 'Nouveau', 'En attente', 'Refusé'].forEach(function(st){
+      body += `<section><h2 style="font:800 18px Arial,Helvetica,sans-serif;text-transform:none;letter-spacing:0;color:#000;margin:20px 0 4px;">${h(lname)}</h2><p style="font-size:13px;margin:0 0 8px;color:#333;">Acceptés : <b>${cnt('Accepté')}</b> · Nouveaux : <b>${cnt('Nouveau')}</b> · En attente : <b>${cnt('En attente')}</b> · Refusés : <b>${cnt('Refusé')}</b> · Total prochaine session : <b>${cnt('Accepté') + cnt('Nouveau')}</b>${cnt('Nouveau à confirmer') ? ' · Nouveaux à confirmer : <b>' + cnt('Nouveau à confirmer') + '</b>' : ''}</p>`;
+      ['Accepté', 'Nouveau', 'Nouveau à confirmer', 'En attente', 'Refusé', 'Nouveau refusé'].forEach(function(st){
         const arr = mine.filter(function(x){ return x.st === st; }); if(!arr.length) return;
-        const title = { 'Accepté': 'Acceptés', 'Nouveau': 'Nouveaux (liste d\'attente)', 'En attente': 'En attente de réponse', 'Refusé': 'Refusés' }[st];
-        body += `<h3 style="font:700 14px Arial,Helvetica,sans-serif;text-transform:none;letter-spacing:0;color:#000;margin:12px 0 6px;">${title} (${arr.length})</h3><table class="print-table"><tr><th style="width:36px;">#</th><th>Nom</th><th>${st === 'Nouveau' ? 'Contact' : 'Groupe actuel'}</th><th>Réponse le</th></tr>${arr.map(function(x, i){ return `<tr><td>${i + 1}</td><td>${h(x.name)}</td><td>${h(st === 'Nouveau' ? x.contact : x.group)}</td><td>${h(x.when)}${x.by === 'Admin' && st !== 'Nouveau' ? ' (admin)' : ''}</td></tr>`; }).join('')}</table>`;
+        const title = { 'Accepté': 'Acceptés', 'Nouveau': 'Nouveaux confirmés (liste d\'attente)', 'Nouveau à confirmer': 'Nouveaux à confirmer', 'En attente': 'En attente de réponse', 'Refusé': 'Refusés', 'Nouveau refusé': 'Nouveaux qui ont refusé' }[st];
+        body += `<h3 style="font:700 14px Arial,Helvetica,sans-serif;text-transform:none;letter-spacing:0;color:#000;margin:12px 0 6px;">${title} (${arr.length})</h3><table class="print-table"><tr><th style="width:36px;">#</th><th>Nom</th><th>${/^Nouveau/.test(st) ? 'Contact' : 'Groupe actuel'}</th><th>Réponse le</th></tr>${arr.map(function(x, i){ return `<tr><td>${i + 1}</td><td>${h(x.name)}</td><td>${h(/^Nouveau/.test(st) ? x.contact : x.group)}</td><td>${h(x.when)}${x.by === 'Admin' && x.when ? ' (admin)' : ''}</td></tr>`; }).join('')}</table>`;
       });
       body += `</section>`;
     });
@@ -19393,12 +19657,19 @@ async function regSetFor(pid, status){
 }
 function regRemind(id){
   const c = REG.list.find(function(x){ return x.id === id; }); if(!c) return;
-  const ids = []; regStats(c).none.forEach(function(x){ if(x.profile && ids.indexOf(x.profile) === -1) ids.push(x.profile); });
-  if(!ids.length) return;
-  showConfirm('Envoyer un rappel aux ' + ids.length + ' joueur' + (ids.length > 1 ? 's' : '') + ' sans réponse ?', function(){
+  const st = regStats(c), ids = [], inv = [];
+  st.none.forEach(function(x){ if(x.profile && ids.indexOf(x.profile) === -1) ids.push(x.profile); });
+  st.newInv.forEach(function(x){ if(x.row.profile_id && inv.indexOf(x.row.profile_id) === -1 && ids.indexOf(x.row.profile_id) === -1) inv.push(x.row.profile_id); });
+  if(!ids.length && !inv.length) return;
+  const tot = ids.length + inv.length;
+  showConfirm('Envoyer un rappel aux ' + tot + ' personne' + (tot > 1 ? 's' : '') + ' sans réponse' + (inv.length ? ' (dont ' + inv.length + ' nouveau' + (inv.length > 1 ? 'x' : '') + ')' : '') + ' ?', function(){
+    // Nouveaux : un envoi par compte (ils ne sont pas encore joueurs de la ligue).
+    inv.forEach(function(pid){ invokeSendNotification({ profile_id: pid, category: 'league_announce', title: 'Ta place t\'attend : ' + regLgName(CURRENT_LEAGUE_ID),
+      body: 'Petit rappel : confirme ta place pour la prochaine session' + (c.deadline ? ' d\'ici le ' + regDay(c.deadline) : '') + '. Ouvre Dinkeo pour répondre.', url: goUrl('inscription:' + c.id) }); });
+    if(!ids.length){ showToast('Rappel envoyé à ' + tot + ' personne' + (tot > 1 ? 's' : '') + '.'); return; }
     invokeSendNotification({ organization_id: c.organization_id, league_ids: [CURRENT_LEAGUE_ID], profile_ids: ids, audience: 'players', category: 'league_announce', inbox: false,
       title: 'Inscription : réponse attendue', body: 'Petit rappel : confirme ton inscription' + (c.deadline ? ' d\'ici le ' + regDay(c.deadline) : '') + '. Ouvre Dinkeo pour répondre.', url: goUrl('inscription:' + c.id) });
-    showToast('Rappel envoyé à ' + ids.length + ' joueur' + (ids.length > 1 ? 's' : '') + '.');
+    showToast('Rappel envoyé à ' + tot + ' personne' + (tot > 1 ? 's' : '') + '.');
   });
 }
 function regSetClosed(id, close){
