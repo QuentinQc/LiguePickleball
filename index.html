@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 746">
+<meta name="app-build" content="Version 747">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2119,6 +2119,34 @@ body.desk .org-act b{font-size:15px;}
 .ri-new{border-left:4px solid #6FA8FF;margin-bottom:12px;}
 .ri-new .rz-dot{background:#6FA8FF;}
 .ri-new-send{width:100%;margin:4px 0 8px;}
+/* Onglet Inscriptions : en-tête compact, onglets à compteur, liste sur deux colonnes à l'ordinateur */
+.ri-head .ri-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;}
+.ri-prog{margin-top:12px;}
+.ri-prog-t{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;font-size:14px;color:var(--muted);margin-bottom:8px;}
+.ri-prog-t b{font:700 22px var(--font-display);color:var(--text);}
+.ri-hole{color:#f87171;font-weight:600;}
+.ri-pend{color:#F5B94A;font-weight:600;}
+.ri-acts-h{display:flex;gap:8px;margin-top:12px;}
+.ri-acts-h .btn{flex:0 1 auto;min-height:42px;padding:8px 18px;}
+.ri-acts-h .btn-primary{flex:1 1 auto;}
+.ri-more{display:inline-flex;align-items:center;gap:8px;letter-spacing:1px;}
+.ri-more span{letter-spacing:0;}
+@media (max-width:640px){.ri-more span{display:none;}}
+.ri-ftabs{display:flex;gap:6px;overflow-x:auto;margin:2px 0 10px;padding-bottom:2px;scrollbar-width:none;}
+.ri-ftabs::-webkit-scrollbar{display:none;}
+@media (max-width:640px){.ri-ftabs{display:grid;grid-template-columns:1fr 1fr;overflow:visible;}.ri-ftab{min-height:40px;}}
+.ri-ftab{flex:1 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:8px 12px;border-radius:999px;border:1px solid var(--line-soft);background:var(--court-elevated);color:var(--muted);font:600 14px var(--font-body);cursor:pointer;white-space:nowrap;}
+.ri-ftab b{font-weight:800;color:var(--text);}
+.ri-ftab .rt-dot{width:8px;height:8px;border-radius:50%;}
+.ri-ftab.rt-new .rt-dot{background:#6FA8FF;}
+.ri-ftab.on{color:var(--text);background:var(--court-elevated-2);}
+.ri-ftab.rt-in.on{border-color:#5BD08A;}.ri-ftab.rt-wait.on{border-color:#F5B94A;}.ri-ftab.rt-out.on{border-color:#f87171;}.ri-ftab.rt-new.on{border-color:#6FA8FF;}
+.ri-row .ri-nc{flex:none;color:var(--muted);opacity:.8;}
+.ri-note .ri-nc{vertical-align:-2px;}
+.ri-steps{margin:6px 0 4px;padding-left:20px;color:var(--muted);font-size:14px;line-height:1.5;}
+.ri-steps li{margin:4px 0;}.ri-steps b{color:var(--text);}
+.ri-end{margin-bottom:12px;}
+@media (min-width:900px){.ri-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;}}
 .ri-wlpick{display:flex;flex-direction:column;gap:6px;}
 .ri-wlpick + .ri-wlpick{margin-top:4px;}
 .ri-also{display:flex;align-items:center;gap:10px;align-self:flex-start;margin:0 0 6px 48px;padding:7px 14px 7px 10px;border-radius:999px;border:1px solid var(--line-soft);background:var(--court-elevated-2);color:var(--muted);font:600 13.5px var(--font-body);cursor:pointer;}
@@ -19135,65 +19163,76 @@ function regTabHTML(){
       <p class="ri-p">Tu suis les réponses ici, tu relances ceux qui n'ont pas répondu et tu peux répondre à la place d'un joueur.</p>
       <button type="button" class="btn btn-primary" onclick="regNewOpen()">Lancer une campagne</button>
     </section></div>`;
-  const st = regStats(c), n = st.all.length, done = n - st.none.length;
+  const st = regStats(c), n = st.all.length;
   const closed = !!c.closed_at;
   const late = !closed && c.deadline && c.deadline < fmtDate(new Date());
   const reach = st.none.filter(function(x){ return x.profile; }).length + st.newInv.filter(function(x){ return x.row.profile_id; }).length;
   setTimeout(function(){ const m = {}; st.all.concat(st.added).forEach(function(x){ m[x.id] = regStOf(x); }); REG_SEEN = m; }, 0);
   const wlAll = typeof waitlistFor === 'function' ? waitlistFor(CURRENT_LEAGUE_ID) : [];
-  const regAdd = '';
-  const newCard = regNewCardHTML(c, st, closed, wlAll);
-  const regNote = !closed && st.none.length > reach ? `<div class="ri-note">${st.none.length - reach > 1 ? (st.none.length - reach) + ' joueurs sans compte : touche leur nom pour noter leur réponse.' : '1 joueur sans compte : touche son nom pour noter sa réponse.'}</div>` : '';
+  const noAcc = st.none.filter(function(x){ return !x.profile; }).length;
+  const regNote = !closed && noAcc ? `<div class="ri-note">${noAcc > 1 ? noAcc + ' joueurs sans compte' : '1 joueur sans compte'} (${RI_NC_ICO}) : touche ${noAcc > 1 ? 'leur' : 'son'} nom pour noter ${noAcc > 1 ? 'leur' : 'sa'} réponse.</div>` : '';
   const sub = REG_SUB === 'grp' && !isRecLeague() ? 'grp' : 'rep';
-  const z = REG_Z || (st.none.length ? 'wait' : 'in');
-  const prevC = REG_CNT; REG_CNT = { 'in': st.inn.length + st.newIn.length, wait: st.none.length, out: st.out.length };
-  const tile = function(k, label, num, small){ return `<button type="button" class="ri-tile rt-${k}${z === k ? ' on' : ''}${prevC && prevC[k] < num ? ' rt-bump' : ''}" onclick="REG_Z='${k}';render()" aria-pressed="${z === k}">
-      <span class="rt-top"><span class="rt-dot"></span>${label}</span><b>${num}</b><small>${small}</small></button>`; };
-  const col = function(k, label, list, small, empty, extra){ return `<section class="ri-col rt-${k}${prevC && prevC[k] < list.length ? ' rt-bump' : ''}">
-      <div class="rc-head"><span class="rt-top"><span class="rt-dot"></span>${label}</span><b>${list.length}</b><small>${list.length ? small : ''}</small></div>
-      ${list.length ? `<div class="ri-rows">${list.map(function(x){ return regRowHTML(x, closed); }).join('')}</div>` : `<div class="ri-empty">${empty}</div>`}
+  const nNew = st.added.length, pend = st.newSel.length + st.newInv.length;
+  const conf = st.inn.length + st.newIn.length, holes = Math.max(0, st.out.length - st.newIn.length);
+  const z = REG_Z === 'new' || REG_Z === 'in' || REG_Z === 'wait' || REG_Z === 'out' ? REG_Z : (st.none.length ? 'wait' : 'in');
+  REG_CNT = { 'in': conf, wait: st.none.length, out: st.out.length };
+  // Barre : confirmés (anciens + nouveaux), sans réponse, refus.
+  const tot = Math.max(1, st.inn.length + st.newIn.length + st.none.length + st.out.length);
+  const seg = function(cls, v){ return v ? `<i class="${cls}" style="width:${(100 * v / tot).toFixed(2)}%"></i>` : ''; };
+  const tab = function(k, label, num){ return `<button type="button" role="tab" class="ri-ftab rt-${k}${z === k ? ' on' : ''}" onclick="REG_Z='${k}';render()" aria-selected="${z === k}"><span class="rt-dot"></span>${label}<b>${num}</b></button>`; };
+  const list = function(k, rows, empty, extra){ return `<section class="lgh-card ri-zone rz-${k}">
+      ${rows.length ? `<div class="ri-rows ri-grid">${rows.map(function(x){ return regRowHTML(x, closed); }).join('')}</div>` : `<div class="ri-empty">${empty}</div>`}
       ${extra || ''}</section>`; };
+  const endCard = st.out.length && !closed ? `<section class="lgh-card ri-end">
+      <div class="lgh-h"><span>Au début de la nouvelle session</span></div>
+      <ol class="ri-steps">
+        ${isRecLeague() ? '' : `<li><b>Prépare les groupes</b> ici, dans le brouillon. Rien ne change tant que tu ne l'appliques pas.</li>`}
+        <li><b>${isRecLeague() ? 'Retire les refusés' : 'Applique le brouillon'}</b> au début de la session : ${st.out.length > 1 ? 'les ' + st.out.length + ' refusés sortent' : 'le refusé sort'} de la ligue${st.newIn.length && !isRecLeague() ? ' et les nouveaux confirmés deviennent joueurs' : ''}.</li>
+      </ol>
+      <div class="ri-acts"><button type="button" class="btn btn-secondary" onclick="regRemoveOut('${c.id}')">Retirer seulement les ${st.out.length} refusé${st.out.length > 1 ? 's' : ''}</button></div>
+    </section>` : '';
   return `<div class="ri-wrap">
     <section class="lgh-card ri-head">
-      <div class="ri-top"><div><div class="ri-t">${escapeHTML(c.title)}</div>
+      <div class="ri-top"><div style="min-width:0;"><div class="ri-t">${escapeHTML(c.title)}</div>
         <div class="ah-meta">${closed ? 'Campagne fermée' : (c.deadline ? (late ? 'Date limite passée : ' : 'Date limite : ') + escapeHTML(regDay(c.deadline)) : 'Sans date limite')} · ${(c.league_ids || []).map(function(id){ return escapeHTML(regLeagueName(id)); }).join(', ')}</div></div>
         <span class="ah-st ${closed ? 'off' : 'on'}">${closed ? 'Fermée' : 'En cours'}</span></div>
-      <div class="ri-acts">
-        ${!closed && reach ? `<button type="button" class="btn btn-primary" onclick="regRemind('${c.id}')">Relancer les ${reach} en attente</button>` : ''}
-        <button type="button" class="btn btn-secondary" onclick="regMsgOpen('${c.id}')">${closed ? 'Voir le message' : 'Message et date limite'}</button>
-        <button type="button" class="btn btn-secondary" onclick="regExportOpen('${c.id}')">Exporter la liste</button>
-        ${closed ? `<button type="button" class="btn btn-secondary" onclick="regSetClosed('${c.id}', false)">Rouvrir</button><button type="button" class="btn btn-secondary" onclick="regNewOpen()">Nouvelle campagne</button>`
-          : `<button type="button" class="btn btn-secondary" onclick="regSetClosed('${c.id}', true)">Fermer la campagne</button>`}
+      <div class="ri-prog">
+        <div class="ri-prog-t"><span><b>${conf}</b> / ${n} confirmés</span>${holes ? `<span class="ri-hole">${holes} place${holes > 1 ? 's' : ''} à combler</span>` : ''}${pend ? `<span class="ri-pend">${pend} nouveau${pend > 1 ? 'x' : ''} à confirmer</span>` : ''}</div>
+        <div class="rb-bar">${seg('c-in', st.inn.length)}${seg('c-add', st.newIn.length)}${seg('c-wait', st.none.length)}${seg('c-out', st.out.length)}</div>
+      </div>
+      <div class="ri-acts ri-acts-h">
+        ${!closed && reach ? `<button type="button" class="btn btn-primary" onclick="regRemind('${c.id}')">Relancer (${reach})</button>` : ''}
+        <button type="button" class="btn btn-secondary ri-more" onclick="regMoreOpen('${c.id}')" aria-label="Autres actions">•••<span>Autres actions</span></button>
       </div>
     </section>
     ${isRecLeague() ? '' : `<div class="ri-seg" role="tablist">
       <button type="button" role="tab" class="${sub === 'rep' ? 'on' : ''}" onclick="REG_SUB='rep';render()">Réponses</button>
       <button type="button" role="tab" class="${sub === 'grp' ? 'on' : ''}" onclick="REG_SUB='grp';render()">${RD_ICO}Groupes${regDraftGet(c) ? '<i class="ri-seg-dot" title="Brouillon en cours"></i>' : ''}</button>
     </div>`}
-    ${sub === 'grp' ? regBoardHTML(st, closed) + regDraftHTML(c, st, closed) : `${newCard}
-    <div class="ri-mob"><div class="ri-tiles">
-      ${tile('in', 'Confirmés', st.inn.length + st.newIn.length, st.newIn.length ? 'dont ' + st.newIn.length + ' nouveau' + (st.newIn.length > 1 ? 'x' : '') : 'joueurs actuels')}
-      ${tile('wait', 'En attente', st.none.length, st.none.length ? 'pas encore répondu' : 'tout le monde a répondu')}
-      ${tile('out', 'Refusés', st.out.length, st.out.length ? 'place' + (st.out.length > 1 ? 's' : '') + ' libérée' + (st.out.length > 1 ? 's' : '') : 'aucun pour l\'instant')}
+    ${sub === 'grp' ? endCard + regBoardHTML(st, closed) + regDraftHTML(c, st, closed) : `
+    <div class="ri-ftabs" role="tablist">
+      ${tab('in', 'Confirmés', conf)}${tab('wait', 'En attente', st.none.length)}${tab('out', 'Refusés', st.out.length)}${nNew || (!closed && wlAll.length) ? tab('new', 'Nouveaux', nNew) : ''}
     </div>
-    ${z === 'wait' ? regZoneHTML('wait', 'En attente de réponse', st.none, closed, 'Tout le monde a répondu.', regNote)
-      : z === 'out' ? regZoneHTML('out', 'Ne continuent pas', st.out, closed, 'Personne pour l\'instant.', '')
-      : regZoneHTML('in', 'Confirmés', st.inn.concat(st.newIn), closed, 'Personne pour l\'instant.', regAdd)}</div>
-    <div class="ri-cols">
-      ${col('in', 'Confirmés', st.inn.concat(st.newIn), st.newIn.length ? 'dont ' + st.newIn.length + ' nouveau' + (st.newIn.length > 1 ? 'x' : '') : 'joueurs actuels', 'Personne pour l\'instant.', regAdd)}
-      ${col('wait', 'En attente', st.none, 'pas encore répondu', 'Tout le monde a répondu.', regNote)}
-      ${col('out', 'Refusés', st.out, 'places libérées', 'Personne pour l\'instant.', '')}
-    </div>`}
-    ${sub === 'rep' && st.out.length ? `<section class="lgh-card ri-end">
-      <div class="lgh-h"><span>Au début de la nouvelle session</span></div>
-      <p class="ri-p">Rien ne change tant que la session actuelle n'est pas terminée. Au début de la nouvelle session, retire les ${st.out.length} refusé${st.out.length > 1 ? 's' : ''} : ${st.out.length > 1 ? 'ils sortent' : 'il sort'} de ${st.out.length > 1 ? 'leur' : 'son'} groupe et ${st.out.length > 1 ? 'leur compte n\'est plus lié' : 'son compte n\'est plus lié'} à la ligue.${st.newIn.length ? ' Les nouveaux confirmés deviennent joueurs quand tu appliques le brouillon des groupes.' : ''}</p>
-      <div class="ri-acts">
-        <button type="button" class="btn btn-secondary" onclick="regRemoveOut('${c.id}')">Retirer les ${st.out.length} refusé${st.out.length > 1 ? 's' : ''}</button>
-        ${wlAll.length ? `<button type="button" class="btn btn-secondary" onclick="setAdminTab('joueurs')">Liste d'attente</button>` : ''}
-      </div>
-    </section>` : ''}
+    ${z === 'new' ? regNewCardHTML(c, st, closed, wlAll)
+      : z === 'wait' ? list('wait', st.none, 'Tout le monde a répondu.', regNote)
+      : z === 'out' ? list('out', st.out, 'Personne n\'a refusé pour l\'instant.', '')
+      : list('in', st.inn.concat(st.newIn), 'Personne pour l\'instant.', st.newIn.length ? `<div class="ri-note">Dont ${st.newIn.length} nouveau${st.newIn.length > 1 ? 'x' : ''} de la liste d'attente.</div>` : '')}
+    ${isRecLeague() ? endCard : ''}`}
   </div>`;
 }
+// Menu « ••• » : les actions moins fréquentes de la campagne.
+function regMoreOpen(cid){
+  const c = REG.list.find(function(x){ return x.id === cid; }); if(!c) return;
+  const closed = !!c.closed_at;
+  const opts = [closed ? 'Voir le message' : 'Message et date limite', 'Exporter la liste'].concat(closed ? ['Rouvrir la campagne', 'Nouvelle campagne'] : ['Fermer la campagne']);
+  showChoice(c.title || 'Campagne', opts, function(i){
+    if(i === 0) regMsgOpen(cid);
+    else if(i === 1) regExportOpen(cid);
+    else if(i === 2) regSetClosed(cid, !!closed ? false : true);
+    else if(i === 3) regNewOpen();
+  });
+}
+var RI_NC_ICO = '<svg class="ri-nc" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Sans compte"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/><path d="M3 3l18 18"/></svg>';
 var REG_SEEN = null, REG_SUB = 'rep', REG_Z = null, REG_CNT = null;
 function regStOf(x){ return x.wl ? regWlSt(x.row) : (x.row ? (x.row.status === 'in' ? 'in' : 'out') : 'wait'); }
 // État d'un nouveau de la liste d'attente : add (confirmé), inv (demande envoyée), wout (a refusé), sel (sélectionné).
@@ -19203,16 +19242,15 @@ function regShort(name){ const w = String(name || '').trim().split(/\s+/); retur
 // Ligne d'un joueur dans une zone. Un joueur qui vient de changer de zone s'allume un instant.
 function regRowHTML(x, closed){
   const k = regStOf(x), meta = [];
-  if(x.wl) meta.push('Nouveau · liste d\'attente');
+  if(x.wl) meta.push('Nouveau');
   if(x.group) meta.push(escapeHTML(x.group));
   if(x.nights > 1) meta.push(x.nights + ' soirs');
-  if(!x.wl && !x.profile) meta.push('sans compte');
   if(x.row && x.row.set_by_admin && !x.wl) meta.push('noté par un admin');
   const moved = REG_SEEN && REG_SEEN[x.id] && REG_SEEN[x.id] !== k;
   return `<button type="button" class="ri-row ris-${k}${moved ? ' ri-moved' : ''}" ${closed ? 'disabled' : `onclick="${x.wl ? `regWlPick('${x.id}')` : `regPick('${x.id}')`}"`}>
     <span class="ri-av">${escapeHTML(regIni(x.name))}</span>
     <span class="ri-n">${escapeHTML(x.name)}${meta.length ? `<small>${meta.join(' · ')}</small>` : ''}</span>
-    ${closed ? '' : '<span class="ch" aria-hidden="true">›</span>'}</button>`;
+    ${!x.wl && !x.profile ? RI_NC_ICO : ''}${closed ? '' : '<span class="ch" aria-hidden="true">›</span>'}</button>`;
 }
 function regZoneHTML(k, title, list, closed, empty, extra){
   const html = `<section class="lgh-card ri-zone rz-${k}">
@@ -19491,7 +19529,7 @@ function regNewCardHTML(c, st, closed, wlAll){
     <div class="rz-h"><span class="rz-dot"></span><span class="rz-t">Nouveaux de la liste d'attente</span><b class="rz-n">${list.length}</b></div>
     <div class="ah-meta" style="margin:0 0 8px;">${list.length ? escapeHTML(sum) + '. ' : ''}Seuls les nouveaux confirmés prennent une place. Personne n'est prévenu tant que tu n'envoies pas la demande.</div>
     ${!closed && nSel ? `<button type="button" class="btn btn-primary ri-new-send" onclick="regInvOpen()">Demander la confirmation (${nSel})</button>` : ''}
-    ${list.length ? `<div class="ri-rows">${list.map(function(x){ return regWlRowHTML(x, closed); }).join('')}</div>` : ''}
+    ${list.length ? `<div class="ri-rows ri-grid">${list.map(function(x){ return regWlRowHTML(x, closed); }).join('')}</div>` : ''}
     ${closed ? '' : `<button type="button" class="ri-addwl" onclick="regWlOpen()" ${wlFree.length ? '' : 'disabled'}>
         <span class="ri-addico">+</span><span class="ri-n">Sélectionner dans la liste d'attente<small>${wlFree.length ? wlFree.length + ' personne' + (wlFree.length > 1 ? 's' : '') + ' pas encore sélectionnée' + (wlFree.length > 1 ? 's' : '') : 'Tout le monde est déjà sélectionné'}</small></span></button>`}
   </section>`;
