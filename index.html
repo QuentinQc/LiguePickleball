@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 745">
+<meta name="app-build" content="Version 746">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -5286,10 +5286,14 @@ function regInvQuit(){
     regInvSubmit();
   });
 }
+var REG_INV_SENDING = false;
 async function regInvSubmit(){
-  const me = REG_INV_ME; if(!me || !CURRENT_PROFILE) return;
+  const me = REG_INV_ME; if(!me || !CURRENT_PROFILE || REG_INV_SENDING) return;
+  REG_INV_SENDING = true;
+  try{ await regInvSubmitNow(me); } finally { REG_INV_SENDING = false; }
+}
+async function regInvSubmitNow(me){
   document.querySelectorAll('.ri-send, .ri-quit, .ri-mine .ri-lg').forEach(function(b){ b.disabled = true; });
-  const who = (CURRENT_PROFILE.display_name || String(CURRENT_PROFILE.email || '').split('@')[0] || 'Un joueur');
   let yes = 0, err = '';
   for(let i = 0; i < me.rows.length; i++){
     const r = me.rows[i], acc = !!me.sel[r.league_id], want = acc ? 'in' : 'out';
@@ -5297,12 +5301,7 @@ async function regInvSubmit(){
     const { data, error } = await sb.rpc('registration_invite_respond', { p_campaign: r.campaign_id, p_league: r.league_id, p_player: r.player_id, p_accept: acc });
     if(error || !data || !data.ok){ err = (data && data.error) || (error ? error.message : 'erreur inconnue'); continue; }
     r.status = want; if(acc) yes++;
-    // Alerte aux organisateurs de la ligue ; si la personne n'y est pas encore reliée, alerte d'organisation.
-    const note = { audience: 'admins', category: 'admin_alerts', title: (acc ? 'Place confirmée : ' : 'Place refusée : ') + who,
-      body: acc ? who + ' a confirmé sa place dans ' + regLgIn(r.league_name) + ' pour la prochaine session (Inscriptions).' : who + ' a refusé la place dans ' + regLgIn(r.league_name) + ' et reste sur la liste d\'attente. Tu peux sélectionner la personne suivante (Inscriptions).' };
-    const linked = (MY_LEAGUE_LINKS_ALL || []).some(function(l){ return l.league_id === r.league_id; });
-    if(linked) invokeSendNotification(Object.assign({ league_id: r.league_id }, note));
-    else if(r.organization_id) invokeSendNotification(Object.assign({ organization_id: r.organization_id }, note));
+    // Pas d'alerte aux organisateurs : les réponses se suivent dans l'onglet Inscriptions (choix de Quentin).
   }
   if(err){
     document.querySelectorAll('.ri-send, .ri-quit, .ri-mine .ri-lg').forEach(function(b){ b.disabled = false; });
@@ -19584,7 +19583,7 @@ var REG_INV = null;
 function regLgIn(name){ name = String(name || 'la ligue'); return /^ligue\b/i.test(name) ? 'la l' + name.slice(1) : name; }
 function regLgName(lid){ const l = (LEAGUES || []).find(function(x){ return x.id === lid; }); return (l && l.name) || currentLeagueLabel(); }
 function regInvDefault(c){
-  return 'Bonne nouvelle : une place s\'est libérée pour toi dans ' + regLgIn(regLgName(CURRENT_LEAGUE_ID)) + ' pour la prochaine session.\n\nConfirme ta place' + (c.deadline ? ' d\'ici le ' + regDay(c.deadline) : '') + ' en touchant « J\'accepte ma place ». Si tu ne peux pas jouer, touche « Je refuse ».';
+  return 'Bonne nouvelle : une place s\'est libérée pour toi dans la ligue pour la prochaine session.\n\nConfirme ta place' + (c.deadline ? ' d\'ici le ' + regDay(c.deadline) : '') + ' en touchant « J\'accepte ma place ». Si tu ne peux pas jouer, touche « Je refuse ».';
 }
 function regInvOpen(only){
   const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
