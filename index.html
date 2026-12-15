@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 744">
+<meta name="app-build" content="Version 745">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2119,6 +2119,13 @@ body.desk .org-act b{font-size:15px;}
 .ri-new{border-left:4px solid #6FA8FF;margin-bottom:12px;}
 .ri-new .rz-dot{background:#6FA8FF;}
 .ri-new-send{width:100%;margin:4px 0 8px;}
+.ri-wlpick{display:flex;flex-direction:column;gap:6px;}
+.ri-wlpick + .ri-wlpick{margin-top:4px;}
+.ri-also{display:flex;align-items:center;gap:10px;align-self:flex-start;margin:0 0 6px 48px;padding:7px 14px 7px 10px;border-radius:999px;border:1px solid var(--line-soft);background:var(--court-elevated-2);color:var(--muted);font:600 13.5px var(--font-body);cursor:pointer;}
+.ri-also .ri-box{flex-basis:20px;height:20px;border-radius:6px;font-size:12px;}
+.ri-also.on{border-color:rgba(111,168,255,.5);color:var(--text);background:rgba(111,168,255,.10);}
+.ri-also.on .ri-box{background:#6FA8FF;border-color:#6FA8FF;}
+.ri-also sup{font-size:9px;}
 @media (min-width:641px){.ri-new-send{width:auto;min-width:280px;padding-left:28px;padding-right:28px;}}
 .ri-new .ri-rows{margin-top:4px;}
 .ri-row.ris-sel .ri-av{background:rgba(255,255,255,.06);border-color:var(--line-soft);color:var(--muted);}
@@ -5269,13 +5276,12 @@ function regInvMineHTML(){
       ${pending || changed ? `<button type="button" class="btn btn-primary ri-send" onclick="regInvSubmit()">${pending ? escapeHTML(main) : 'Enregistrer'}</button>` : ''}
     </div>
     ${pending && yes.length ? `<button type="button" class="ri-quit" onclick="regInvQuit()">Je refuse${multi ? ' (aucune ligue)' : ''}</button>` : ''}
-    ${pending ? `<div class="small" style="color:var(--muted);margin-top:10px;text-align:center;">Si tu refuses, tu gardes ton rang sur la liste d'attente.</div>` : ''}
   </div>`;
 }
 function regInvToggle(lid){ if(!REG_INV_ME) return; REG_INV_ME.sel[lid] = !REG_INV_ME.sel[lid]; render(); }
 function regInvQuit(){
   if(!REG_INV_ME) return;
-  showConfirm('Tu refuses ' + (REG_INV_ME.rows.length > 1 ? 'ces places' : 'cette place') + ' pour la prochaine session ? Tu restes sur la liste d\'attente.', function(){
+  showConfirm('Tu refuses ' + (REG_INV_ME.rows.length > 1 ? 'ces places' : 'cette place') + ' pour la prochaine session ?', function(){
     REG_INV_ME.rows.forEach(function(r){ REG_INV_ME.sel[r.league_id] = false; });
     regInvSubmit();
   });
@@ -5305,7 +5311,7 @@ async function regInvSubmit(){
     return;
   }
   REG_INV_ME = null; MODAL = null; MODAL_UNDER = null; render();
-  showToast(!yes ? 'C\'est noté : tu restes sur la liste d\'attente.' : 'Merci ! Ta place est confirmée. L\'organisateur te placera dans un groupe.');
+  showToast(!yes ? 'C\'est noté. Merci de ta réponse !' : 'Merci ! Ta place est confirmée. L\'organisateur te placera dans un groupe.');
 }
 function sendAnnouncement(){
   const a = ANN_AUD, text = (a.text||'').trim();
@@ -19446,6 +19452,19 @@ function regWlProfile(e){
   return null;
 }
 function regWlEntry(x){ return x && x.wl ? wlById(x.wl) : null; }
+// La même personne sur la liste d'attente d'une autre ligue de la campagne (même compte, sinon même nom).
+function regTwins(e, c){
+  if(!e || !c) return [];
+  const n = normPersonName(e.name);
+  return (WAITLIST || []).filter(function(x){
+    return x.league_id !== e.league_id && (c.league_ids || []).indexOf(x.league_id) !== -1 && wlActive(x)
+      && ((e.profile_id && x.profile_id === e.profile_id) || normPersonName(x.name) === n);
+  });
+}
+function regAnsOf(c, e){ return e ? ((REG.ans[c.id] || {})[e.league_id + '|wl:' + e.id] || null) : null; }
+// Court nom de ligue pour une case : « Mercredi » plutôt que le nom complet.
+function regLgShort(lid){ const n = regLgName(lid); const m = /(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)/i.exec(n); return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : n; }
+var REG_WL_ALSO = {}; // id d'entrée de l'autre ligue -> false si décochée
 function regWlRowHTML(x, closed){
   const k = regStOf(x), e = regWlEntry(x), meta = [];
   const rk = e ? waitlistFor(CURRENT_LEAGUE_ID).indexOf(e) : -1;
@@ -19453,6 +19472,8 @@ function regWlRowHTML(x, closed){
   if(!regWlProfile(e) && !(x.row && x.row.profile_id)) meta.push('sans compte');
   if(k === 'inv' && x.row.invited_at) meta.push('envoyée le ' + escapeHTML(new Date(x.row.invited_at).toLocaleDateString('fr-CA', { day:'numeric', month:'long' })));
   if((k === 'add' || k === 'wout') && x.row.set_by_admin) meta.push('noté par un admin');
+  const c = regForLeague(CURRENT_LEAGUE_ID);
+  regTwins(e, c).forEach(function(t){ const r = regAnsOf(c, t); if(r) meta.push('aussi ' + escapeHTML(regLgShort(t.league_id)) + ' : ' + REG_WL_LBL[regWlSt(r)].toLowerCase()); });
   return `<button type="button" class="ri-row ris-${k}" ${closed ? 'disabled' : `onclick="regWlPick('${x.id}')"`}>
     <span class="ri-av">${escapeHTML(regIni(x.name))}</span>
     <span class="ri-n">${escapeHTML(x.name)}${meta.length ? `<small>${meta.join(' · ')}</small>` : ''}</span>
@@ -19484,10 +19505,13 @@ function regWlOpen(){
     const free = waitlistFor(CURRENT_LEAGUE_ID).filter(function(e){ return !st.added.some(function(x){ return x.wl === e.id; }); });
     if(!free.length) return `<div class="ri-empty">Tout le monde sur la liste d'attente est déjà sélectionné.</div>`;
     return `<div class="ah-meta" style="margin:0 0 10px;">Dans l'ordre de la liste d'attente. La personne n'est pas prévenue : tu lui demandes de confirmer ensuite, avec « Demander la confirmation ». Les groupes actuels ne changent pas.</div>
-      <div class="ri-rows ri-wlrows">${free.map(function(e){ return `<button type="button" class="ri-row" onclick="regWlAdd('${e.id}')">
+      <div class="ri-rows ri-wlrows">${free.map(function(e){
+        const tw = regTwins(e, c).filter(function(t){ return !regAnsOf(c, t); });
+        return `<div class="ri-wlpick"><button type="button" class="ri-row" onclick="regWlAdd('${e.id}')">
         <span class="ri-av">${escapeHTML(regIni(e.name))}</span>
         <span class="ri-n">${escapeHTML(e.name)}<small>${(function(n){ return n + '<sup>' + (n > 1 ? 'e' : 'er') + '</sup>'; })(waitlistFor(CURRENT_LEAGUE_ID).indexOf(e) + 1)} sur la liste${regWlProfile(e) ? '' : ' · sans compte'}</small></span>
-        <span class="ri-pill add">Sélectionner</span></button>`; }).join('')}</div>`;
+        <span class="ri-pill add">Sélectionner</span></button>${tw.map(function(t){ const on = REG_WL_ALSO[t.id] !== false;
+          return `<button type="button" class="ri-also${on ? ' on' : ''}" onclick="REG_WL_ALSO['${t.id}']=${on ? 'false' : 'true'};render()"><span class="ri-box">${on ? '✓' : ''}</span><span>Aussi au ${escapeHTML(regLgShort(t.league_id).toLowerCase())} (${waitlistFor(t.league_id).indexOf(t) + 1}<sup>${waitlistFor(t.league_id).indexOf(t) ? 'e' : 'er'}</sup> sur cette liste)</span></button>`; }).join('')}</div>`; }).join('')}</div>`;
   });
 }
 async function regWlAdd(wid){
@@ -19497,7 +19521,15 @@ async function regWlAdd(wid){
   const { error } = await sb.from('registration_answers').upsert(row, { onConflict: 'campaign_id,league_id,player_id' });
   if(error){ showAlert("La sélection n'a pas pu être enregistrée : " + error.message); return; }
   (REG.ans[c.id] = REG.ans[c.id] || {})[CURRENT_LEAGUE_ID + '|wl:' + wid] = row;
-  showToast(e.name + ' est sélectionné(e). Personne n\'est prévenu pour l\'instant.');
+  // Sélection jumelée : la même personne sur la liste de l'autre ligue (sauf si la case est décochée).
+  const also = [];
+  const tw = regTwins(e, c).filter(function(t){ return !regAnsOf(c, t) && REG_WL_ALSO[t.id] !== false; });
+  for(let i = 0; i < tw.length; i++){
+    const t = tw[i], r2 = { campaign_id: c.id, league_id: t.league_id, player_id: 'wl:' + t.id, profile_id: t.profile_id || row.profile_id, name: t.name, status: 'selected', set_by_admin: true, answered_at: row.answered_at };
+    const res = await sb.from('registration_answers').upsert(r2, { onConflict: 'campaign_id,league_id,player_id' });
+    if(!res.error){ REG.ans[c.id][t.league_id + '|wl:' + t.id] = r2; also.push(regLgShort(t.league_id).toLowerCase()); }
+  }
+  showToast(e.name + ' est sélectionné(e)' + (also.length ? ', aussi au ' + also.join(' et au ') : '') + '. Personne n\'est prévenu pour l\'instant.');
   const left = waitlistFor(CURRENT_LEAGUE_ID).filter(function(x){ return !(REG.ans[c.id] || {})[CURRENT_LEAGUE_ID + '|wl:' + x.id]; }).length;
   if(!left) MODAL = null;
   render();
@@ -19552,14 +19584,17 @@ var REG_INV = null;
 function regLgIn(name){ name = String(name || 'la ligue'); return /^ligue\b/i.test(name) ? 'la l' + name.slice(1) : name; }
 function regLgName(lid){ const l = (LEAGUES || []).find(function(x){ return x.id === lid; }); return (l && l.name) || currentLeagueLabel(); }
 function regInvDefault(c){
-  return 'Bonne nouvelle : une place s\'est libérée pour toi dans ' + regLgIn(regLgName(CURRENT_LEAGUE_ID)) + ' pour la prochaine session.\n\nConfirme ta place' + (c.deadline ? ' d\'ici le ' + regDay(c.deadline) : '') + ' en touchant « J\'accepte ma place ». Si tu ne peux pas jouer, touche « Je refuse » : tu gardes ton rang sur la liste d\'attente.';
+  return 'Bonne nouvelle : une place s\'est libérée pour toi dans ' + regLgIn(regLgName(CURRENT_LEAGUE_ID)) + ' pour la prochaine session.\n\nConfirme ta place' + (c.deadline ? ' d\'ici le ' + regDay(c.deadline) : '') + ' en touchant « J\'accepte ma place ». Si tu ne peux pas jouer, touche « Je refuse ».';
 }
 function regInvOpen(only){
   const c = regForLeague(CURRENT_LEAGUE_ID); if(!c) return;
   const st = regStats(c), sel = {};
   st.newSel.forEach(function(x){ sel[x.id] = only ? x.id === only : !!(x.row.profile_id || regWlProfile(regWlEntry(x))); });
   const prev = REG_INV && REG_INV.cid === c.id ? REG_INV.msg : '';
-  REG_INV = { cid: c.id, sel: sel, msg: prev || regInvDefault(c), busy: false };
+  // Ligues jumelées : l'autre ligue part avec la même demande si la personne y est aussi sélectionnée.
+  const tw = {};
+  st.newSel.forEach(function(x){ regTwins(regWlEntry(x), c).forEach(function(t){ const r = regAnsOf(c, t); if(r && r.status === 'selected') tw[t.id] = true; }); });
+  REG_INV = { cid: c.id, sel: sel, tw: tw, msg: prev || regInvDefault(c), busy: false };
   showContentModal('Demander la confirmation', regInvHTML);
 }
 function regInvHTML(){
@@ -19573,7 +19608,9 @@ function regInvHTML(){
     <textarea class="wz-in ri-ta" maxlength="2000" oninput="REG_INV.msg=this.value">${escapeHTML(s.msg)}</textarea>
     <label class="wz-lab">À qui (${n} sur ${list.length})</label>
     <div class="ri-lgs">${list.map(function(x){ const on = !!s.sel[x.id], acc = !!(x.row.profile_id || regWlProfile(regWlEntry(x)));
-      return `<button type="button" class="ri-lg${on ? ' on' : ''}" ${acc ? `onclick="REG_INV.sel['${x.id}']=!REG_INV.sel['${x.id}'];render()"` : 'disabled'}><span class="ri-box">${on ? '✓' : ''}</span><span class="ri-lt">${escapeHTML(x.name)}${acc ? '' : '<small>Sans compte : note sa réponse toi-même</small>'}</span></button>`; }).join('')}</div>
+      const tws = regTwins(regWlEntry(x), c).filter(function(t){ return s.tw[t.id] !== undefined; });
+      return `<div class="ri-wlpick"><button type="button" class="ri-lg${on ? ' on' : ''}" ${acc ? `onclick="REG_INV.sel['${x.id}']=!REG_INV.sel['${x.id}'];render()"` : 'disabled'}><span class="ri-box">${on ? '✓' : ''}</span><span class="ri-lt">${escapeHTML(x.name)}<small>${acc ? escapeHTML(regLgShort(CURRENT_LEAGUE_ID)) : 'Sans compte : note sa réponse toi-même'}</small></span></button>${acc && on ? tws.map(function(t){ const o = !!s.tw[t.id];
+        return `<button type="button" class="ri-also${o ? ' on' : ''}" onclick="REG_INV.tw['${t.id}']=${o ? 'false' : 'true'};render()"><span class="ri-box">${o ? '✓' : ''}</span>Aussi au ${escapeHTML(regLgShort(t.league_id).toLowerCase())}</button>`; }).join('') : ''}</div>`; }).join('')}</div>
     <button type="button" class="btn btn-primary" style="width:100%;margin-top:14px;" ${s.busy || !n ? 'disabled' : ''} onclick="regInvSend()">${s.busy ? 'Envoi…' : 'Envoyer à ' + n + ' personne' + (n > 1 ? 's' : '')}</button>
   </div>`;
 }
@@ -19595,7 +19632,15 @@ async function regInvSend(){
     if(error){ fail++; continue; }
     Object.assign(x.row, p); ok++;
     const e = regWlEntry(x); if(e) wlUpdate(e.id, {}, 'Demande de confirmation envoyée pour la prochaine session');
-    invokeSendNotification({ profile_id: prof, category: 'league_announce', title: 'Une place t\'attend : ' + regLgName(CURRENT_LEAGUE_ID),
+    // Ligue jumelée cochée : même demande, une seule notification.
+    const lgs = [regLgShort(CURRENT_LEAGUE_ID).toLowerCase()];
+    const tws = regTwins(e, c).filter(function(t){ const r = regAnsOf(c, t); return s.tw[t.id] && r && r.status === 'selected'; });
+    for(let j = 0; j < tws.length; j++){
+      const t = tws[j], r2 = regAnsOf(c, t), p2 = Object.assign({}, p, { profile_id: r2.profile_id || prof });
+      const res = await sb.from('registration_answers').update(p2).eq('campaign_id', c.id).eq('league_id', t.league_id).eq('player_id', 'wl:' + t.id);
+      if(!res.error){ Object.assign(r2, p2); lgs.push(regLgShort(t.league_id).toLowerCase()); wlUpdate(t.id, {}, 'Demande de confirmation envoyée pour la prochaine session'); }
+    }
+    invokeSendNotification({ profile_id: prof, category: 'league_announce', title: lgs.length > 1 ? 'Une place t\'attend au ' + lgs.join(' et au ') : 'Une place t\'attend : ' + regLgName(CURRENT_LEAGUE_ID),
       body: 'Confirme ta place pour la prochaine session' + (c.deadline ? ' d\'ici le ' + regDay(c.deadline) : '') + '. Ouvre Dinkeo pour répondre.', url: goUrl('inscription:' + c.id) });
   }
   REG_INV = null; MODAL = null; render();
