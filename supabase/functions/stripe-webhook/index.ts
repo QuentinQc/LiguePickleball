@@ -4,7 +4,8 @@
 //     secret dans app_secrets ; l'avis porte le compte du centre (event.account), qui doit être celui du paiement ;
 //   stripe-webhook?org=<organisation> : ancien branchement par clé du centre (secret dans org_stripe_keys).
 // Vérifie la signature Stripe, puis :
-//   checkout.session.completed (payé) / async_payment_succeeded → l'inscription (ou toutes celles d'un paiement groupé) passe à « Payé » ;
+//   checkout.session.completed (payé) / async_payment_succeeded → l'inscription (ou toutes celles d'un paiement groupé) passe à « Payé »,
+//     et le joueur reçoit le courriel « Inscription confirmée et payée » (send-session-notification) ;
 //   checkout.session.expired → paiement abandonné ;
 //   account.application.deauthorized → le centre a retiré l'accès à Dinkeo dans Stripe : il n'est plus connecté.
 // Appelée par Stripe, sans compte Dinkeo : la signature remplace la connexion (verify_jwt désactivé).
@@ -45,6 +46,20 @@ export async function markPaid(admin: any, sessionId: string) {
     const patch: Record<string, unknown> = { paid: true, paid_cents: (Number(x.paid_cents) || 0) + tc };
     if (!x.paid) { patch.paid_at = new Date().toISOString(); patch.paid_by = 'Carte (Stripe)'; }
     await admin.from('tournament_teams').update(patch).eq('id', id);
+  }
+}
+// Demande à send-session-notification le courriel de confirmation du paiement (montant réel payé, taxes comprises).
+// deno-lint-ignore no-explicit-any
+async function confirmMail(obj: any) {
+  try {
+    const r = await fetch(SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/send-session-notification', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + SERVICE_ROLE_KEY, apikey: SERVICE_ROLE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tournament_confirm: { state: 'paid', session_id: String(obj.id || ''), total_cents: Number(obj.amount_total) || 0 } }),
+    });
+    if (!r.ok) console.error('courriel de confirmation', r.status, await r.text());
+  } catch (e) {
+    console.error('courriel de confirmation', e);
   }
 }
 function hex(buf: ArrayBuffer) { return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join(''); }
@@ -88,6 +103,9 @@ Deno.serve(async (req) => {
       // Paiement groupé : toutes les inscriptions couvertes passent à « Payé » ; une inscription déjà payée
       // n'est pas comptée deux fois (montant en trop noté pour remboursement, voir markPaid).
       if (p && mine(p) && p.status !== 'paid') await markPaid(admin, obj.id);
+      // Courriel « Inscription confirmée et payée » au joueur : envoyé seulement ici, quand Stripe confirme
+      // (même si l'app a déjà vu le paiement au retour). Un échec n'empêche jamais la réponse à Stripe.
+      if (p && mine(p)) await confirmMail(obj);
     } else if (ev.type === 'checkout.session.expired') {
       const { data: p } = await admin.from('tournament_payments').select('organization_id, stripe_account_id').eq('checkout_session_id', obj.id).maybeSingle();
       if (p && mine(p)) await admin.from('tournament_payments').update({ status: 'expired' }).eq('checkout_session_id', obj.id).eq('status', 'pending');

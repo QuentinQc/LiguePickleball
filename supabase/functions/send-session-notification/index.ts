@@ -8,6 +8,7 @@
 // l'organisation seulement si la ligue n'a aucun organisateur).
 // Tournois : tournament_team_id + kind (registered, partner_email, partner_accepted, partner_declined,
 // withdrawn, promoted, paid) — messages rédigés ici, destinataires tirés de l'équipe.
+// Courriel de confirmation à l'inscrit : tournament_confirm { state, team_ids, cents } (app) ou { state: 'paid', session_id } (stripe-webhook).
 // Matchs de tournoi : match_id + kind (called : match appelé sur un terrain ; prepare :
 // « Prépare-toi », envoyé une seule fois par match grâce à prep_notified_at).
 // Une inscription individuelle (formule « partenaires qui changent ») n'a pas de joueur 2.
@@ -220,6 +221,140 @@ async function deliver(supabase: any, ids: string[], title: string, body: string
   return sent;
 }
 
+// ---- Courriel de confirmation à la personne qui s'inscrit (un seul courriel pour toutes ses catégories).
+// state : paid (envoyé par stripe-webhook quand Stripe confirme : montant réel payé, sans bouton),
+//         unpaid (retour de Stripe sans payer : « paiement à faire », bouton Payer),
+//         registered (tournoi sans paiement par carte, ou rien à payer : montant et consigne de l'organisateur).
+// L'app (session du joueur) peut demander unpaid ou registered pour ses propres inscriptions ;
+// seul le service (stripe-webhook) peut demander paid.
+// deno-lint-ignore no-explicit-any
+function periodTxt(T: any, period: unknown) {
+  const m = /^(\d{4}-\d{2}-\d{2})\|(\d{4})$/.exec(String(period || ''));
+  if (m) return frDate(m[1], false) + ' · dès ' + frHour(m[2].slice(0, 2) + ':' + m[2].slice(2));
+  return '';
+}
+function centsTxt(c: number) { return frMoney(Math.round(c) / 100); }
+// deno-lint-ignore no-explicit-any
+async function tournamentConfirm(supabase: any, uid: string | null, uEmail: string, c: any) {
+  if (!RESEND_API_KEY) return json({ emailed: false, reason: 'Courriel non configuré' });
+  const state = String((c && c.state) || '');
+  if (['paid', 'unpaid', 'registered'].indexOf(state) === -1) return json({ error: 'État inconnu' }, 400);
+  if (state === 'paid' && uid) return json({ error: 'Non autorisé' }, 403);
+  let ids: string[] = [];
+  const cents: Record<string, number> = {};
+  let total = 0, balance = false;
+  if (state === 'paid') {
+    const { data: pay } = await supabase.from('tournament_payments').select('team_id, team_ids, team_cents, amount_cents, balance_ids, status').eq('checkout_session_id', String(c.session_id || '')).maybeSingle();
+    if (!pay) return json({ error: 'Paiement introuvable' }, 404);
+    ids = (Array.isArray(pay.team_ids) && pay.team_ids.length ? pay.team_ids : [pay.team_id]).filter(Boolean);
+    ids.forEach((id) => { const v = pay.team_cents && Number(pay.team_cents[id]); if (v > 0) cents[id] = v; });
+    if (ids.length === 1 && !cents[ids[0]] && Number(pay.amount_cents) > 0) cents[ids[0]] = Number(pay.amount_cents);
+    total = Number(c.total_cents) > 0 ? Number(c.total_cents) : Number(pay.amount_cents) || 0;
+    balance = Array.isArray(pay.balance_ids) && pay.balance_ids.length > 0;
+  } else {
+    ids = Array.isArray(c.team_ids) ? c.team_ids.map(String) : [];
+    const cc = c.cents && typeof c.cents === 'object' ? c.cents : {};
+    ids.forEach((id) => { const v = Math.round(Number(cc[id])); if (v > 0 && v <= 1000000) cents[id] = v; });
+  }
+  ids = ids.filter((x, i, a) => /^[0-9a-f-]{36}$/i.test(x) && a.indexOf(x) === i).slice(0, 12);
+  if (!ids.length) return json({ error: 'Aucune inscription' }, 400);
+  const { data: rows } = await supabase.from('tournament_teams').select('*').in('id', ids);
+  // deno-lint-ignore no-explicit-any
+  const teams: any[] = ids.map((id) => (rows || []).find((x: any) => x.id === id)).filter(Boolean);
+  if (!teams.length || teams.some((x) => x.tournament_id !== teams[0].tournament_id || x.p1_profile !== teams[0].p1_profile)) return json({ error: 'Inscriptions introuvables' }, 404);
+  if (uid && teams.some((x) => x.p1_profile !== uid)) return json({ error: 'Non autorisé' }, 403);
+  if (state !== 'paid') total = teams.reduce((s, x) => s + (x.status === 'registered' ? cents[x.id] || 0 : 0), 0);
+  const { data: T } = await supabase.from('tournaments').select('id, name, organization_id, event_date, end_date, start_time, venue, address, notes, settings').eq('id', teams[0].tournament_id).maybeSingle();
+  if (!T) return json({ error: 'Tournoi introuvable' }, 404);
+  const { data: divs } = await supabase.from('tournament_divisions').select('id, name, period, format, singles').in('id', teams.map((x) => x.division_id));
+  const { data: org } = await supabase.from('organizations').select('name').eq('id', T.organization_id).maybeSingle();
+  let to = uid ? uEmail : '';
+  if (!to) {
+    const { data: pr } = await supabase.from('profiles').select('email').eq('id', teams[0].p1_profile).maybeSingle();
+    to = (pr && pr.email) || teams[0].p1_email || '';
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json({ emailed: false, reason: 'Pas de courriel' });
+  const pay = (T.settings && T.settings.pay) || null;
+  const taxSfx = pay && pay.tax ? ' + taxes' : '';
+  const link = 'https://dinkeo.ca/?t=' + T.id;
+  const orgName = (org && org.name) || '';
+  const first = String(teams[0].p1_name || '').trim().split(/\s+/)[0] || '';
+  const allWait = teams.every((x) => x.status === 'waitlist');
+  // Une ligne par catégorie : nom, quand, avec qui, place ou liste d'attente, montant.
+  // deno-lint-ignore no-explicit-any
+  const cats = teams.map((x: any) => {
+    // deno-lint-ignore no-explicit-any
+    const d = (divs || []).find((v: any) => v.id === x.division_id) || {};
+    const how = d.format === 'rotation' ? 'Inscription individuelle' : d.singles ? 'Simple' : 'Avec ' + (x.p2_name || 'ton partenaire');
+    const sub = [periodTxt(T, d.period), how, x.status === 'waitlist' ? "Liste d'attente : l'organisateur te préviendra si une place se libère" : ''].filter(Boolean).join(' · ');
+    return { name: String(d.name || 'Catégorie'), sub, amt: x.status === 'registered' && cents[x.id] ? centsTxt(cents[x.id]) : '' };
+  });
+  // Infos du tournoi : date (si pas déjà par catégorie), lieu, adresse.
+  const info: [string, string][] = [];
+  if (!(divs || []).some((d: { period?: string }) => /\|/.test(String(d.period || ''))) && T.event_date) {
+    info.push(['Date', T.end_date && T.end_date > T.event_date ? `Du ${frDate(T.event_date, false)} au ${frDate(T.end_date)}` : frDate(T.event_date)]);
+    if (T.start_time) info.push(['Heure', 'Dès ' + frHour(T.start_time)]);
+  } else if (T.event_date) info.push(['Date', T.end_date && T.end_date > T.event_date ? `Du ${frDate(T.event_date, false)} au ${frDate(T.end_date)}` : frDate(T.event_date)]);
+  if (T.venue) info.push(['Lieu', String(T.venue)]);
+  if (T.address) info.push(['Adresse', String(T.address)]);
+  const mapUrl = T.venue || T.address ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([T.venue, T.address].filter(Boolean).join(', ')) : '';
+  // Paiement : selon l'état.
+  let payLine = '', payBtn: [string, string] | null = null, payNote = '';
+  if (state === 'paid') payLine = (balance ? 'Solde payé : ' : 'Total payé : ') + centsTxt(total) + (pay && pay.tax ? ' (taxes incluses)' : '') + '. Merci !';
+  else if (total > 0 && state === 'unpaid') { payLine = 'À payer : ' + centsTxt(total) + taxSfx + '. Ta place est réservée : il reste à payer par carte.'; payBtn = ['Payer ' + centsTxt(total) + taxSfx, link]; }
+  else if (total > 0) {
+    payLine = 'À payer : ' + centsTxt(total) + taxSfx + '.';
+    if (pay && pay.stripe) payBtn = ['Payer par carte', link];
+    else if (pay && pay.url && /^https?:\/\//i.test(pay.url)) payBtn = ['Payer', String(pay.url)];
+    else payNote = "L'organisateur t'indiquera comment payer.";
+    if (pay && pay.note) payNote = (payNote ? payNote + ' ' : '') + String(pay.note);
+  }
+  const subject = state === 'paid' ? (balance ? `Paiement reçu : ${T.name}` : `Inscription confirmée et payée : ${T.name}`)
+    : state === 'unpaid' ? `Inscription reçue, paiement à faire : ${T.name}`
+    : allWait ? `Liste d'attente : ${T.name}` : `Inscription confirmée : ${T.name}`;
+  const lead = state === 'paid' ? (balance ? `Ton paiement pour <b>${escHtml(T.name)}</b> est bien reçu.` : `Ton inscription à <b>${escHtml(T.name)}</b> est confirmée et payée.`)
+    : state === 'unpaid' ? `Ton inscription à <b>${escHtml(T.name)}</b> est reçue. Il reste à la payer.`
+    : allWait ? `Tu es sur la liste d'attente de <b>${escHtml(T.name)}</b>.` : `Ton inscription à <b>${escHtml(T.name)}</b> est confirmée.`;
+  const leadTxt = lead.replace(/<\/?b>/g, '').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const catHtml = cats.map((k) => `<tr><td style="padding:8px 12px 8px 0;border-top:1px solid #e3e9e5;vertical-align:top"><b>${escHtml(k.name)}</b><br><span style="color:#5b6b63;font-size:14px">${escHtml(k.sub)}</span></td><td style="padding:8px 0;border-top:1px solid #e3e9e5;vertical-align:top;text-align:right;white-space:nowrap"><b>${escHtml(k.amt)}</b></td></tr>`).join('');
+  const infoHtml = info.map((r) => `<tr><td style="padding:4px 12px 4px 0;color:#5b6b63;vertical-align:top;white-space:nowrap">${escHtml(r[0])}</td><td style="padding:4px 0;vertical-align:top"><b>${escHtml(r[1])}</b>${r[0] === 'Adresse' && mapUrl ? ` · <a href="${mapUrl}" style="color:#2f6b4f;text-decoration:none;font-weight:bold">Voir sur la carte</a>` : ''}</td></tr>`).join('');
+  const payBg = state === 'paid' ? '#e6f4ea' : '#fff6e0';
+  const payHtml = payLine ? `<p style="margin:16px 0 0;padding:12px 14px;background:${payBg};border-radius:10px"><b>${escHtml(payLine)}</b>${payNote ? `<br><span style="font-size:14px">${escHtml(payNote)}</span>` : ''}</p>` : '';
+  const btn = (b: [string, string], main: boolean) => `<a href="${escHtml(b[1])}" style="display:inline-block;background:${main ? '#d7f24a' : '#eef2ef'};color:#14261d;padding:12px 20px;border-radius:10px;font-weight:bold;text-decoration:none;margin:0 8px 8px 0">${escHtml(b[0])}</a>`;
+  const notesHtml = T.notes ? `<p style="margin:16px 0 0;padding:12px 14px;background:#f3f6f4;border-radius:10px"><span style="color:#5b6b63;font-size:13px">Mot de l'organisateur</span><br>${escHtml(T.notes).replace(/\n/g, '<br>')}</p>` : '';
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1d2a24;max-width:560px">
+<p>Bonjour${first ? ' ' + escHtml(first) : ''},</p>
+<p>${lead}${orgName ? ` Tournoi organisé par ${escHtml(orgName)}.` : ''}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;margin:8px 0 4px;font-size:15px">${catHtml}</table>
+${payHtml}
+<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:14px 0 4px;font-size:15px">${infoHtml}</table>
+${notesHtml}
+<p style="margin-top:18px">${payBtn ? btn(payBtn, true) : ''}${btn(['Voir mon inscription', link], !payBtn)}</p>
+<p style="font-size:13px;color:#5b6b63">Le jour du tournoi, Dinkeo t'indique ton terrain quand ton match est appelé.</p>
+</div>`;
+  const text = [
+    `Bonjour${first ? ' ' + first : ''},`, '',
+    leadTxt + (orgName ? ` Tournoi organisé par ${orgName}.` : ''), '',
+    ...cats.map((k) => `- ${k.name}${k.amt ? ' : ' + k.amt : ''}\n  ${k.sub}`), '',
+    ...(payLine ? [payLine, ...(payNote ? [payNote] : []), ''] : []),
+    ...info.map((r) => `${r[0]} : ${r[1]}`),
+    ...(mapUrl ? ['Carte : ' + mapUrl] : []),
+    ...(T.notes ? ['', "Mot de l'organisateur :", String(T.notes)] : []), '',
+    ...(payBtn ? [payBtn[0] + ' : ' + payBtn[1]] : []),
+    'Voir mon inscription : ' + link,
+  ].join('\n');
+  try {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + RESEND_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: RESEND_FROM, to: [to], subject, html, text }),
+    });
+    if (!r.ok) { console.error('Resend confirmation', r.status, await r.text()); return json({ emailed: false }); }
+  } catch (e) { console.error('Resend confirmation', e); return json({ emailed: false }); }
+  console.log('confirmation', JSON.stringify({ state, teams: ids.length, service: !uid }));
+  return json({ emailed: true });
+}
+
 // deno-lint-ignore no-explicit-any
 async function tournamentNotify(supabase: any, uid: string, teamId: string, kind: string) {
   const { data: tt } = await supabase.from('tournament_teams').select('*').eq('id', teamId).maybeSingle();
@@ -342,6 +477,12 @@ Deno.serve(async (req) => {
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader) return json({ error: 'Non authentifié' }, 401);
+    // Appel de service (stripe-webhook) : seulement le courriel de paiement confirmé.
+    if (SERVICE_ROLE_KEY && authHeader === 'Bearer ' + SERVICE_ROLE_KEY) {
+      const sb = await req.json().catch(() => ({}));
+      if (sb && sb.tournament_confirm) return await tournamentConfirm(createClient(SUPABASE_URL, SERVICE_ROLE_KEY), null, '', sb.tournament_confirm);
+      return json({ error: 'Non autorisé' }, 403);
+    }
 
     const supabaseAuth = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       global: { headers: { Authorization: authHeader } },
@@ -349,7 +490,8 @@ Deno.serve(async (req) => {
     const { data: userData, error: userError } = await supabaseAuth.auth.getUser();
     if (userError || !userData?.user) return json({ error: 'Non authentifié' }, 401);
 
-    const { league_id, league_ids, profile_id, organization_id, profile_ids, audience, category, title, body, url, welcome, inbox, tournament_team_id, kind, match_id, choices, required } = await req.json();
+    const { league_id, league_ids, profile_id, organization_id, profile_ids, audience, category, title, body, url, welcome, inbox, tournament_team_id, kind, match_id, choices, required, tournament_confirm } = await req.json();
+    if (tournament_confirm) return await tournamentConfirm(createClient(SUPABASE_URL, SERVICE_ROLE_KEY), userData.user.id, String(userData.user.email || ''), tournament_confirm);
     if (match_id && (kind === 'called' || kind === 'prepare')) return await tournamentCallNotify(createClient(SUPABASE_URL, SERVICE_ROLE_KEY), userData.user.id, String(match_id), String(kind));
     if (tournament_team_id) return await tournamentNotify(createClient(SUPABASE_URL, SERVICE_ROLE_KEY), userData.user.id, String(tournament_team_id), String(kind || ''));
     if (!league_id && !profile_id && !organization_id) return json({ error: 'league_id, profile_id ou organization_id requis' }, 400);
