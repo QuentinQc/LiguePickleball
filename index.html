@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 751">
+<meta name="app-build" content="Version 752">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3187,7 +3187,6 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-seg-2{grid-template-columns:1fr 1fr !important;}
 .tn-seg-3{grid-template-columns:repeat(3,minmax(0,1fr)) !important;}
 .tn-span{grid-column:1/-1;}
-.tn-seg-3{grid-template-columns:repeat(3,minmax(0,1fr)) !important;}
 @media (max-width:640px){ .tn-seg-3{grid-template-columns:1fr !important;} }
 
 .tn-dvs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:14px;}
@@ -3422,6 +3421,8 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tdpg-h b{font-family:var(--font-display);font-size:17px;letter-spacing:.03em;text-transform:uppercase;color:var(--ball);}
 .tdpg-h span{font-size:12.5px;color:var(--muted);}
 .tdpg-body > * + *{margin-top:10px;}
+.tn-seg-3{grid-template-columns:repeat(3,minmax(0,1fr)) !important;}
+@media (max-width:640px){ .tn-seg-3{grid-template-columns:1fr !important;} }
 .tn-play-fixed{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--line-soft);border-radius:12px;}
 .tn-play-fixed span{font-size:12.5px;color:var(--muted);}
 .tdpg-note{font-size:12.5px;color:var(--muted);margin:8px 0 0;line-height:1.4;}
@@ -16699,7 +16700,7 @@ var TOURN_FMT_SVG = {
 };
 function tournFmtCards(cur){
   const desc = { pools_ko:'Poules, puis les meilleures équipes passent au tableau final.', pools_de:'Poules, puis les qualifiés jouent une double élimination.', round_robin:'Une seule poule, tout le monde se rencontre. Finale possible ensuite.', pools_only:'Plusieurs poules, sans tableau : le classement de chaque poule est final.', rotation:'Inscription individuelle : un nouveau partenaire à chaque ronde, classement individuel.', double_elim:'Tableau dès le départ ; éliminé après la deuxième défaite.' };
-  return `<div class="tn-fmts" role="radiogroup"><input type="hidden" id="tdFormat" value="${cur}">${['pools_ko','pools_de','round_robin','pools_only','rotation','double_elim'].map(function(k){
+  return `<div class="tn-fmts" id="tdFmtCards" role="radiogroup"${cur === 'rotation' ? ' style="display:none"' : ''}><input type="hidden" id="tdFormat" value="${cur}">${['pools_ko','pools_de','round_robin','pools_only','double_elim'].map(function(k){
     const on = k === cur;
     return `<button type="button" role="radio" aria-checked="${on}" class="tn-fmtc${on ? ' on' : ''}" onclick="tournSegPick(this,'tdFormat','${k}','tournDivFmt')">${TOURN_FMT_SVG[k]}<span><b>${TOURN_FMT[k]}</b><small>${desc[k]}</small></span></button>`;
   }).join('')}</div>`;
@@ -16838,12 +16839,12 @@ function tournDivPage(tid, divId, fromPanel){
   tournBackToSheet();
   VIEW.tdEdit = divId; VIEW.ttab = 'categorie';
   VIEW.tdpBack = fromPanel ? { tid: tid, div: divId } : null;
-  TDPG = { div: divId, last: null, timer: null, state: 'ok', msg: '', sec: 'cat' };
+  TDPG = { div: divId, last: null, timer: null, state: 'ok', msg: '', sec: 'play' };
   render();
   setTimeout(function(){ const b = document.querySelector('.chat-overlay.dk-page .sheet-body'); if(b) b.scrollTop = 0; }, 0);
 }
-var TDPG = { div: null, last: null, timer: null, state: 'ok', msg: '', sec: 'cat' };
-var TDPG_SECS = [['cat','Catégorie'],['when','Horaire et terrains'],['reg','Inscriptions'],['fmt','Formule'],['pools','Poules ou rondes'],['final','Tableau final'],['pts','Pointage']];
+var TDPG = { div: null, last: null, timer: null, state: 'ok', msg: '', sec: 'play' };
+var TDPG_SECS = [['play','Jeu et places'],['cat','Catégorie'],['when','Horaire et terrains'],['fmt','Formule'],['pools','Poules ou rondes'],['final','Tableau final'],['pts','Pointage']];
 function tournDivPageHTML(t){
   const d = (TDIVS || []).find(function(x){ return x.id === VIEW.tdEdit && x.tournament_id === t.id; });
   if(!d){ VIEW.ttab = 'reglages'; return tournSettingsHTML(t); }
@@ -16854,13 +16855,19 @@ function tournDivPageHTML(t){
   const show = function(list){ return list.indexOf(r.format) !== -1 ? '' : ' style="display:none"'; };
   const reg = tournTeams(tid, d.id, 'registered').length, wait = tournTeams(tid, d.id, 'waitlist').length;
   TD_FORM_N = reg;
-  const cur = TDPG.sec || 'cat';
+  const cur = TDPG.sec || 'play';
   const sec = function(k, title, body, note){ return `<section class="tdpg-sec${k === cur ? ' on' : ''}" id="tdpg-${k}" data-sec="${k}"><div class="tdpg-h"><b>${title}</b>${note ? `<span>${note}</span>` : ''}</div><div class="tdpg-body">${body}</div></section>`; };
   const nav = `<nav class="tdpg-nav" aria-label="Thèmes">${TDPG_SECS.map(function(x){ return `<button type="button" data-go="${x[0]}" class="${x[0] === cur ? 'on' : ''}" aria-current="${x[0] === cur ? 'true' : 'false'}" onclick="tdpgGo('${x[0]}')">${x[1]}<i aria-hidden="true"></i></button>`; }).join('')}</nav>`;
   const body = [
+    sec('play', 'Jeu et places', `
+      ${tournPlayHTML(r, n)}
+      <div class="tn-row2">
+        ${tournField(`<span id="tdMaxLbl">${tournDivSolo(r) ? 'Joueurs max.' : 'Équipes max.'}</span>`, tournStepper('tdMax', v.max_teams || 12, 2, 64))}
+        <div class="tdpg-stat"><b>${reg}</b><span>inscrit${reg > 1 ? 's' : ''}${wait ? ' · ' + wait + ' en attente' : ''}</span></div>
+      </div>
+      <p class="tdpg-note">Une fois le maximum atteint, les nouvelles inscriptions vont en liste d'attente.</p>`),
     sec('cat', 'Catégorie', `
       ${tournField('Nom', `<input id="tdName" maxlength="60" value="${escapeHTML(v.name || '')}" placeholder="Mixte 3.5">`)}
-      ${tournPlayHTML(r, n)}
       ${tournField('Genre', tournSeg('tdGender', [['mixte','Mixte'],['hommes','Hommes'],['femmes','Femmes'],['ouvert','Ouvert']], v.gender || 'mixte'))}
       <div class="tn-row2">
         ${tournField('Niveau', `<input id="tdLevel" maxlength="20" value="${escapeHTML(v.level || '')}" placeholder="Tous">`)}
@@ -16871,12 +16878,6 @@ function tournDivPageHTML(t){
       ${tournWhenPickHTML(t, d)}
       ${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}
       <div id="tdpgPlan" class="tdpg-plan" onclick="tdpgPlanPick(event)"></div>`),
-    sec('reg', 'Inscriptions', `
-      <div class="tn-row2">
-        ${tournField(`<span id="tdMaxLbl">${tournDivSolo(r) ? 'Joueurs max.' : 'Équipes max.'}</span>`, tournStepper('tdMax', v.max_teams || 12, 2, 64))}
-        <div class="tdpg-stat"><b>${reg}</b><span>inscrit${reg > 1 ? 's' : ''}${wait ? ' · ' + wait + ' en attente' : ''}</span></div>
-      </div>
-      <p class="tdpg-note">Une fois le maximum atteint, les nouvelles inscriptions vont en liste d'attente.</p>`),
     sec('fmt', 'Formule', `
       ${tournFmtCards(r.format)}
       <div class="tn-row2">
@@ -17060,22 +17061,27 @@ function openTournDivForm(tid, divId){
   const n = d ? tournTeams(tid, d.id).length : 0;
   const pts = [[11,'Match à 11'],[15,'Match à 15'],[21,'Match à 21']];
   const show = function(list){ return list.indexOf(r.format) !== -1 ? '' : ' style="display:none"'; };
-  // Catégorie existante : nom et horaire d'abord ; nouvelle : la formule d'abord.
-  const catGrp = `    <div class="tn-grp${d ? ' tn-grp-first' : ''}"><div class="tn-grp-t">${d ? 'Catégorie' : '2. Décris la catégorie'}</div>
+  // Nouvelle catégorie : comment on joue, combien, la catégorie, puis la formule.
+  const playGrp = `    <div class="tn-grp tn-grp-first"><div class="tn-grp-t">1. Comment on joue ?</div>
+      ${tournPlayHTML(r, n, true)}
+    </div>
+    <div class="tn-grp"><div class="tn-grp-t">2. Combien ?</div>
+      ${tournField(`<span id="tdMaxLbl">${tournDivSolo(r) ? 'Joueurs max.' : 'Équipes max.'}</span>`, tournStepper('tdMax', v.max_teams || 12, 2, 64), 'Une fois le maximum atteint, les nouvelles inscriptions vont en liste d\'attente.')}
+    </div>`;
+  const catGrp = `    <div class="tn-grp"><div class="tn-grp-t">3. La catégorie</div>
       ${tournField('Nom', `<input id="tdName" maxlength="60" value="${escapeHTML(v.name || '')}" placeholder="Mixte 3.5">`)}
-      ${tournWhenPickHTML(t, d)}
-      ${tournPlayHTML(r, n)}
       ${tournField('Genre', tournSeg('tdGender', [['mixte','Mixte'],['hommes','Hommes'],['femmes','Femmes'],['ouvert','Ouvert']], v.gender || 'mixte'))}
-      <div class="tn-row3">
+      <div class="tn-row2">
         ${tournField('Niveau', `<input id="tdLevel" maxlength="20" value="${escapeHTML(v.level || '')}" placeholder="Tous">`)}
         ${tournField('Âge', `<input id="tdAge" maxlength="20" value="${escapeHTML(v.age || '')}" placeholder="Tous">`)}
-        ${tournField(`<span id="tdMaxLbl">${tournDivSolo(r) ? 'Joueurs max.' : 'Équipes max.'}</span>`, tournStepper('tdMax', v.max_teams || 12, 2, 64))}
       </div>
+      ${tournWhenPickHTML(t, d)}
       ${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}
     </div>`;
   const html = `<div class="tn-form">
-    ${d ? catGrp : ''}
-    <div class="tn-grp${d ? '' : ' tn-grp-first'}"><div class="tn-grp-t">${d ? 'Formule' : '1. Choisis la formule'}</div>
+    ${playGrp}
+    ${catGrp}
+    <div class="tn-grp"><div class="tn-grp-t">4. La formule</div>
       ${tournFmtCards(r.format)}
       <div class="tn-row2 tn-fmt-main">
         <div class="tn-span" data-f="pools_ko pools_de pools_only rotation"${show(TOURN_MIN_FMTS)}>${tournField('<span id="tdMinLbl">Matchs garantis par ' + tournUnit(r) + '</span>', tournSeg('tdMin', [[0,'Libre'],[3,'3'],[4,'4'],[5,'5'],[6,'6']], (d && d.min_matches) || 0, 'tournDivMinVis'), 'L\'app choisit elle-même la taille des poules, qui passe au tableau, les matchs de classement ou le nombre de rondes, selon le nombre d\'inscrits. « Libre » : tu règles tout toi-même dans « Ajuster ».')}<div id="tdMinInfo" class="tn-min-info"></div></div>
@@ -17101,7 +17107,6 @@ function openTournDivForm(tid, divId){
       </div>
       </details>
     </div>
-    ${d ? '' : catGrp}
     <div class="tn-form-acts">
       ${d ? `<button type="button" class="btn btn-secondary tn-danger" onclick="tournDivDelete('${d.id}')">Supprimer</button>` : ''}
       <span style="flex:1"></span>
@@ -17231,10 +17236,27 @@ function tournFinalVis(){
 // Simple ou double : choix de la catégorie (toutes les formules sauf les partenaires qui changent).
 // Fixé dès qu'il y a des inscrits : une équipe de deux ne peut pas devenir un joueur seul.
 var TOURN_PLAY_FMTS = 'pools_ko pools_de round_robin pools_only double_elim';
-function tournPlayHTML(r, n){
-  const on = !!r.singles, hide = TOURN_PLAY_FMTS.split(' ').indexOf(r.format) === -1 ? ' style="display:none"' : '';
-  if(n) return `<div data-f="${TOURN_PLAY_FMTS}"${hide}><input type="hidden" id="tdPlay" value="${on ? '1' : '0'}">${tournField('Jeu', `<div class="tn-play-fixed"><b>${on ? 'Simple' : 'Double'}</b><span>${on ? 'Un contre un' : 'En équipe de deux'} · ne change plus, il y a déjà des inscrits</span></div>`)}</div>`;
-  return `<div data-f="${TOURN_PLAY_FMTS}"${hide}>${tournField('Jeu', tournSeg('tdPlay', [['0','<b>Double</b><small>En équipe de deux</small>'],['1','<b>Simple</b><small>Un contre un</small>']], on ? '1' : '0', 'tournPlayPick', 'tn-seg-st tn-seg-2'))}</div>`;
+function tournMode(r){ return r.format === 'rotation' ? 'rotation' : r.singles ? 'single' : 'double'; }
+var TOURN_MODES = [['double','<b>Double</b><small>En équipe de deux</small>'],['single','<b>Simple</b><small>Un contre un</small>'],['rotation','<b>Partenaires qui changent</b><small>Double, inscription individuelle</small>']];
+function tournPlayHTML(r, n, noLbl){
+  const m = tournMode(r), hid = `<input type="hidden" id="tdPlay" value="${m === 'single' ? '1' : '0'}">`;
+  const lbl = noLbl ? '' : 'Comment on joue ?', fld = function(h){ return noLbl ? `<div style="margin:0 0 4px;">${h}</div>` : tournField(lbl, h); };
+  if(n){ const o = TOURN_MODES.filter(function(x){ return x[0] === m; })[0];
+    return `${hid}<input type="hidden" id="tdMode" value="${m}">${fld(`<div class="tn-play-fixed">${o[1].replace('<small>', '<span>').replace('</small>', ' · ne change plus, il y a déjà des inscrits</span>')}</div>`)}`; }
+  return hid + fld(tournSeg('tdMode', TOURN_MODES, m, 'tournModePick', 'tn-seg-st tn-seg-3'));
+}
+// Simple, double ou partenaires qui changent : la formule suit (rotation = partenaires qui changent).
+var TD_LAST_FMT = 'pools_ko';
+function tournModePick(m){
+  const pl = document.getElementById('tdPlay'); if(pl) pl.value = m === 'single' ? '1' : '0';
+  const fe = document.getElementById('tdFormat'), cards = document.getElementById('tdFmtCards');
+  let f = fe ? fe.value : 'pools_ko';
+  if(m === 'rotation'){ if(f !== 'rotation') TD_LAST_FMT = f; f = 'rotation'; }
+  else if(f === 'rotation') f = TD_LAST_FMT || 'pools_ko';
+  if(fe) fe.value = f;
+  if(cards){ cards.style.display = m === 'rotation' ? 'none' : ''; cards.querySelectorAll('button').forEach(function(b){ const on = (b.getAttribute('onclick') || '').indexOf("'" + f + "'") !== -1; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }); }
+  tournDivFmt(f); tournDivSum();
+  try{ tdpgSecVis(); }catch(e){}
 }
 function tournPlayPick(){ tournPlayLbls(tfVal('tdFormat') || 'pools_ko'); tournDivMinVis(); tournDivSum(); }
 function tournPlayLbls(f){
