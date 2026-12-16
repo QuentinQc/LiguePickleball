@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 761">
+<meta name="app-build" content="Version 762">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3591,6 +3591,9 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tcfg-miss button.soft{color:var(--muted);background:rgba(255,255,255,.04);border-color:var(--line-soft-strong);}
 @media (min-width:1100px){ .tcfg-tiles{grid-template-columns:repeat(3,1fr) !important;} }
 .tn-gear svg{width:19px;height:19px;}.tn-gear.on{color:var(--paddle);border-color:rgba(242,153,74,.5);}
+.rc-go{width:100%;margin:0 0 8px;}
+.tn-mm-l .tn-badge, .tn-mm-l > span:first-child{align-self:flex-start;}
+.tn-sc-me{color:var(--ball);font-weight:700;font-size:12px;}
 .tcfg-tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:6px;}
 .tcfg-tile{display:flex;align-items:flex-start;gap:12px;text-align:left;font:inherit;color:var(--text);background:rgba(255,255,255,.035);border:1px solid var(--line-soft-strong);border-radius:16px;padding:14px;cursor:pointer;min-width:0;transition:border-color .15s, background .15s;}
 .tcfg-tile:hover{border-color:rgba(207,234,92,.5);}
@@ -3860,6 +3863,10 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tr-res.w i{background:rgba(233,106,60,.2);color:#ffb08f;}
 .tr-res.ko i{background:rgba(233,85,107,.2);color:#ffb3bf;}
 .tr-res div{min-width:0;display:flex;flex-direction:column;gap:1px;}
+.tr-res .tr-px{gap:5px;}
+.tr-res .tr-px-r{flex-direction:row;align-items:baseline;justify-content:space-between;gap:10px;}
+.tr-res .tr-px-r b{font-size:13px;}
+.tr-res .tr-px-r span small{font-size:11.5px;}
 .tr-res b{font-size:14.5px;}
 .tr-res small{font-size:12.5px;color:var(--muted);}
 .tr-next{margin-top:16px;}
@@ -12969,7 +12976,7 @@ function tournRankHTML(t, ro, me){
     body = `<section class="tn-pool" style="margin-top:4px;"><div class="tn-pool-h"><b>${escapeHTML(d.name)} · toute la catégorie</b><span>${tournMatches(d.id).filter(function(m){ return m.status === 'done' && m.team_a && m.team_b; }).length} matchs joués</span></div>${table(list)}</section>`;
   }
   return chips + `<div class="tn-sec-h tn-prep-bar" style="margin-top:${chips ? 0 : 12}px;"><span>Classement</span>${sw}</div>
-    <p class="small" style="color:var(--muted);margin:4px 0 10px;">${scope === 'pool' ? 'Classement de chaque ' + (rot ? 'groupe' : 'poule') : 'Tous les matchs joués de la catégorie, poules et tableau confondus'}, selon l'ordre de départage du Déroulement du jour : ${escapeHTML(tournTiebreakOrder(t).map(function(k){ return TOURN_TB_LABEL[k].replace(/ \(.*\)$/, '').toLowerCase(); }).join(', puis ') || 'aucun critère')}. J = matchs joués, Moy. = points marqués par match, V = victoires, D = défaites, ${scope === 'pool' ? 'Points = marqués-reçus' : 'Pour / Contre = points marqués et reçus'}.</p>${body}`;
+    <p class="small" style="color:var(--muted);margin:4px 0 10px;">${ro ? (scope === 'pool' ? 'Classement de chaque ' + (rot ? 'groupe' : 'poule') : 'Tous les matchs de la catégorie, poules et tableau confondus') + '. J = matchs joués, V = victoires, D = défaites, Moy. = points marqués par match.' : (scope === 'pool' ? 'Classement de chaque ' + (rot ? 'groupe' : 'poule') : 'Tous les matchs joués de la catégorie, poules et tableau confondus') + `, selon l'ordre de départage du Déroulement du jour : ${escapeHTML(tournTiebreakOrder(t).map(function(k){ return TOURN_TB_LABEL[k].replace(/ \(.*\)$/, '').toLowerCase(); }).join(', puis ') || 'aucun critère')}. J = matchs joués, Moy. = points marqués par match, V = victoires, D = défaites, ${scope === 'pool' ? 'Points = marqués-reçus' : 'Pour / Contre = points marqués et reçus'}.`}</p>${body}`;
 }
 // ==================== Configuration du tournoi (organisateur) ====================
 // Un tableau de bord : barre « Prêt à ouvrir », puis une tuile par sujet (événement, catégories, terrains,
@@ -14762,12 +14769,12 @@ function tournCapsFrom(d){
 function tournCap(p, r){ const c = r && r.caps ? r.caps[p] : undefined; return typeof c === 'number' ? c : tournCapDef(p); }
 function tournScoreRuleTxt(r, p){ const cap = tournCap(p, r); return r.win_by2 ? '2 points d\'écart (' + (cap ? 'maximum ' + cap : 'sans maximum') + ')' : 'score libre'; }
 // Score valide pour un match (ou une manche) à p points : '' si correct, sinon l'explication.
-function tournScoreCheck(r, x, y, p){
+function tournScoreCheck(r, x, y, p, player){
   if(x === y) return 'Il faut un gagnant : les scores ne peuvent pas être égaux';
   if(!r.win_by2) return '';
   const w = Math.max(x, y), l = Math.min(x, y), cap = tournCap(p, r);
   const ok = (w === p && l <= p - 2) || (l >= p - 1 && w === l + 2 && (!cap || w <= cap)) || (cap > 0 && w === cap && l === cap - 1);
-  return ok ? '' : 'Score impossible avec 2 points d\'écart à ' + p + ' (' + (cap ? 'maximum ' + cap : 'sans maximum') + ') : par exemple ' + p + '-' + (p - 2) + ', ' + (p + 1) + '-' + (p - 1) + (cap ? ' ou ' + cap + '-' + (cap - 1) : '') + '. Change la règle dans la catégorie (Ajuster) si vous jouez autrement.';
+  return ok ? '' : 'Score impossible avec 2 points d\'écart à ' + p + ' (' + (cap ? 'maximum ' + cap : 'sans maximum') + ') : par exemple ' + p + '-' + (p - 2) + ', ' + (p + 1) + '-' + (p - 1) + (cap ? ' ou ' + cap + '-' + (cap - 1) : '') + '. ' + (player ? 'Vérifie le score, ou demande à la table des scores de l\'entrer.' : 'Change la règle dans la catégorie (Ajuster) si vous jouez autrement.');
 }
 function tournBestOf3(m){
   return tournBestOf(m) > 1;
@@ -14785,14 +14792,17 @@ function openTournScore(id, asPlayer){
   if(!player && !tournRole(m.tournament_id)) return;
   const pts = tournScorePts(m), bo3 = tournBestOf3(m), nG = tournBestOf(m), games = Array.isArray(m.games) ? m.games : [];
   const idx = []; for(let i = 0; i < nG; i++) idx.push(i);
+  // Joueur : son équipe est marquée « (toi) » pour éviter d'inverser les scores.
+  const myIds = player ? tournMyTeams(m.tournament_id).map(function(x){ return x.team_id; }).concat(TBOARD_MINE[m.tournament_id] ? [TBOARD_MINE[m.tournament_id]] : []) : [];
+  const meT = function(tid){ return player && (myIds.indexOf(tid) !== -1 || tournMembers(tid).some(function(x){ return myIds.indexOf(x) !== -1; })) ? ' <small class="tn-sc-me">(toi)</small>' : ''; };
   const inp = function(key, val, who){ return `<input id="${key}" type="number" inputmode="numeric" min="0" max="99" value="${val == null ? '' : val}" aria-label="${escapeHTML(who)}">`; };
   let grid;
   if(bo3){
     grid = `<div class="tn-sc tn-sc3${nG === 5 ? ' tn-sc5' : ''}"><div class="tn-sc-r tn-sc-h"><span></span>${idx.map(function(i){ return '<em>' + (i + 1) + '</em>'; }).join('')}</div>
-      ${[m.team_a, m.team_b].map(function(tid, k){ return `<div class="tn-sc-r"><span>${escapeHTML(tournTeamFull(tid))}</span>${idx.map(function(g){ return inp('tsg_' + k + g, games[g] ? games[g][k] : null, tournTeamFull(tid) + ', manche ' + (g + 1)); }).join('')}</div>`; }).join('')}
+      ${[m.team_a, m.team_b].map(function(tid, k){ return `<div class="tn-sc-r"><span>${escapeHTML(tournTeamFull(tid))}${meT(tid)}</span>${idx.map(function(g){ return inp('tsg_' + k + g, games[g] ? games[g][k] : null, tournTeamFull(tid) + ', manche ' + (g + 1)); }).join('')}</div>`; }).join('')}
       <p class="small" style="color:var(--muted);margin:2px 0 0;">Laisse vides les manches qui n'ont pas été jouées.</p></div>`;
   } else {
-    grid = `<div class="tn-sc">${[m.team_a, m.team_b].map(function(tid, k){ return `<div class="tn-sc-r"><span>${escapeHTML(tournTeamFull(tid))}</span>${inp(k ? 'tsc_b' : 'tsc_a', k ? m.score_b : m.score_a, 'Points de ' + tournTeamFull(tid))}</div>`; }).join('')}</div>`;
+    grid = `<div class="tn-sc">${[m.team_a, m.team_b].map(function(tid, k){ return `<div class="tn-sc-r"><span>${escapeHTML(tournTeamFull(tid))}${meT(tid)}</span>${inp(k ? 'tsc_b' : 'tsc_a', k ? m.score_b : m.score_a, 'Points de ' + tournTeamFull(tid))}</div>`; }).join('')}</div>`;
   }
   const html = `<div class="tn-form">
     <p class="small" style="color:var(--muted);margin:0 0 10px;">${escapeHTML(tournDivLabel(m))}${m.court ? ' · ' + escapeHTML(m.court) : ''} · ${bo3 ? Math.ceil(nG / 2) + ' manches gagnantes à ' + pts : 'match à ' + pts} · ${escapeHTML(tournScoreRuleTxt(tournDivRules(tournById(m.tournament_id), (TDIVS || []).find(function(x){ return x.id === m.division_id; })), pts))}</p>
@@ -14825,7 +14835,7 @@ function tournAfterResult(m){
   }
 }
 // Lit et vérifie le score de la fenêtre : { a, b, games } ou null (message déjà affiché).
-function tournScoreRead(m){
+function tournScoreRead(m, player){
   const rr = tournDivRules(tournById(m.tournament_id), (TDIVS || []).find(function(x){ return x.id === m.division_id; }));
   let a, b, games = null;
   if(tournBestOf3(m)){
@@ -14835,7 +14845,7 @@ function tournScoreRead(m){
       if(isNaN(x) && isNaN(y)) continue;
       if(Math.max(wa, wb) >= need){ showAlert('Le match était déjà gagné avant la manche ' + (g + 1) + ' : laisse-la vide.'); return null; }
       if(isNaN(x) || isNaN(y) || x === y){ showToast('Manche ' + (g + 1) + ' : entre deux scores différents', true); return null; }
-      const bad = tournScoreCheck(rr, x, y, tournScorePts(m)); if(bad){ showAlert('Manche ' + (g + 1) + ' : ' + bad); return null; }
+      const bad = tournScoreCheck(rr, x, y, tournScorePts(m), player); if(bad){ showAlert('Manche ' + (g + 1) + ' : ' + bad); return null; }
       games.push([x, y]); if(x > y) wa++; else wb++;
     }
     if(Math.max(wa, wb) < need){ showToast('Il faut ' + need + ' manches gagnées pour terminer le match', true); return null; }
@@ -14844,14 +14854,14 @@ function tournScoreRead(m){
     a = parseInt(tfVal('tsc_a'), 10); b = parseInt(tfVal('tsc_b'), 10);
     if(isNaN(a) || isNaN(b)){ showToast('Entre les deux scores', true); return null; }
     if(a === b){ showToast('Il faut un gagnant : les scores ne peuvent pas être égaux', true); return null; }
-    const bad = tournScoreCheck(rr, a, b, tournScorePts(m)); if(bad){ showAlert(bad); return null; }
+    const bad = tournScoreCheck(rr, a, b, tournScorePts(m), player); if(bad){ showAlert(bad); return null; }
   }
   return { a: a, b: b, games: games };
 }
 // Score entré par un joueur du match (réglage du jour) : enregistré par le serveur, le tableau suit chez l'équipe du tournoi.
 async function tournPlayerScoreSave(id){
   const m = (TMATCHES || []).find(function(x){ return x.id === id; }); if(!m) return;
-  const sc = tournScoreRead(m); if(!sc) return;
+  const sc = tournScoreRead(m, true); if(!sc) return;
   const w = sc.a > sc.b ? tournTeamFull(m.team_a) : tournTeamFull(m.team_b);
   showConfirm('Envoyer le score ' + sc.a + '-' + sc.b + ' ? Victoire de ' + w + '.', async function(){
     const r = await sb.rpc('tournament_player_score', { p_match: id, p_a: sc.a, p_b: sc.b, p_games: sc.games });
@@ -15916,6 +15926,8 @@ async function tournSwapView(tid, to){
     ensureTournLive(tid); render();
   } else openTournRegister(tid);
 }
+// Terrain côté joueur : « Terrain 2 » pour un numéro, le nom tel quel sinon (« Industrielle Alliance »).
+function tournCourtTxt(c){ c = String(c == null ? '' : c).trim(); return /^\d+[a-z]?$/i.test(c) ? 'Terrain ' + c : c; }
 function tournMyTeams(tid){ return (MY_TOURNS || []).filter(function(x){ return x.tournament_id === tid && x.status !== 'withdrawn'; }); }
 function tournMyTeam(tid){
   // Plusieurs catégories : celle choisie dans la vue joueur, sinon la première.
@@ -15930,7 +15942,14 @@ async function tournOpenAsPlayer(tid, asPlayer){
   if(tournRole(tid) && !asPlayer && !plays){ await loadTournaments(true); openTourn(tid); return; }
   if(tournRole(tid) && !plays){ await loadTournaments(true); openTourn(tid); return; }
   const ok = tournRole(tid) ? (await loadTournaments(true), !!tournById(tid)) : await loadTournBoard(tid);
-  const me = ok ? tournMyTeam(tid) : null;
+  let me = ok ? tournMyTeam(tid) : null;
+  // Inscrit dans plusieurs catégories : on ouvre sur une catégorie déjà commencée s'il y en a une.
+  const started = function(x){ const dd = x ? (TDIVS || []).find(function(y){ return y.id === x.division_id; }) : null; return !!(dd && (dd.stage || 'setup') !== 'setup'); };
+  if(ok && !started(me)){
+    const ids = tournMyTeams(tid).map(function(x){ return x.team_id; }).concat(TBOARD_MINE[tid] ? [TBOARD_MINE[tid]] : []);
+    const alt = ids.map(function(id){ return tournTeamById(id); }).filter(started)[0];
+    if(alt){ me = alt; VIEW.tpteam = alt.id; }
+  }
   const d = me ? (TDIVS || []).find(function(x){ return x.id === me.division_id; }) : null;
   if(d && (d.stage || 'setup') !== 'setup'){
     VIEW.tpview = 'mine';
@@ -15966,13 +15985,19 @@ function tournPlayerSheetHTML(){
     </div>
   </div>`;
 }
+// Mon équipe dans un classement de poule (vue joueur) : en évidence, avec « (toi) ».
+function trMeMark(html, tid){
+  const me = MODAL && MODAL.preview ? tournTeamById(MODAL.preview) : tournMyTeam(tid); if(!me) return html;
+  const n = escapeHTML(tournTeamName(me.id));
+  return html.replace('<td>' + n + '</td>', '<td><b class="tn-me">' + n + ' (toi)</b></td>');
+}
 function tournPlayerBracketHTML(t, d){
   if(!d) return '';
   const r = tournDivRules(t, d), stage = d.stage || 'setup';
   const head = `<div class="tn-prep-h"><div><b class="tn-h1">${escapeHTML(d.name)}</b><span class="small" style="color:var(--muted);">${escapeHTML(TOURN_FMT[r.format])}</span></div></div>`;
   if(tournFullDe(r) && stage !== 'pools') return tournDePageHTML(t, d, '', head);
   if(stage === 'pools' || tournNoBracket(r)){
-    return head + `<div class="tn-pools" style="margin-top:12px;">${tournPoolLabels(d.id).map(function(lb){ return `<section class="tn-pool"><div class="tn-pool-h"><b>${tournPoolTitle(lb, true)}</b><span>${tournPoolsThenBracket(r) ? tournQualTxt(r.qualifiers) : ''}</span></div>${tournStandingsHTML(t, d, lb)}</section>`; }).join('')}</div>`
+    return head + `<div class="tn-pools" style="margin-top:12px;">${tournPoolLabels(d.id).map(function(lb){ return `<section class="tn-pool"><div class="tn-pool-h"><b>${tournPoolTitle(lb, true)}</b><span>${tournPoolsThenBracket(r) ? tournQualTxt(r.qualifiers) : ''}</span></div>${trMeMark(tournStandingsHTML(t, d, lb), t.id)}</section>`; }).join('')}</div>`
       + (stage === 'pools' && tournPoolsThenBracket(r) ? `<p class="small" style="color:var(--muted);margin:10px 0 0;">Le tableau final apparaîtra ici à la fin des poules.</p>` : '');
   }
   VIEW.tbr = d.id;
@@ -15995,9 +16020,12 @@ function tournPlayerMineHTML(t, d, me){
   let est = null, qpos = null;
   if(next && !playing){ try{ const q = tournQueue(t), e = tournEstimates(t, q); est = e[next.id] || null; qpos = tournQueuePos(t, q, next); }catch(e){} }
   let card;
-  if(playing){
+  if((d.stage || 'setup') === 'setup'){
+    const when = tournDivWhenShort(t, d);
+    card = `<section class="tn-next"><div class="tn-k">${escapeHTML(d.name)}</div><div class="tn-next-big">Pas encore commencée</div><div class="tn-next-s">${when ? 'Début prévu : ' + escapeHTML(when) + '. ' : ''}Tes matchs apparaîtront ici dès que l'organisateur lancera cette catégorie. Tu recevras une notification à l'appel de ton match.</div></section>`;
+  } else if(playing){
     const plan = playing.court && venueCourtByName(t.organization_id, playing.court);
-    card = `<section class="tn-next live"><div class="tn-k">À toi de jouer</div><div class="tn-next-big">${escapeHTML(playing.court ? 'Terrain ' + playing.court : 'Présente-toi à la table')}</div>
+    card = `<section class="tn-next live"><div class="tn-k">À toi de jouer</div><div class="tn-next-big">${escapeHTML(playing.court ? tournCourtTxt(playing.court) : 'Présente-toi à la table')}</div>
       <div class="tn-next-vs">${withTxt(playing)}contre <b>${escapeHTML(tournTeamFull(other(playing)))}</b></div><div class="tn-next-s">${escapeHTML(d.name)} · ${tournBadgeHTML(playing)}</div>${plan ? `<button type="button" class="btn btn-secondary tn-next-plan" onclick="openVenuePlanByName('${t.organization_id}', ${escapeHTML(JSON.stringify(playing.court))})">Voir le terrain sur le plan</button>` : ''}${MODAL && MODAL.preview ? (tournSettings(t).playerScores ? `<button type="button" class="btn btn-primary tn-next-score" onclick="showToast('Aperçu : le joueur touche ici pour entrer le score de son match')">Entrer le score</button>` : '') : tournPlayerCanScore(playing) ? `<button type="button" class="btn btn-primary tn-next-score" onclick="openTournScore('${playing.id}', true)">Entrer le score</button>` : ''}</section>`;
   } else if(next){
     // Deux états avant l'appel : « Dans la file » (sa place) puis « Prépare-toi » (dans les prochains à embarquer).
@@ -16017,7 +16045,7 @@ function tournPlayerMineHTML(t, d, me){
     const pod = tournPodiumFor(t, d) || {};
     const medal = pod.gold === me.id ? 'Médaille d\'or' : pod.silver === me.id ? 'Médaille d\'argent' : (pod.bronze || []).indexOf(me.id) !== -1 ? 'Médaille de bronze' : '';
     const myPlace = tournPlaceOn(tournDivRules(t, d)) ? tournPlacements(d)[me.id] : null;
-    card = `<section class="tn-next${medal ? ' medal' : ''}"><div class="tn-k">Ton tournoi est terminé</div><div class="tn-next-big">${medal || (myPlace ? myPlace + 'e place' : (w + ' V · ' + l + ' D'))}</div><div class="tn-next-s">${medal ? w + ' victoires · ' + l + ' défaites. Bravo !' : 'Merci d\'avoir joué !'}</div></section>`;
+    card = `<section class="tn-next${medal ? ' medal' : ''}"><div class="tn-k">Ton tournoi est terminé</div><div class="tn-next-big">${medal || (myPlace ? myPlace + 'e place' : (w + ' V · ' + l + ' D'))}</div><div class="tn-next-s">${medal ? w + (w > 1 ? ' victoires' : ' victoire') + ' · ' + l + (l > 1 ? ' défaites' : ' défaite') + '. Bravo !' : 'Merci d\'avoir joué !'}</div></section>`;
   }
   const pool = me.pool && d ? `<section class="tn-pool" style="margin-top:12px;"><div class="tn-pool-h"><b>${tournPoolTitle(me.pool, true)}</b><span>${tournPoolsThenBracket(tournDivRules(t, d)) ? tournQualTxt(tournDivRules(t, d).qualifiers) : ''}</span></div>${tournStandingsHTML(t, d, me.pool).replace('<td>' + escapeHTML(tournTeamName(me.id)) + '</td>', '<td><b class="tn-me">' + escapeHTML(tournTeamName(me.id)) + ' (toi)</b></td>')}</section>` : '';
   const rows = all.map(function(m){
@@ -16026,7 +16054,8 @@ function tournPlayerMineHTML(t, d, me){
     const when = m.status === 'playing' ? 'En cours' + (m.court ? ' · ' + m.court : '') : m.status === 'done' ? '' : (op ? 'À venir' : 'Adversaire à venir');
     return `<div class="tn-mm ${res}${m.status === 'playing' ? ' live' : ''}"><span class="tn-mm-l">${tournBadgeHTML(m)}<span>${withTxt(m)}c. <b>${escapeHTML(op ? tournTeamName(op) : '…')}</b></span></span><span class="tn-mm-r">${res ? `<b>${sc}</b><em>${res === 'w' ? 'Victoire' : 'Défaite'}</em>` : `<em>${when}</em>`}</span></div>`;
   }).join('');
-  return card + pool + `<section class="tn-sec"><div class="tn-sec-h"><span>Mes matchs</span><small style="font-family:var(--font-body);font-size:12px;color:var(--muted);text-transform:none;">${w} V · ${l} D</small></div><div class="tn-mms">${rows || '<p class="small" style="color:var(--muted);">Aucun match pour l\'instant.</p>'}</div></section>`;
+  const poolLast = (d.stage || '') !== 'pools';
+  return card + (poolLast ? '' : pool) + `<section class="tn-sec"><div class="tn-sec-h"><span>Mes matchs</span><small style="font-family:var(--font-body);font-size:12px;color:var(--muted);text-transform:none;">${w} V · ${l} D</small></div><div class="tn-mms">${rows || '<p class="small" style="color:var(--muted);">Aucun match pour l\'instant.</p>'}</div></section>` + (poolLast ? pool : '');
 }
 // ---- Écran téléviseur : dinkeo.ca/?tv=<tournoi> (sans connexion, tournoi publié) ----
 var TV_ID = null, TV_TIMER = null, TV_PANEL = 0, TV_LOADED = false, TV_ERR = null, TV_TICK = 0;
@@ -16184,8 +16213,8 @@ function tournMatchScoreTxt(m){
   if(m.status !== 'done') return '';
   return Array.isArray(m.games) && m.games.length ? m.games.map(function(g){ return g[0] + '-' + g[1]; }).join(' · ') : (m.score_a + '-' + m.score_b);
 }
-function tournHistoryList(t){
-  const f = VIEW.thf || 'done', dv = VIEW.thd || 'all', q = dupNorm(VIEW.thq || '');
+function tournHistoryList(t, f0){
+  const f = f0 || VIEW.thf || 'done', dv = VIEW.thd || 'all', q = dupNorm(VIEW.thq || '');
   const rank = function(m){ return m.status === 'playing' ? 0 : m.status === 'done' ? 1 : 2; };
   return (TMATCHES || []).filter(function(m){
     if(m.tournament_id !== t.id || m.status === 'bye' || !(m.team_a && m.team_b) && m.status !== 'done') return false;
@@ -16202,13 +16231,15 @@ function tournHistoryList(t){
   });
 }
 function tournHistoryHTML(t, readonly){
-  const f = VIEW.thf || 'done', dv = VIEW.thd || 'all';
+  const dv = VIEW.thd || 'all';
   const all = (TMATCHES || []).filter(function(m){ return m.tournament_id === t.id && m.status !== 'bye' && m.team_a && m.team_b; });
   const cnt = { done: 0, live: 0, todo: 0 };
   all.forEach(function(m){ if(m.status === 'done') cnt.done++; else if(m.status === 'playing') cnt.live++; else cnt.todo++; });
+  // Aucun match joué encore : on montre d'abord ceux en cours (ou à venir) plutôt qu'une liste vide.
+  const f = VIEW.thf || (cnt.done ? 'done' : cnt.live ? 'live' : cnt.todo ? 'todo' : 'done');
   const fchip = function(k, l, n){ return `<button type="button" class="${f === k ? 'on' : ''}" onclick="VIEW.thf='${k}';render()">${l}${n === null ? '' : ' · ' + n}</button>`; };
   const divs = tournDivs(t.id);
-  const list = tournHistoryList(t);
+  const list = tournHistoryList(t, f);
   const hhmm = function(iso){ if(!iso) return ''; const d = new Date(iso); return d.getHours() + ' h ' + String(d.getMinutes()).padStart(2, '0'); };
   const dur = function(m){ if(!m.called_at || !m.ended_at) return ''; const mn = Math.round((Date.parse(m.ended_at) - Date.parse(m.called_at)) / 60000); return mn > 0 && mn < 600 ? mn + ' min' : ''; };
   const can = !readonly && !!tournRole(t.id);
@@ -18100,9 +18131,14 @@ function trReviewHTML(R, p){
   const payers = [], multi = !!(pay0 && pay0.multi);
   // Rabais multi-catégories : mes inscriptions confirmées, puis chaque nouvelle catégorie avec une place.
   const prior = !multi ? [] : trMines(p).filter(function(o){ return o.status === 'registered'; }).map(function(o){ const dd = trDiv(p, o.division_id); return dd ? dd.name : ''; }).filter(Boolean);
+  // Même partenaire (même courriel) dans plusieurs catégories choisies : son rabais compte aussi, comme au serveur.
+  const pSeen = {};
   const rows = picked.map(function(d){
     const f = R.sel[d.id], full = d.count >= d.max, solo = trSoloDiv(d);
-    const rk = multi && !full ? [prior.length + 1, (R.prank && R.prank[d.id]) || 1] : [1, 1];
+    const pmail = solo ? '' : String(f.pe || '').trim().toLowerCase();
+    const prk = ((R.prank && R.prank[d.id]) || 1) + (pmail && pSeen[pmail] ? pSeen[pmail] : 0);
+    if(pmail && multi && !full) pSeen[pmail] = (pSeen[pmail] || 0) + 1;
+    const rk = multi && !full ? [prior.length + 1, prk] : [1, 1];
     const due = pay0 && pay0.amount ? trDue(pay0, solo, R.member, f.pm, rk) : 0;
     if(!full) trPayers(pay0, solo, R.member, f.pm, rk).forEach(function(m){ payers.push(m); });
     // Ce que paie chaque joueur dans cette catégorie (nom, tarif, prix, raison du rabais).
@@ -18346,7 +18382,7 @@ function trMinesHTML(p, mines){
       ${px}
       ${note ? `<p class="rc-note">${escapeHTML(note)}</p>` : ''}
       ${acts.length ? `<div class="rc-acts n${acts.length}">${acts.join('')}</div>` : ''}
-      <footer class="rc-f">${m.drawn ? `<p class="rc-drawn">Les poules sont faites : pour te retirer, contacte l'organisateur.</p>` : !iAmP1 ? `<p class="rc-drawn">Un changement ? Vois avec ${escapeHTML(m.p1_name || 'ton partenaire')}, qui a inscrit l'équipe.</p>` : `<button type="button" class="rc-quiet" onclick="tournWithdrawMine('${m.id}')">${ICO.trash}Retirer ${solo ? 'mon inscription' : 'mon équipe'}</button>`}</footer></section>`;
+      <footer class="rc-f">${m.drawn ? `<button type="button" class="btn btn-primary rc-go" onclick="VIEW.tpteam='${m.id}';closeModal();tournOpenAsPlayer('${p.id}', true)">Voir mes matchs</button><p class="rc-drawn">Les poules sont faites : pour te retirer, contacte l'organisateur.</p>` : !iAmP1 ? `<p class="rc-drawn">Un changement ? Vois avec ${escapeHTML(m.p1_name || 'ton partenaire')}, qui a inscrit l'équipe.</p>` : `<button type="button" class="rc-quiet" onclick="tournWithdrawMine('${m.id}')">${ICO.trash}Retirer ${solo ? 'mon inscription' : 'mon équipe'}</button>`}</footer></section>`;
   }).join('');
   const more = p.reg_open && trOpenDivs(p).length;
   // Plusieurs catégories à payer par carte : un seul paiement pour tout (une ligne par catégorie chez Stripe).
@@ -18372,7 +18408,7 @@ function trMinesHTML(p, mines){
       <p class="small" style="margin:8px 0 0;color:var(--muted);">Un seul paiement, le détail par catégorie et par joueur sur le reçu. Tu peux aussi payer chaque catégorie séparément ci-dessous.</p></section>`;
   }
   return `<p class="tr-lead">Tes inscriptions</p>${all}${cards}
-    ${p.event_date ? `<button type="button" class="tr-cal" onclick="tournIcs()">${trIco('cal')}Ajouter le tournoi à mon calendrier</button>` : ''}
+    ${p.event_date && (p.end_date || p.event_date) >= new Date(Date.now() + 86400000).toISOString().slice(0, 10) ? `<button type="button" class="tr-cal" onclick="tournIcs()">${trIco('cal')}Ajouter le tournoi à mon calendrier</button>` : ''}
     ${trFootHTML(more ? '<button type="button" class="btn btn-secondary" onclick="tournRegMore()">Ajouter une catégorie</button>' : '<span></span>', '<button type="button" class="btn btn-primary" onclick="closeModal()">Fermer</button>')}`;
 }
 // Lien à envoyer au partenaire : partage du téléphone, sinon copie.
@@ -18549,7 +18585,7 @@ function myTournsHTML(){
     const S = sts[0], x = S.x, cat = escapeHTML(x.division || ''), opp = S.n ? escapeHTML(S.n.opp || '…') : '';
     const present = x.checkin_on && x.checked_in && S.k !== 'done' && S.k !== 'play' ? '<span class="tm-here">✓ Présent(e)</span>' : '';
     let k = '', big = '', sub = '';
-    if(S.k === 'play'){ k = 'À toi de jouer'; big = escapeHTML(S.n.court ? 'Terrain ' + S.n.court : 'Présente-toi à la table'); sub = 'contre ' + opp + ' · ' + cat; }
+    if(S.k === 'play'){ k = 'À toi de jouer'; big = escapeHTML(S.n.court ? tournCourtTxt(S.n.court) : 'Présente-toi à la table'); sub = 'contre ' + opp + ' · ' + cat; }
     else if(S.k === 'arrive'){ k = 'Ton arrivée'; big = 'Présente-toi à l\'accueil'; sub = 'Tes matchs ne seront pas appelés tant que ta présence n\'est pas confirmée à la table.'; }
     else if(S.k === 'prep'){ k = 'Prépare-toi'; big = 'Tu embarques bientôt'; sub = 'contre ' + opp + ' · reste près des terrains'; }
     else if(S.k === 'queue'){ k = 'Ton prochain match'; big = 'Dans la file'; sub = 'contre ' + opp + ' · ' + cat; }
