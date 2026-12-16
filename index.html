@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 760">
+<meta name="app-build" content="Version 761">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4023,8 +4023,23 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tm-live small{font-size:11px;text-transform:uppercase;letter-spacing:.1em;font-weight:700;color:var(--ball);}
 .tm-live b{font-family:Oswald,sans-serif;font-size:28px;font-weight:600;text-transform:uppercase;line-height:1.1;color:var(--text);}
 .tm-live span{font-size:13px;color:var(--muted);}
-.tm-live.on{background:var(--ball);border-color:var(--ball);}
-.tm-live.on small,.tm-live.on b,.tm-live.on span{color:var(--court);}
+.tm-live-k{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.tm-here{font-size:11.5px !important;font-weight:700;border-radius:999px;padding:2px 9px;background:rgba(207,234,92,.18);color:var(--ball) !important;}
+.tm-live.play{background:var(--ball);border-color:var(--ball);}
+.tm-live.play small,.tm-live.play b,.tm-live.play > span{color:var(--court);}
+.tm-live.play .tm-here{background:rgba(15,40,35,.15);color:var(--court) !important;}
+.tm-live.arrive,.tm-live.prep{background:rgba(242,153,74,.14);border-color:rgba(242,153,74,.5);}
+.tm-live.arrive small,.tm-live.prep small{color:var(--paddle);}
+.tm-live.done{background:rgba(255,255,255,.05);border-color:var(--line-soft);}
+.tm-live.done small{color:var(--muted);}
+.tm-rec{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+.tm-rec span{font-size:12px !important;color:var(--muted);background:rgba(0,0,0,.18);border-radius:999px;padding:3px 10px;}
+.tm-rec b{font-family:Oswald,sans-serif;font-size:14px !important;color:var(--text) !important;text-transform:none !important;}
+.tm-live.play .tm-rec span{background:rgba(15,40,35,.12);color:var(--court);}
+.tm-live.play .tm-rec b{color:var(--court) !important;}
+.tm-rec .tm-rec-c{background:none !important;padding-left:2px !important;}
+.tm-alert{margin-top:10px;width:100%;font:inherit;font-size:12.5px;font-weight:600;text-align:left;color:var(--text);background:rgba(0,0,0,.2);border:1px dashed rgba(255,255,255,.25);border-radius:12px;padding:8px 11px;cursor:pointer;}
+.tm-live.play .tm-alert{color:var(--court);border-color:rgba(15,40,35,.3);background:rgba(15,40,35,.08);}
 .tm-foot{margin-top:12px;display:flex;flex-direction:column;gap:10px;}
 .tm-qs{display:flex;gap:8px;}
 .tm-q{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;font:inherit;font-size:13px;font-weight:600;color:var(--text);text-decoration:none;background:rgba(255,255,255,.05);border:1px solid var(--line-soft);border-radius:999px;padding:8px 12px;cursor:pointer;}
@@ -18515,27 +18530,52 @@ function myTournsHTML(){
     const av = mateName ? `<span class="tm-av${noAcct ? ' off' : ''}">${escapeHTML(tmInitials(mateName))}</span>` : `<span class="tm-av solo">${x.singles ? '1' : '↻'}</span>`;
     return `<div class="tm-cat">${av}<span class="tm-cat-t"><b>${escapeHTML(x.division || '')}</b><small>${escapeHTML(sub)}</small>${noAcct ? `<span class="tm-noacct">Pas encore dans Dinkeo<button type="button" onclick="event.stopPropagation();tmShare('${g.id}','${x.team_id}')">${IC.send}Envoyer le lien</button></span>` : ''}</span><span class="tm-st ${st[1]}">${st[0]}</span></div>`;
   };
+  // Jour du tournoi : l'état le plus urgent parmi mes catégories (arrivée, file, prépare-toi, terrain, attente, fin).
+  const dayState = function(x){
+    if(x.status !== 'registered') return null;
+    const L = x.live, N = L ? (L.next || (L.status ? L : null)) : null;
+    const absent = x.checkin_on && x.checked_in === false;
+    if(N && N.status === 'playing') return { k:'play', p:6, x:x, n:N, L:L };
+    if(absent) return { k:'arrive', p:5, x:x, n:N, L:L };
+    if(N && N.prep) return { k:'prep', p:4, x:x, n:N, L:L };
+    if(N) return { k:'queue', p:3, x:x, n:N, L:L };
+    if(L && L.waiting) return { k:'wait', p:2, x:x, L:L };
+    if(!L) return { k:'here', p:1, x:x };
+    return { k:'done', p:0, x:x, L:L };
+  };
   const liveHTML = function(g){
-    const xs = g.rows.filter(function(x){ return x.live; });
-    if(!xs.length) return '';
-    xs.sort(function(a, b){ return (b.live.status === 'playing') - (a.live.status === 'playing'); });
-    const x = xs[0], L = x.live, on = L.status === 'playing';
-    return `<div class="tm-live${on ? ' on' : ''}"><small>${on ? 'À toi de jouer' : 'Ton prochain match'}</small><b>${on ? escapeHTML(L.court ? 'Terrain ' + L.court : 'Présente-toi à la table') : 'Dans la file'}</b><span>contre ${escapeHTML(L.opp || '…')} · ${escapeHTML(x.division || '')}</span></div>`;
+    const sts = g.rows.map(dayState).filter(Boolean).sort(function(a, b){ return b.p - a.p; });
+    if(!sts.length) return '';
+    const S = sts[0], x = S.x, cat = escapeHTML(x.division || ''), opp = S.n ? escapeHTML(S.n.opp || '…') : '';
+    const present = x.checkin_on && x.checked_in && S.k !== 'done' && S.k !== 'play' ? '<span class="tm-here">✓ Présent(e)</span>' : '';
+    let k = '', big = '', sub = '';
+    if(S.k === 'play'){ k = 'À toi de jouer'; big = escapeHTML(S.n.court ? 'Terrain ' + S.n.court : 'Présente-toi à la table'); sub = 'contre ' + opp + ' · ' + cat; }
+    else if(S.k === 'arrive'){ k = 'Ton arrivée'; big = 'Présente-toi à l\'accueil'; sub = 'Tes matchs ne seront pas appelés tant que ta présence n\'est pas confirmée à la table.'; }
+    else if(S.k === 'prep'){ k = 'Prépare-toi'; big = 'Tu embarques bientôt'; sub = 'contre ' + opp + ' · reste près des terrains'; }
+    else if(S.k === 'queue'){ k = 'Ton prochain match'; big = 'Dans la file'; sub = 'contre ' + opp + ' · ' + cat; }
+    else if(S.k === 'wait'){ k = 'Ton prochain match'; big = 'En attente'; sub = 'Ton adversaire sera connu à la fin d\'un autre match.'; }
+    else if(S.k === 'here'){ k = 'Bienvenue'; big = x.checkin_on ? 'Tu es présent(e)' : 'Les matchs commencent bientôt'; sub = 'Les poules seront lancées sous peu. Tu seras averti(e) quand ton match sera appelé.'; }
+    else { k = 'Ton tournoi est terminé'; big = (S.L.w || 0) + ' V · ' + (S.L.l || 0) + ' D'; sub = 'Merci d\'avoir joué ! Les résultats sont dans « Voir mes matchs ».'; }
+    const L = S.L, rec = L && S.k !== 'done' && ((L.w || 0) + (L.l || 0) + (L.left || 0)) ? `<div class="tm-rec"><span><b>${L.w || 0}</b> V</span><span><b>${L.l || 0}</b> D</span><span><b>${L.left || 0}</b> à jouer</span>${sts.length > 1 ? `<span class="tm-rec-c">${cat}</span>` : ''}</div>` : '';
+    const alert = (S.k === 'here' || S.k === 'queue' || S.k === 'arrive') && !PUSH_SUBSCRIBED && PUSH_SUPPORTED ? `<button type="button" class="tm-alert" onclick="event.stopPropagation();togglePushNotifications()">Active les alertes : ton téléphone sonnera à l'appel de ton match</button>` : '';
+    return `<div class="tm-live ${S.k}"><div class="tm-live-k"><small>${k}</small>${present}</div><b>${big}</b><span>${sub}</span>${rec}${alert}</div>`;
   };
   const card = function(g){
     const days = tmDays(g.date), live = days <= 0;
     let owed = 0, unknown = false;
     g.rows.forEach(function(x){ const o = tmOwed(x); if(o === null) unknown = true; else owed += o; });
     owed = Math.round(owed * 100) / 100;
-    const cta = live ? ['Voir mes matchs', g.rows.some(function(x){ return x.live; }) ? '' : 'go'] : unknown ? ['Finaliser le paiement', 'pay'] : owed > 0 ? ['Payer ' + tournMoney(owed), 'pay'] : ['Voir le tournoi', ''];
+    const cta = live ? ['Voir mes matchs', ''] : unknown ? ['Finaliser le paiement', 'pay'] : owed > 0 ? ['Payer ' + tournMoney(owed), 'pay'] : ['Voir le tournoi', ''];
     const place = [g.venue, g.org && g.org !== g.venue ? g.org : ''].filter(Boolean).join(' · ');
+    // Sur place (présent ou pointage désactivé) : la carte se concentre sur le match, sans la liste des catégories ni l'itinéraire.
+    const onSite = live && g.rows.some(function(x){ return x.status === 'registered' && (!x.checkin_on || x.checked_in) && (x.checked_in || x.live); });
     const quick = [];
-    if(g.venue || g.address) quick.push(`<a class="tm-q" href="${escapeHTML(tmMapUrl(g))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${IC.map}Itinéraire</a>`);
+    if((g.venue || g.address) && !onSite) quick.push(`<a class="tm-q" href="${escapeHTML(tmMapUrl(g))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${IC.map}Itinéraire</a>`);
     if(g.date && days > 0) quick.push(`<button type="button" class="tm-q" onclick="event.stopPropagation();tmIcs('${g.id}')">${IC.cal}Calendrier</button>`);
     return `<div class="tm-card${live ? ' live' : ''}" onclick="tournOpenAsPlayer('${g.id}', true)">
       <div class="tm-head">${tile(g)}<div class="tm-h"><b>${escapeHTML(g.name || 'Tournoi')}</b>${place ? `<small>${escapeHTML(place)}</small>` : ''}${when(g)}</div></div>
       ${live ? liveHTML(g) : ''}
-      <div class="tm-cats">${g.rows.map(function(x){ return row(g, x); }).join('')}</div>
+      ${onSite && g.rows.length === 1 ? '' : `<div class="tm-cats">${g.rows.map(function(x){ return row(g, x); }).join('')}</div>`}
       <div class="tm-foot">${quick.length ? `<div class="tm-qs">${quick.join('')}</div>` : ''}<button type="button" class="tm-cta ${cta[1]}" onclick="event.stopPropagation();tournOpenAsPlayer('${g.id}', true)">${cta[0]}<span aria-hidden="true">›</span></button></div>
     </div>`;
   };
