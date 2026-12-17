@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 771">
+<meta name="app-build" content="Version 772">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -15197,7 +15197,7 @@ function ensureTournLive(tid){
 function tournLiveNotify(){ try{ if(TLIVE_CH) TLIVE_CH.send({ type: 'broadcast', event: 'saved', payload: {} }); }catch(e){} }
 // ---- Classements des poules ----
 // Classement de poule, comme la ligue compétitive : critères dans l'ordre choisi dans Réglages du jour
-// (par défaut : victoires, points marqués au total, moyenne de points par match joué à deux décimales, face-à-face, premier match perdu le plus tard).
+// (par défaut : victoires, le moins de points contre, moyenne de points par match joué à deux décimales, face-à-face, premier match perdu le plus tard).
 // Équipes fixes ou joueurs (partenaires qui changent).
 function tournStandings(divId, pool){
   return tournRankRows(divId, function(x){ return x.pool === pool; }, function(m){ return m.phase === 'pool' && m.pool === pool; });
@@ -15233,7 +15233,7 @@ function tournRankRows(divId, keepEnt, keepMatch){
   const firstLoss = function(id){ for(let i = 0; i < done.length; i++){ const m = done[i];
     if((m.a.indexOf(id) !== -1 && !m.aWin) || (m.b.indexOf(id) !== -1 && m.aWin)) return i; } return Infinity; };
   const cmp = {
-    total: function(x, y){ return y.pf - x.pf; },
+    against: function(x, y){ return x.pa - y.pa; },
     points: function(x, y){ return avgKey(y) - avgKey(x); },
     wins: function(x, y){ return y.w - x.w; },
     h2h: function(x, y){ return -h2h(x.id, y.id); },
@@ -15248,10 +15248,10 @@ function tournRankRows(divId, keepEnt, keepMatch){
   return list;
 }
 // Ordre de départage du tournoi (Réglages du jour), mêmes critères que la ligue compétitive sauf la cote.
-const TOURN_TB_KEYS = ['wins', 'total', 'points', 'h2h', 'firstLoss', 'diff'];
-const TOURN_TB_LABEL = { total: 'Points marqués (total)', points: 'Moyenne de points par match joué', wins: 'Victoires', h2h: 'Face-à-face direct', firstLoss: 'A perdu son premier match le plus tard', diff: 'Différentiel de points (marqués − accordés)' };
+const TOURN_TB_KEYS = ['wins', 'against', 'points', 'h2h', 'firstLoss', 'diff'];
+const TOURN_TB_LABEL = { against: 'Points contre (le moins accordé)', points: 'Moyenne de points par match joué', wins: 'Victoires', h2h: 'Face-à-face direct', firstLoss: 'A perdu son premier match le plus tard', diff: 'Différentiel de points (marqués − accordés)' };
 function tournTiebreakList(t){
-  const saved = t && t.settings && Array.isArray(t.settings.tiebreak) ? t.settings.tiebreak : [{ key: 'wins', enabled: true }, { key: 'total', enabled: true }, { key: 'points', enabled: true }, { key: 'h2h', enabled: true }, { key: 'firstLoss', enabled: true }, { key: 'diff', enabled: false }];
+  const saved = t && t.settings && Array.isArray(t.settings.tiebreak) ? t.settings.tiebreak : [{ key: 'wins', enabled: true }, { key: 'against', enabled: true }, { key: 'points', enabled: true }, { key: 'h2h', enabled: true }, { key: 'firstLoss', enabled: true }, { key: 'diff', enabled: false }];
   const out = saved.filter(function(c){ return c && TOURN_TB_KEYS.indexOf(c.key) !== -1; }).map(function(c){ return { key: c.key, enabled: !!c.enabled }; });
   TOURN_TB_KEYS.forEach(function(k){ if(!out.some(function(c){ return c.key === k; })) out.push({ key: k, enabled: false }); });
   return out;
