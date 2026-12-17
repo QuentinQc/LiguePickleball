@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 780">
+<meta name="app-build" content="Version 781">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -14660,17 +14660,45 @@ function tournEstimates(t, queue){
       for(let i = 0; i < owners.length; i++){ if(blocked[owners[i].id]) return null; from = Math.max(from, lendAt[owners[i].id] || 0); }
       return from;
     };
-    queue.forEach(function(m){
-      let best = null, bestAt = 0;
-      courts.forEach(function(c){ const a = avail(m, c); if(a !== null && (best === null || a < bestAt)){ best = c; bestAt = a; } });
-      if(best === null) return;
-      const start = Math.max.apply(null, [bestAt, now].concat(tournMP(m).map(function(id){ return teamAt[id] || now; })));
-      est[m.id] = start;
-      const end = start + tournMatchMinutes(t, m) * 60000;
-      free[best] = end;
-      tournMP(m).forEach(function(id){ teamAt[id] = end + cfg.rest * 60000; });
-      endDiv[m.division_id] = Math.max(endDiv[m.division_id] || 0, end);
-    });
+    // Comme l'appel automatique : à chaque terrain libre, le premier match de la file dont les équipes sont libres.
+    // Simulation : on place toujours le match qui peut commencer le plus tôt (à égalité, l'ordre de la file).
+    // Une équipe pas encore arrivée n'a pas d'heure (elle ne peut pas être appelée) et ne bloque pas les autres terrains.
+    const absent = function(m){ return cfg.checkin && tournMP(m).some(function(id){ if(id.indexOf('pp:') === 0) return false; const x = tournTeamById(id); return !!(x && !x.checked_in); }); };
+    const keyR = function(m){
+      if(typeof m.round !== 'number') return null;
+      if(m.phase === 'pool') return cfg.roundsInOrder ? m.division_id + '|p|' + (m.pool || '') : null;
+      if(m.phase === 'ko' || m.phase === 'place') return cfg.koInOrder ? m.division_id + '|br' : null;
+      return null;
+    };
+    const endBy = {};
+    const markEnd = function(m, end){ const k = keyR(m); if(!k) return; endBy[k] = endBy[k] || {}; endBy[k][m.round] = Math.max(endBy[k][m.round] || 0, end); };
+    live.forEach(function(m){ if(m.status === 'playing') markEnd(m, Math.max(now, (m.called_at ? Date.parse(m.called_at) : now) + tournMatchMinutes(t, m) * 60000)); });
+    const waiting = queue.slice();
+    const rest = queue.filter(function(m){ return !absent(m); });
+    // Rondes dans l'ordre : une ronde attend la fin de toutes les rondes précédentes (même catégorie, même poule).
+    const lower = function(m){
+      const k = keyR(m); if(!k) return 0;
+      if(waiting.some(function(x){ return x !== m && keyR(x) === k && x.round < m.round; })) return null;
+      let at = 0; const e = endBy[k] || {}; Object.keys(e).forEach(function(r){ if(Number(r) < m.round) at = Math.max(at, e[r]); });
+      return at;
+    };
+    let guard = 0;
+    while(rest.length && guard++ < 2000){
+      let pick = null, pickC = null, pickAt = Infinity;
+      for(let i = 0; i < rest.length; i++){
+        const m = rest[i], lo = lower(m); if(lo === null) continue;
+        const ready = Math.max.apply(null, [now, lo].concat(tournMP(m).map(function(id){ return teamAt[id] || now; })));
+        courts.forEach(function(c){ const a = avail(m, c); if(a === null) return; const st = Math.max(a, ready); if(st < pickAt){ pick = m; pickC = c; pickAt = st; } });
+      }
+      if(!pick) break;
+      est[pick.id] = pickAt;
+      const end = pickAt + tournMatchMinutes(t, pick) * 60000;
+      free[pickC] = end;
+      tournMP(pick).forEach(function(id){ teamAt[id] = end + cfg.rest * 60000; });
+      endDiv[pick.division_id] = Math.max(endDiv[pick.division_id] || 0, end);
+      markEnd(pick, end);
+      rest.splice(rest.indexOf(pick), 1); waiting.splice(waiting.indexOf(pick), 1);
+    }
     return { est: est, endDiv: endDiv };
   };
   const first = run(null);
