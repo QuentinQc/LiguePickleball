@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 766">
+<meta name="app-build" content="Version 767">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3383,8 +3383,20 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .ti-k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;}
 .ti-v{font-family:Oswald,sans-serif;font-size:26px;font-weight:600;line-height:1.15;color:var(--text);}
 .ti-v small{font-size:16px;color:var(--muted);font-weight:500;}
-.ti-s{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ti-s{font-size:12px;color:var(--muted);line-height:1.35;}
 .ti-tile.ok .ti-v{color:var(--ball);}
+button.ti-tile{font:inherit;color:inherit;text-align:left;cursor:pointer;}
+.ti-click:hover{border-color:rgba(207,234,92,.55);}
+.ti-click u{text-decoration:none;color:var(--ball);}
+.tm-sec{background:rgba(255,255,255,.04);border:1px solid var(--line-soft-strong);border-radius:14px;padding:6px 14px;margin-bottom:10px;}
+.tm-h{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;padding:8px 0 4px;}
+.tm-l{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line-soft);font-size:14px;}
+.tm-h + .tm-l,.tm-sec > .tm-l:first-child{border-top:0;}
+.tm-l b{font-weight:600;white-space:nowrap;}
+.tm-l.sum b{color:var(--text);} .tm-l.neg b{color:#ff8a80;}
+.tm-l.big span,.tm-l.big b{font-weight:700;font-size:16px;}
+.tm-l.net b{color:var(--ball);font-family:Oswald,sans-serif;font-size:20px;}
+.tm-tot{border-color:rgba(207,234,92,.35);}
 .ti-tile.due{border-color:rgba(235,87,87,.5);background:rgba(235,87,87,.08);}
 .ti-tile.due .ti-v{color:#ff8a80;}
 .ti-tile.w{border-color:rgba(242,153,74,.45);}
@@ -17607,18 +17619,61 @@ function tournTeamsPageHTML(t){
 function tournTeamsTilesHTML(t, divs){
   const reg = tournTeams(t.id, null, 'registered'), wait = tournTeams(t.id, null, 'waitlist');
   const cap = divs.reduce(function(s, d){ return s + (d.max_teams || 0); }, 0);
-  let got = 0, owed = 0, nOwe = 0, nUnk = 0;
-  reg.concat(wait).forEach(function(x){ const a = tournTeamAmt(t, x); got += a.got || 0; });
+  let owed = 0, nOwe = 0, nUnk = 0;
+  const ms = tournMoneyStats(t);
   reg.forEach(function(x){ const a = tournTeamAmt(t, x); if(!x.paid){ nOwe++; owed += a.owed || 0; if(a.unknown) nUnk++; } });
   const hasPay = !!(tournPay(t) && tournPay(t).amount);
   const free = cap ? Math.max(0, cap - reg.length) : 0;
   const tile = function(cls, k, v, sub){ return `<div class="ti-tile ${cls}"><span class="ti-k">${k}</span><b class="ti-v">${v}</b><span class="ti-s">${sub}</span></div>`; };
   return `<div class="ti-tiles">
     ${tile('', 'Équipes', reg.length + (cap ? '<small> / ' + cap + '</small>' : ''), cap ? (free ? free + ' place' + (free > 1 ? 's' : '') + ' libre' + (free > 1 ? 's' : '') : 'Complet') : 'inscrites')}
-    ${hasPay ? tile('ok', 'Reçu', tournMoney(got) || '0 $', (reg.length - nOwe) + ' équipe' + (reg.length - nOwe > 1 ? 's' : '') + ' payée' + (reg.length - nOwe > 1 ? 's' : '')) : ''}
-    ${hasPay ? tile(nOwe ? 'due' : '', 'À payer', nOwe ? (tournMoney(owed) || nOwe) : '0', nOwe ? nOwe + ' équipe' + (nOwe > 1 ? 's' : '') + (nUnk ? ' (' + nUnk + ' tarif inconnu)' : '') : 'Tout est payé') : ''}
+    ${hasPay ? `<button type="button" class="ti-tile ok ti-click" onclick="openTournMoney('${t.id}')"><span class="ti-k">Reçu</span><b class="ti-v">${tournCents(ms.total)}</b><span class="ti-s">${ms.tps + ms.tvq ? 'taxes incluses · ' : ''}<u>voir le détail ›</u></span></button>` : ''}
+    ${hasPay ? tile(nOwe ? 'due' : '', 'À payer', nOwe ? (tournMoney(owed) || nOwe) : '0', nOwe ? nOwe + ' équipe' + (nOwe > 1 ? 's' : '') + (nUnk ? ' (' + nUnk + ' tarif inconnu)' : '') + (tournPay(t).tax ? ' · avant taxes' : '') : 'Tout est payé') : ''}
     ${tile(wait.length ? 'w' : '', 'Liste d\'attente', wait.length, wait.length ? 'équipe' + (wait.length > 1 ? 's' : '') + ' en attente' : 'personne')}
   </div>`;
+}
+function tournCents(c){ return tournMoney(c / 100) || '0 $'; }
+// Argent reçu : prix des inscriptions, taxes perçues par Stripe, frais Stripe estimés (un paiement par équipe).
+function tournMoneyStats(t){
+  const pay0 = tournPay(t), tax = !!(pay0 && pay0.tax);
+  const o = { card: 0, hand: 0, nCard: 0, nHand: 0, tps: 0, tvq: 0, fees: 0, dup: 0, total: 0, base: 0 };
+  (TTEAMS || []).forEach(function(x){
+    if(x.tournament_id !== t.id || x.status === 'withdrawn' || x.status === 'pair') return;
+    o.dup += Number(x.dup_paid_cents) > 0 ? Math.round(Number(x.dup_paid_cents)) : 0;
+    const a = tournTeamAmt(t, x), c = Math.round((a.got || 0) * 100); if(!(c > 0)) return;
+    if(x.paid_by === 'Carte (Stripe)'){
+      const tp = tax ? Math.round(c * 0.05) : 0, tq = tax ? Math.round(c * 0.09975) : 0;
+      o.card += c; o.nCard++; o.tps += tp; o.tvq += tq; o.fees += stripeFeeC(c + tp + tq);
+    } else { o.hand += c; o.nHand++; }
+  });
+  o.base = o.card + o.hand; o.total = o.base + o.tps + o.tvq;
+  return o;
+}
+function openTournMoney(tid){
+  const t = tournById(tid); if(!t) return;
+  const m = tournMoneyStats(t), eq = function(n){ return n + ' équipe' + (n > 1 ? 's' : ''); };
+  const line = function(k, v, cls){ return `<div class="tm-l${cls ? ' ' + cls : ''}"><span>${k}</span><b>${v}</b></div>`; };
+  const html = `<div class="tm-money">
+    ${m.nCard ? `<div class="tm-sec"><div class="tm-h">Par carte (Stripe) · ${eq(m.nCard)}</div>
+      ${line('Prix des inscriptions', tournCents(m.card))}
+      ${m.tps + m.tvq ? line('TPS (5 %)', tournCents(m.tps)) + line('TVQ (9,975 %)', tournCents(m.tvq)) : ''}
+      ${line('Payé par les joueurs', tournCents(m.card + m.tps + m.tvq), 'sum')}
+      ${line('Frais Stripe (estimation)', '− ' + tournCents(m.fees), 'neg')}</div>` : ''}
+    ${m.nHand ? `<div class="tm-sec"><div class="tm-h">Payé à la main · ${eq(m.nHand)}</div>
+      ${line('Comptant, virement ou autre', tournCents(m.hand))}</div>` : ''}
+    ${!m.nCard && !m.nHand ? '<p class="small" style="color:var(--muted);">Aucun paiement reçu pour l\'instant.</p>' : ''}
+    <div class="tm-sec tm-tot">
+      ${line('Total encaissé', tournCents(m.total), 'big')}
+      ${m.tps + m.tvq ? line('Taxes à remettre (TPS + TVQ)', tournCents(m.tps + m.tvq)) : ''}
+      ${m.fees ? line('Frais Stripe (estimation)', '− ' + tournCents(m.fees), 'neg') : ''}
+      ${line('Reste au centre' + (m.fees ? ' (estimation)' : ''), tournCents(m.base - m.fees), 'net')}
+    </div>
+    ${m.dup ? `<div class="tn-note" style="margin-top:10px;">Payé en double : ${tournCents(m.dup)} à rembourser (non compté ci-dessus).</div>` : ''}
+    ${m.fees ? '<p class="small" style="color:var(--muted);margin:12px 0 0;">Frais estimés à 2,9 % + 0,30 $ par paiement, en comptant un paiement par équipe. Les montants exacts sont dans le tableau de bord Stripe du centre.</p>' : ''}
+    <div class="tn-form-acts"><button type="button" class="btn btn-primary" onclick="tournBackToSheet();render()">Fermer</button></div>
+  </div>`;
+  setModal({ kind:'content', title: 'Argent reçu', htmlContent: html, panel:true });
+  render();
 }
 function tournTeamsRefresh(){
   const el = document.getElementById('tnTeamsTbl'); if(!el || !MODAL) return;
