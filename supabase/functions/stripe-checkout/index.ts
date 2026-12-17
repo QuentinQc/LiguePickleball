@@ -271,7 +271,7 @@ Deno.serve(async (req) => {
       if (s.status === 'open') { try { await stripe('POST', '/checkout/sessions/' + p.checkout_session_id + '/expire', {}, d); } catch (_) { /* déjà fermée */ } }
       await admin.from('tournament_payments').update({ status: 'expired' }).eq('checkout_session_id', p.checkout_session_id).eq('status', 'pending');
     }
-    const session = await stripe('POST', '/checkout/sessions', {
+    const base = {
       mode: 'payment', locale: 'fr-CA', line_items,
       success_url: back + (back.indexOf('?') === -1 ? '?' : '&') + 'paye=' + teamId,
       cancel_url: back,
@@ -279,7 +279,23 @@ Deno.serve(async (req) => {
       client_reference_id: teamId,
       metadata: { team_id: teamId, team_ids: ids.join(','), tournament_id: t.id },
       payment_intent_data: { description: what, metadata: { team_id: teamId, team_ids: ids.join(','), tournament_id: t.id } },
-    }, dest);
+    };
+    // Facture Stripe après le paiement (nom du centre, numéros de taxes réglés dans son compte Stripe, une ligne par joueur),
+    // envoyée au joueur par Stripe. Si Stripe refuse l'option, la page de paiement s'ouvre quand même, sans facture.
+    const invoice = {
+      enabled: true,
+      invoice_data: {
+        description: what,
+        footer: 'Merci de votre participation. Inscription faite avec Dinkeo.',
+        metadata: { team_id: teamId, team_ids: ids.join(','), tournament_id: t.id },
+      },
+    };
+    let session;
+    try { session = await stripe('POST', '/checkout/sessions', Object.assign({}, base, { invoice_creation: invoice }), dest); }
+    catch (e) {
+      console.error('facture Stripe refusée, paiement sans facture', (e as Error).message);
+      session = await stripe('POST', '/checkout/sessions', base, dest);
+    }
     const { error } = await admin.from('tournament_payments').insert({ tournament_id: t.id, team_id: teamId, team_ids: ids, organization_id: t.organization_id, stripe_account_id: label, checkout_session_id: session.id, amount_cents: cents, team_cents: teamCents, balance_ids: balanceIds.length ? balanceIds : null, payer_profile: uid });
     if (error) return json({ error: 'Enregistrement impossible : ' + error.message }, 500);
     return json({ url: session.url });
