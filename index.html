@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 764">
+<meta name="app-build" content="Version 765">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -18577,21 +18577,28 @@ function trShare(id){
   try{ if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text + ' ' + link).then(function(){ showToast('Message et lien copiés : colle-les dans un texto'); }, function(){ showAlert(text + '\n' + link); }); return; } }catch(e){}
   showAlert(text + '\n' + link);
 }
-// Fichier calendrier (.ics) du tournoi.
+// Ajouter un tournoi au calendrier : Google Agenda (lien), ou le fichier .ics servi par le serveur (fonction
+// tournament-ics). L'iPhone ouvre alors « Ajouter au calendrier » ; un fichier créé dans la page (lien data:)
+// n'y fonctionne pas, ni dans l'app installée.
+function tournCalAdd(o){
+  if(!o || !o.id || !o.date) return;
+  const cats = (o.cats || []).filter(Boolean);
+  const ics = SUPABASE_URL + '/functions/v1/tournament-ics?id=' + o.id + (cats.length ? '&c=' + encodeURIComponent(cats.join(', ')) : '');
+  const hm = function(v, def){ const m = /^(\d{1,2}):(\d{2})/.exec(v || '') || [0, def, '00']; return String(m[1]).padStart(2, '0') + m[2]; };
+  const dt = function(day, v, def){ return String(day).replace(/-/g, '') + 'T' + hm(v, def) + '00'; };
+  const gUrl = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(o.name || 'Tournoi')
+    + '&dates=' + dt(o.date, o.start, '8') + '/' + dt(o.end || o.date, o.stop, '17') + '&ctz=America%2FToronto'
+    + (o.where ? '&location=' + encodeURIComponent(o.where) : '')
+    + '&details=' + encodeURIComponent((cats.length ? 'Catégories : ' + cats.join(', ') + '\n' : '') + 'Horaire et appels de match dans Dinkeo : ' + tournLink(o.id));
+  const apple = { label: isIOSDevice() ? 'Calendrier de l\'iPhone' : 'Apple Calendrier ou Outlook (fichier .ics)', go: function(){ location.href = ics; } };
+  const google = { label: 'Google Agenda', go: function(){ window.open(gUrl, '_blank'); } };
+  const list = isIOSDevice() ? [apple, google] : [google, apple];
+  showChoice('Ajouter « ' + (o.name || 'le tournoi') + ' » à quel calendrier ?', list.map(function(x){ return x.label; }), function(i){ if(list[i]) list[i].go(); });
+}
 function tournIcs(){
   const p = TREG && TREG.data; if(!p || !p.event_date) return;
-  const d = function(day, hm){ return String(day).replace(/-/g, '') + 'T' + String(hm || '08:00').slice(0, 5).replace(':', '') + '00'; };
-  const esc = function(v){ return String(v || '').replace(/\\/g, '\\\\').replace(/[,;]/g, function(c){ return '\\' + c; }).replace(/\n/g, '\\n'); };
-  const now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
-  const mine = trMines(p).map(function(m){ const x = trDiv(p, m.division_id); return x ? x.name : ''; }).filter(Boolean);
-  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dinkeo//Tournoi//FR', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
-    'UID:' + p.id + '@dinkeo.ca', 'DTSTAMP:' + now, 'DTSTART:' + d(p.event_date, p.start_time), 'DTEND:' + d(p.end_date || p.event_date, p.end_time || '17:00'),
-    'SUMMARY:' + esc(p.name), p.venue || p.address ? 'LOCATION:' + esc([p.venue, p.address].filter(Boolean).join(', ')) : '', 'DESCRIPTION:' + esc((mine.length ? 'Catégories : ' + mine.join(', ') + '\n' : '') + tournLink(p.id)), 'URL:' + tournLink(p.id),
-    'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
-  const a = document.createElement('a');
-  a.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
-  a.download = dupNorm(p.name || 'tournoi').replace(/[^a-z0-9]+/g, '-') + '.ics';
-  document.body.appendChild(a); a.click(); a.remove();
+  const cats = trMines(p).map(function(m){ const x = trDiv(p, m.division_id); return x ? x.name : ''; });
+  tournCalAdd({ id: p.id, name: p.name, date: p.event_date, end: p.end_date, start: p.start_time, stop: p.end_time, where: [p.venue, p.address].filter(Boolean).join(', '), cats: cats });
 }
 function trMailEdHint(teamId, v){
   const h = document.getElementById('trMailEdHint_' + teamId); if(!h) return;
@@ -18667,19 +18674,7 @@ function tmMapUrl(g){
 }
 function tmIcs(tid){
   const g = tmGroup(tid); if(!g || !g.date) return;
-  const d = function(day, hm){ return String(day).replace(/-/g, '') + 'T' + String(hm || '08:00').slice(0, 5).replace(':', '') + '00'; };
-  const esc = function(v){ return String(v || '').replace(/\\/g, '\\\\').replace(/[,;]/g, function(c){ return '\\' + c; }).replace(/\n/g, '\\n'); };
-  const now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
-  const cats = g.rows.map(function(x){ return x.division; }).filter(Boolean);
-  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dinkeo//Tournoi//FR', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
-    'UID:' + g.id + '@dinkeo.ca', 'DTSTAMP:' + now, 'DTSTART:' + d(g.date, g.start), 'DTEND:' + d(g.end || g.date, g.stop || '17:00'),
-    'SUMMARY:' + esc(g.name), g.venue || g.address ? 'LOCATION:' + esc([g.venue, g.address].filter(Boolean).join(', ')) : '',
-    'DESCRIPTION:' + esc((cats.length ? 'Catégories : ' + cats.join(', ') + '\n' : '') + tournLink(g.id)),
-    'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
-  const a = document.createElement('a');
-  a.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
-  a.download = dupNorm(g.name || 'tournoi').replace(/[^a-z0-9]+/g, '-') + '.ics';
-  document.body.appendChild(a); a.click(); a.remove();
+  tournCalAdd({ id: g.id, name: g.name, date: g.date, end: g.end, start: g.start, stop: g.stop, where: [g.venue, g.address].filter(Boolean).join(', '), cats: g.rows.map(function(x){ return x.division; }) });
 }
 // Lien à envoyer au partenaire qui n'a pas encore de compte : partage du téléphone, sinon copie.
 function tmShare(tid, teamId){
