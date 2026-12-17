@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 762">
+<meta name="app-build" content="Version 763">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -12495,7 +12495,8 @@ function tournMatchStage(m){
   if(tournIsFinal(m)) return 'final';
   if(m.phase === 'bronze' || (m.phase === 'place' && m.src && m.src.lo === 3 && m.src.n === 2)) return 'final';
   const kr = tournKoRounds(m.division_id);
-  if(m.phase === 'ko' && kr) return tournStageOfLeft(kr - m.round);
+  // Barrage : même format que la première ronde du tableau.
+  if((m.phase === 'ko' || m.phase === 'barrage') && kr) return tournStageOfLeft(kr - m.round);
   if(m.phase === 'place' && kr && typeof m.round === 'number'){ const st = tournStageOfLeft(kr - m.round); return st === 'final' ? 'semi' : st; }
   return 'early';
 }
@@ -12578,12 +12579,20 @@ function tournAutoPlan(r, n, M){
         const places = r.format === 'pools_ko' && q >= 99 ? [false, true] : [false];
         places.forEach(function(place){
           let br = 0;
-          if(q >= 99 && r.format === 'pools_ko') br = tournKoMinPlays(n, place);
-          else if(q >= 99 && r.format === 'pools_de') br = r.de_mode === 'consolation' ? 1 : 2;
           const fake = { format: r.format, pool_size: sz, qualifiers: q || 2, placement: place, de_mode: r.de_mode, bronze_match: false };
           const tot = tournPlanFor(null, fake, n);
+          let guar;
+          if(q >= 99 && r.format === 'pools_ko' && tournBarrageOn(r, n)){
+            // Barrage : ses deux équipes viennent de la plus grande poule (de la plus petite si toutes sont égales).
+            const smax = Math.max.apply(null, tot.pools), sbar = tot.pools.filter(function(x){ return x === smax; }).length === 1 ? smax : smin;
+            guar = Math.min((smin - 1) + tournKoMinPlays(n - 1, place), sbar);
+          } else {
+            if(q >= 99 && r.format === 'pools_ko') br = tournKoMinPlays(n, place);
+            else if(q >= 99 && r.format === 'pools_de') br = r.de_mode === 'consolation' ? 1 : 2;
+            guar = (smin - 1) + br;
+          }
           const brOk = r.format === 'pools_only' || Math.min(n, q >= 99 ? n : k * q) >= tournBracketNeed(r);
-          consider({ pool_size: sz, qualifiers: q || 2, placement: place, k: k, sizes: tot.pools, guar: (smin - 1) + br, total: tot.pool + tot.bracket, brOk: brOk });
+          consider({ pool_size: sz, qualifiers: q || 2, placement: place, k: k, sizes: tot.pools, guar: guar, total: tot.pool + tot.bracket, brOk: brOk, barrage: q >= 99 && tournBarrageOn(r, n) });
         });
       });
     }
@@ -12612,6 +12621,7 @@ function tournAutoText(r){
   else {
     how = (p.sizes.length > 1 ? p.sizes.length + ' poules (' + p.sizes.join(', ') + ')' : 'une poule de ' + p.sizes[0]);
     if(r.format !== 'pools_only') how += p.qualifiers >= 99 ? ' · tous les ' + tournUnit(r, 2) + ' au tableau' : ' · ' + tournQualTxt(p.qualifiers);
+    if(p.barrage) how += ' · un barrage pour la dernière place du tableau';
     if(p.placement) how += ' · matchs de classement';
   }
   const res = p.ok ? 'au moins ' + p.guar + ' match' + (p.guar > 1 ? 's' : '') + ' par ' + unit : 'au mieux ' + p.guar + ' match' + (p.guar > 1 ? 's' : '') + ' par ' + unit + ' (pas assez d\'' + unit + 's pour ' + r.min_matches + ')';
@@ -14540,6 +14550,7 @@ function tournPhaseBadge(m){
   if(m.phase === 'ko'){ const r = tournKoRounds(m.division_id); return { txt: tournRoundSingular(m.round, r), cls: m.round === r ? 'ph-final' : 'ph-ko' }; }
   if(m.phase === 'gf') return { txt: 'Grande finale', cls: 'ph-final' };
   if(m.phase === 'bronze') return { txt: 'Match pour le bronze', cls: 'ph-lb' };
+  if(m.phase === 'barrage') return { txt: 'Barrage', cls: 'ph-ko' };
   if(m.phase === 'place') return { txt: tournPlaceLabel(m), cls: 'ph-lb' };
   if(m.phase === 'cons'){ const cr = tournMatches(m.division_id, 'cons').reduce(function(mx, x){ return Math.max(mx, x.round); }, 0); return { txt: m.round === cr ? 'Finale de la consolante' : 'Consolante · ronde ' + m.round, cls: 'ph-lb' }; }
   if(m.phase === 'wb') return { txt: 'Gagnants · ' + tournRoundSingular(m.round, tournDeRounds(m.division_id, 'wb')).toLowerCase(), cls: 'ph-ko' };
@@ -14551,7 +14562,7 @@ function tournDivName(id){ const d = (TDIVS || []).find(function(x){ return x.id
 function tournDivLabel(m){
   const d = (TDIVS || []).find(function(x){ return x.id === m.division_id; });
   if(tournIsDe(m)) return (d ? d.name : '') + ' · ' + tournDeLabel(m);
-  if(m.phase === 'bronze' || m.phase === 'cons' || m.phase === 'place') return (d ? d.name : '') + ' · ' + tournPhaseBadge(m).txt.toLowerCase();
+  if(m.phase === 'bronze' || m.phase === 'cons' || m.phase === 'place' || m.phase === 'barrage') return (d ? d.name : '') + ' · ' + tournPhaseBadge(m).txt.toLowerCase();
   if(m.phase === 'ko') return (d ? d.name : '') + ' · ' + tournRoundSingular(m.round, tournKoRounds(m.division_id)).toLowerCase();
   return (d ? d.name : '') + (m.phase === 'pool' && m.pool ? (m.pool === 'U' ? '' : ' · poule ' + m.pool) : '');
 }
@@ -15182,6 +15193,40 @@ function tournKoRows(tid, divId, q){
   });
   return rows;
 }
+// Barrage (Poules + tableau) : une équipe de trop pour le tableau (5 pour 4 places, 9 pour 8, 17 pour 16).
+// Au lieu d'un tableau deux fois plus grand et presque vide, les deux derniers qualifiés de la plus grande poule
+// (4e et 5e d'une poule de 5) jouent un match ; le gagnant prend la dernière place du tableau.
+// Poules de même taille : les deux derniers qualifiés.
+function tournBarrageOn(r, q){
+  if(!r || r.format !== 'pools_ko' || !(q >= 5)) return false;
+  let s = 1; while(s * 2 < q) s *= 2;
+  return q === s + 1;
+}
+function tournBarragePick(q){
+  const cnt = {}; q.forEach(function(x){ const k = String(x.pool); cnt[k] = (cnt[k] || 0) + 1; });
+  const keys = Object.keys(cnt); let big = keys[0];
+  keys.forEach(function(k){ if(cnt[k] > cnt[big]) big = k; });
+  const uniq = big !== 'null' && keys.filter(function(k){ return cnt[k] === cnt[big]; }).length === 1;
+  const pair = uniq ? q.filter(function(x){ return String(x.pool) === big; }).sort(function(a, b){ return a.place - b.place; }).slice(-2) : q.slice(-2);
+  return { a: pair[0], b: pair[1], rest: q.filter(function(x){ return pair.indexOf(x) === -1; }) };
+}
+function tournBarrageRows(tid, divId, q){
+  const bp = tournBarragePick(q), ph = { id: '__BAR__', pool: bp.a.pool, place: bp.a.place };
+  const rows = tournKoRows(tid, divId, bp.rest.concat([ph]));
+  rows.forEach(function(m){
+    if(m.round !== 1 || (m.team_a !== ph.id && m.team_b !== ph.id)) return;
+    const first = m.team_a === ph.id, other = first ? m.team_b : m.team_a;
+    m.src = first ? { a: { t: 'w', k: 'BAR' }, b: { t: 's', team: other } } : { a: { t: 's', team: other }, b: { t: 'w', k: 'BAR' } };
+    m.team_a = first ? null : other; m.team_b = first ? other : null; m.status = 'pending'; m.winner = null;
+  });
+  rows.unshift({ tournament_id: tid, division_id: divId, phase: 'barrage', round: 1, seq: 0, mkey: 'BAR', team_a: bp.a.id, team_b: bp.b.id, status: 'pending' });
+  return rows;
+}
+// Place du tableau qui attend le gagnant du barrage (pas encore connu).
+function tournBarSlot(m, side){
+  const sides = side ? [side] : ['a', 'b'];
+  return !!(m && m.src && sides.some(function(sd){ const s = m.src[sd]; return s && s.k === 'BAR' && !m['team_' + sd]; }));
+}
 // Ajouts au tableau simple : match pour le bronze (perdants des demi-finales) et consolante (perdants de la 1re ronde).
 function tournKoExtras(tid, divId, rows, bronze, cons, place){
   const rounds = rows.reduce(function(m, x){ return Math.max(m, x.round); }, 0);
@@ -15230,7 +15275,7 @@ function tournKoExtras(tid, divId, rows, bronze, cons, place){
 function tournBuildBracketRows(t, d, entrants){
   const r = tournDivRules(t, d);
   if(tournFullDe(r)) return tournDeBuild(t.id, d.id, entrants.map(function(x){ return { id: x.id }; }));
-  return tournKoExtras(t.id, d.id, tournKoRows(t.id, d.id, entrants), tournBronzeAllowed(r) && r.bronze_match, r.de_mode === 'consolation' && (r.format === 'pools_de' || r.format === 'double_elim'), tournPlaceOn(r));
+  return tournKoExtras(t.id, d.id, tournBarrageOn(r, entrants.length) ? tournBarrageRows(t.id, d.id, entrants) : tournKoRows(t.id, d.id, entrants), tournBronzeAllowed(r) && r.bronze_match, r.de_mode === 'consolation' && (r.format === 'pools_de' || r.format === 'double_elim'), tournPlaceOn(r));
 }
 // Rang final de chaque équipe du tableau (avec matchs de classement) : { teamId: place }.
 function tournPlacements(d){
@@ -15243,6 +15288,8 @@ function tournPlacements(d){
   };
   fix(fin, 1);
   tournMatches(d.id, 'place').forEach(function(m){ if(m.src && m.src.n === 2) fix(m, m.src.lo); });
+  // Perdant du barrage : dernière place, juste après le tableau.
+  tournMatches(d.id, 'barrage').forEach(function(m){ if(m.status === 'done' && m.winner) out[m.winner === m.team_a ? m.team_b : m.team_a] = ko.filter(function(x){ return x.round === 1; }).length * 2 + 1; });
   delete out.null; delete out.undefined;
   return out;
 }
@@ -15282,7 +15329,7 @@ async function tournCreateBracket(tid, divId){
     await sb.from('tournament_divisions').update({ stage: 'bracket' }).eq('id', divId);
     d.stage = 'bracket';
     await loadTournaments(true); tournLiveNotify(); tournBackToSheet(); render();
-    showToast(r.format === 'round_robin' && r.rr_final === 3 ? (rows.length > 1 ? 'Finale or et finale bronze créées' : 'Finale créée') : tournIsRot(r) ? (r.rr_final === 99 ? 'Tableau créé : ' + Math.floor(q.length / 2) + ' paires' + (q.length % 2 ? ' (le dernier du classement n\'entre pas : nombre impair)' : '') : rows.length > 1 ? 'Finale et match pour le bronze créés' : 'Finale créée') : 'Tableau créé : ' + q.length + ' équipes qualifiées');
+    showToast(r.format === 'round_robin' && r.rr_final === 3 ? (rows.length > 1 ? 'Finale or et finale bronze créées' : 'Finale créée') : tournIsRot(r) ? (r.rr_final === 99 ? 'Tableau créé : ' + Math.floor(q.length / 2) + ' paires' + (q.length % 2 ? ' (le dernier du classement n\'entre pas : nombre impair)' : '') : rows.length > 1 ? 'Finale et match pour le bronze créés' : 'Finale créée') : 'Tableau créé : ' + q.length + ' équipes qualifiées' + (tournBarrageOn(r, q.length) ? ', avec un barrage pour la dernière place' : ''));
   };
   if(left) showConfirm('Il reste ' + left + ' match' + (left > 1 ? 's' : '') + ' de poule à jouer. Créer le tableau quand même avec le classement actuel ?', go);
   else return go();
@@ -15426,6 +15473,7 @@ function tournBracketPageHTML(t){
   const extras = placeHTML + (bronzeM ? `<div class="tn-k tn-de-t">Match pour la médaille de bronze</div><div class="tn-bracket"><div class="tn-br-col"><div class="tn-br-body">${tournBracketCardHTML(bronzeM)}</div></div></div>` : '')
     + (consCols.length ? `<div class="tn-k tn-de-t">Consolante · équipes qui perdent leur premier match</div><div class="tn-bracket">${consCols.join('')}</div>` : '');
   const cols = [];
+  tournMatches(d.id, 'barrage').forEach(function(m){ cols.push(`<div class="tn-br-col"><div class="tn-k">Barrage${(function(){ const f = r.rounds[tournStageOfLeft(rounds - 1)]; return f.bo > 1 ? ' · ' + tournBoTxt(f.bo) : ''; })()}</div><div class="tn-br-body">${(function(){ const nx = ko.find(function(x){ return x.round === 1 && tournBarSlot(x); }), op = nx ? (nx.src.a.k === 'BAR' ? nx.team_b : nx.team_a) : null; return op ? `<div class="tn-pl-l">Le gagnant affronte ${escapeHTML(tournTeamName(op))}</div>` : ''; })()}${tournBracketCardHTML(m)}</div></div>`); });
   for(let rd = 1; rd <= rounds; rd++){
     const ms = ko.filter(function(m){ return m.round === rd; }).sort(function(a, b){ return a.seq - b.seq; });
     cols.push(`<div class="tn-br-col"><div class="tn-k">${tournRoundName(rd, rounds)}${(function(){ const f = r.rounds[tournStageOfLeft(rounds - rd)]; return f.bo > 1 ? ' · ' + tournBoTxt(f.bo) : ''; })()}</div><div class="tn-br-body">${ms.map(function(m){ return tournBracketCardHTML(m); }).join('')}</div></div>`);
@@ -15439,7 +15487,7 @@ function tournBracketPageHTML(t){
 function tournBracketCardHTML(m){
   const games = Array.isArray(m.games) ? m.games : null;
   const side = function(id, mine, other, gi){
-    if(!id) return `<div class="tn-br-t tbd"><span>${m.status === 'bye' ? 'Exempté' : 'À venir'}</span></div>`;
+    if(!id) return `<div class="tn-br-t tbd"><span>${m.status === 'bye' ? 'Exempté' : tournBarSlot(m, gi ? 'b' : 'a') ? 'Gagnant du barrage' : 'À venir'}</span></div>`;
     const win = m.status === 'done' && m.winner === id;
     const sc = m.status === 'done' ? (games ? games.map(function(g){ return g[gi]; }).join(' · ') : (mine == null ? '' : mine)) : '';
     return `<div class="tn-br-t${win ? ' w' : ''}"><span>${escapeHTML(tournTeamName(id))}</span><b>${sc}</b></div>`;
@@ -15802,11 +15850,12 @@ function tournSimStage(t, d){
   }
   const ko = tournMatches(d.id, 'ko'), rounds = tournKoRounds(d.id);
   const cur = ko.filter(function(m){ return m.status !== 'done' && m.status !== 'bye'; }).reduce(function(mn, m){ return Math.min(mn, m.round); }, 99);
-  const extra = tournMatches(d.id).filter(function(m){ return (m.phase === 'bronze' || m.phase === 'cons' || m.phase === 'place') && open(m); });
+  const extra = tournMatches(d.id).filter(function(m){ return (m.phase === 'bronze' || m.phase === 'cons' || m.phase === 'place' || m.phase === 'barrage') && open(m); });
   const list = (cur === 99 ? [] : ko.filter(function(m){ return m.round === cur && open(m); })).concat(extra);
   if(!list.length) return null;
   const names = [];
   if(cur !== 99 && list.some(function(m){ return m.phase === 'ko'; })) names.push(tournRoundName(cur, rounds));
+  if(extra.some(function(m){ return m.phase === 'barrage'; })) names.unshift('barrage');
   if(extra.some(function(m){ return m.phase === 'bronze'; })) names.push('bronze');
   if(extra.some(function(m){ return m.phase === 'cons'; })) names.push('consolante');
   if(extra.some(function(m){ return m.phase === 'place'; })) names.push('classement');
@@ -16052,7 +16101,8 @@ function tournPlayerMineHTML(t, d, me){
     const op = other(m), res = m.status === 'done' ? (m.winner === mine(m) ? 'w' : 'l') : '', ia = mine(m) === m.team_a;
     const sc = m.status === 'done' ? (Array.isArray(m.games) ? m.games.map(function(g){ return ia ? g[0] + '-' + g[1] : g[1] + '-' + g[0]; }).join(' · ') : (ia ? m.score_a + '-' + m.score_b : m.score_b + '-' + m.score_a)) : '';
     const when = m.status === 'playing' ? 'En cours' + (m.court ? ' · ' + m.court : '') : m.status === 'done' ? '' : (op ? 'À venir' : 'Adversaire à venir');
-    return `<div class="tn-mm ${res}${m.status === 'playing' ? ' live' : ''}"><span class="tn-mm-l">${tournBadgeHTML(m)}<span>${withTxt(m)}c. <b>${escapeHTML(op ? tournTeamName(op) : '…')}</b></span></span><span class="tn-mm-r">${res ? `<b>${sc}</b><em>${res === 'w' ? 'Victoire' : 'Défaite'}</em>` : `<em>${when}</em>`}</span></div>`;
+    const opTxt = op ? tournTeamName(op) : tournBarSlot(m) ? 'gagnant du barrage' : '…';
+    return `<div class="tn-mm ${res}${m.status === 'playing' ? ' live' : ''}"><span class="tn-mm-l">${tournBadgeHTML(m)}<span>${withTxt(m)}c. <b>${escapeHTML(opTxt)}</b></span></span><span class="tn-mm-r">${res ? `<b>${sc}</b><em>${res === 'w' ? 'Victoire' : 'Défaite'}</em>` : `<em>${when}</em>`}</span></div>`;
   }).join('');
   const poolLast = (d.stage || '') !== 'pools';
   return card + (poolLast ? '' : pool) + `<section class="tn-sec"><div class="tn-sec-h"><span>Mes matchs</span><small style="font-family:var(--font-body);font-size:12px;color:var(--muted);text-transform:none;">${w} V · ${l} D</small></div><div class="tn-mms">${rows || '<p class="small" style="color:var(--muted);">Aucun match pour l\'instant.</p>'}</div></section>` + (poolLast ? pool : '');
@@ -16314,8 +16364,9 @@ function tournPlanFor(t, d, n){
   } else out.q = n;
   const q = out.q;
   if(q >= 2 && tournPlaceOn(r) && !tournFullDe(r)){
-    // Matchs de classement : on joue le tableau à blanc pour compter les vrais matchs.
-    const ent = []; for(let i = 0; i < q; i++) ent.push({ id: 'x' + i, pool: null, place: 1 });
+    // Matchs de classement : on joue le tableau à blanc pour compter les vrais matchs (le barrage en plus).
+    const bar = tournBarrageOn(r, q) ? 1 : 0;
+    const ent = []; for(let i = 0; i < q - bar; i++) ent.push({ id: 'x' + i, pool: null, place: 1 });
     const rows = tournKoExtras('t', 'd', tournKoRows('t', 'd', ent), false, false, true);
     for(let g = 0; g < 40; g++){
       let moved = false;
@@ -16324,7 +16375,7 @@ function tournPlanFor(t, d, n){
       tournDeResolve(rows);
       if(!moved) break;
     }
-    out.bracket = rows.filter(function(m){ return m.status === 'done'; }).length;
+    out.bracket = rows.filter(function(m){ return m.status === 'done'; }).length + bar;
     return out;
   }
   if(q >= 2){
