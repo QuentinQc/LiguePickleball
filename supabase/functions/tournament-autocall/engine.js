@@ -140,6 +140,7 @@ function tournQueue(t){
       if(s.busy && person){ if(s.busy.id !== m.id) why = (TPERSON_LABEL[id] || 'Un joueur') + ' joue en ' + tournDivName(s.busy.division_id) + ' sur ' + (s.busy.court || 'un terrain'); }
       else if(s.busy) why = tournTeamName(id) + ' joue sur ' + (s.busy.court || 'un terrain');
       else if(person) return;
+      else if(tm && tm.status === 'withdrawn') why = tournTeamName(id) + ' : retirée du tournoi (entre le forfait)';
       else if(cfg.checkin && tm && !tm.checked_in) why = tournTeamName(id) + ' : pas arrivée';
       else if(s.lastEnd && now - s.lastEnd < cfg.rest * 60000) why = tournTeamName(id) + ' : repos encore ' + Math.ceil((cfg.rest * 60000 - (now - s.lastEnd)) / 60000) + ' min';
     });

@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 768">
+<meta name="app-build" content="Version 769">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -12719,7 +12719,7 @@ function tournAutoText(r){
   if(r.format === 'rotation') how = p.rounds + ' ronde' + (p.rounds > 1 ? 's' : '');
   else {
     how = (p.sizes.length > 1 ? p.sizes.length + ' poules (' + p.sizes.join(', ') + ')' : 'une poule de ' + p.sizes[0]);
-    if(r.format !== 'pools_only') how += p.qualifiers >= 99 ? ' · tous les ' + tournUnit(r, 2) + ' au tableau' : ' · ' + tournQualTxt(p.qualifiers);
+    if(r.format !== 'pools_only') how += p.qualifiers >= 99 ? ' · ' + (tournUnit(r, 2) === 'équipes' ? 'toutes les ' : 'tous les ') + tournUnit(r, 2) + ' au tableau' : ' · ' + tournQualTxt(p.qualifiers);
     if(p.barrage) how += ' · un barrage pour la dernière place du tableau';
     if(p.placement) how += ' · matchs de classement';
   }
@@ -13995,13 +13995,20 @@ async function tournRotLock(tid, divId){
       if(up1 && up1.error){ showAlert(up1.error.message); return; }
     }
     const ins = await sb.from('tournament_matches').insert(rows);
-    if(ins && ins.error){ await tournDropPairs(divId); showAlert('Impossible de créer les matchs : ' + ins.error.message); return; }
+    if(ins && ins.error){ await sb.from('tournament_teams').delete().in('id', pairs.map(function(x){ return x.id; })).eq('status', 'pair'); if(await tournDupCreated(ins, 'Les matchs')) return; showAlert('Impossible de créer les matchs : ' + ins.error.message); return; }
     const up = await sb.from('tournament_divisions').update({ stage: 'pools' }).eq('id', divId);
     if(up && up.error){ showAlert(up.error.message); return; }
     d.stage = 'pools';
     await loadTournaments(true); tournBackToSheet(); render();
     showToast(rounds + ' rondes créées : ' + rows.length + ' matchs' + (k > 1 ? ' en ' + k + ' groupes' : ''));
   });
+}
+// Insertion refusée parce qu'un autre appareil vient de créer les mêmes matchs (index unique de la base).
+async function tournDupCreated(ins, what){
+  if(!ins || !ins.error || String(ins.error.code) !== '23505') return false;
+  await loadTournaments(true); tournBackToSheet(); render();
+  showToast(what + (what === 'Les matchs' ? ' sont déjà créés' : ' est déjà créé') + ' sur un autre appareil : affichage mis à jour');
+  return true;
 }
 async function tournDropPairs(divId){ return sb.from('tournament_teams').delete().eq('division_id', divId).eq('status', 'pair'); }
 function tournRotLockedHTML(t, d){
@@ -14197,7 +14204,7 @@ async function tournPrepLock(tid, divId){
     rows.sort(function(a, b){ return (a.round - b.round) || String(a.pool).localeCompare(String(b.pool)); });
     rows.forEach(function(m){ m.seq = ++seq; });
     const ins = await sb.from('tournament_matches').insert(rows);
-    if(ins && ins.error){ showAlert('Impossible de créer les matchs : ' + ins.error.message); return; }
+    if(ins && ins.error){ if(await tournDupCreated(ins, 'Les matchs')) return; showAlert('Impossible de créer les matchs : ' + ins.error.message); return; }
     const up = await sb.from('tournament_divisions').update({ stage: 'pools' }).eq('id', divId);
     if(up && up.error){ showAlert(up.error.message); return; }
     delete TPREP[divId];
@@ -14334,6 +14341,7 @@ function tournQueue(t){
       if(s.busy && person){ if(s.busy.id !== m.id) why = (TPERSON_LABEL[id] || 'Un joueur') + ' joue en ' + tournDivName(s.busy.division_id) + ' sur ' + (s.busy.court || 'un terrain'); }
       else if(s.busy) why = tournTeamName(id) + ' joue sur ' + (s.busy.court || 'un terrain');
       else if(person) return;
+      else if(tm && tm.status === 'withdrawn') why = tournTeamName(id) + ' : retirée du tournoi (entre le forfait)';
       else if(cfg.checkin && tm && !tm.checked_in) why = tournTeamName(id) + ' : pas arrivée';
       else if(s.lastEnd && now - s.lastEnd < cfg.rest * 60000) why = tournTeamName(id) + ' : repos encore ' + Math.ceil((cfg.rest * 60000 - (now - s.lastEnd)) / 60000) + ' min';
     });
@@ -14936,13 +14944,31 @@ function tournAfterResult(m){
     const left = tournMatches(d.id, 'pool').filter(function(x){ return x.status !== 'done'; }).length;
     if(left) return;
     if(tournPoolsThenBracket(r) && (d.stage || '') === 'pools' && tournRole(t.id) !== 'scorer'){
-      setTimeout(function(){ if((d.stage || '') !== 'pools' || tournMatches(d.id, 'ko').length || tournMatches(d.id, 'pool').some(function(x){ return x.status !== 'done'; })) return; showConfirm('Les poules de « ' + d.name + ' » sont terminées ! Créer le tableau final maintenant avec les ' + tournQualifiers(t, d).length + ' équipes qualifiées ?', function(){ VIEW.tbr = d.id; tournCreateBracket(t.id, d.id).then(function(){ VIEW.ttab = 'tableau'; render(); }); }); }, 300);
+      setTimeout(function(){ tournAskBracket(t, d); }, 300);
     } else if(tournNoBracket(r)){
       setTimeout(function(){ showToast('« ' + d.name + ' » est terminée : classement final dans Tableau'); }, 300);
     }
   } else if((d.stage || '') === 'done'){
     setTimeout(function(){ showToast('« ' + d.name + ' » est terminée : le podium est dans Tableau'); }, 300);
   }
+}
+// Poules terminées : propose de créer le tableau, une seule fois par catégorie et par appareil.
+var TPOOL_ASKED = {};
+function tournPoolsReady(t, d){
+  if(!t || !d || (d.stage || '') !== 'pools' || !tournPoolsThenBracket(tournDivRules(t, d))) return false;
+  const all = tournMatches(d.id);
+  return all.some(function(x){ return x.phase === 'pool'; }) && !all.some(function(x){ return x.phase !== 'pool' || x.status !== 'done'; });
+}
+function tournAskBracket(t, d){
+  if(TPOOL_ASKED[d.id] || !tournPoolsReady(t, d) || tournRole(t.id) === 'scorer') return;
+  TPOOL_ASKED[d.id] = 1;
+  showConfirm('Les poules de « ' + d.name + ' » sont terminées ! Créer le tableau final maintenant avec les ' + tournQualifiers(t, d).length + ' équipes qualifiées ?', function(){ VIEW.tbr = d.id; tournCreateBracket(t.id, d.id).then(function(){ VIEW.ttab = 'tableau'; render(); }); });
+}
+// Sur les autres appareils des organisateurs : même question quand un score arrive d'ailleurs.
+function tournCheckPoolsDone(tid){
+  const t = tournById(tid); if(!t || !TOURN_SHEET || MODAL !== TOURN_SHEET || appBusyEditing()) return;
+  const d = tournDivs(tid).find(function(x){ return !TPOOL_ASKED[x.id] && tournPoolsReady(t, x); });
+  if(d) tournAskBracket(t, d);
 }
 // Lit et vérifie le score de la fenêtre : { a, b, games } ou null (message déjà affiché).
 function tournScoreRead(m, player){
@@ -15008,6 +15034,7 @@ async function tournScoreSave(id){
     const bad = tournScoreCheck(rr, a, b, tournScorePts(m)); if(bad){ showAlert(bad); return; }
   }
   const winner = a > b ? m.team_a : m.team_b;
+  const before = { status: m.status, score_a: m.score_a, score_b: m.score_b, games: m.games };
   if(m.winner && m.winner !== winner && (tournKoBlocked(m) || tournDeBlocked(m))){ showAlert('Le gagnant a déjà joué le match suivant du tableau : corrige d\'abord ce match-là.'); return; }
   const ok = await tournMatchPatch(id, { score_a: a, score_b: b, games: games, winner: winner, status: 'done', ended_at: m.ended_at || new Date().toISOString(), score_by: null }, true);
   if(!ok) return;
@@ -15015,7 +15042,25 @@ async function tournScoreSave(id){
   tournLiveNotify(); tournBackToSheet(); render();
   showToast('Score enregistré' + (m.court ? ' : ' + m.court + ' est libre' : ''));
   tournAfterResult(m);
+  tournPoolFixCheck(m, before);
   tournAutoKick(m.tournament_id);
+}
+// Score de poule corrigé alors que le tableau existe : le classement a pu changer.
+// Tableau pas commencé : on propose de le refaire ; sinon on prévient qu'il reste tel quel.
+function tournPoolFixCheck(m, before){
+  if(m.phase !== 'pool' || !before || before.status !== 'done') return;
+  if(before.score_a === m.score_a && before.score_b === m.score_b && JSON.stringify(before.games || null) === JSON.stringify(m.games || null)) return;
+  const t = tournById(m.tournament_id), d = (TDIVS || []).find(function(x){ return x.id === m.division_id; }); if(!t || !d) return;
+  const br = tournMatches(d.id).filter(function(x){ return x.phase !== 'pool'; });
+  if(!br.length) return;
+  const started = br.some(function(x){ return x.status === 'done' || x.status === 'playing'; });
+  setTimeout(function(){
+    if(started || tournRole(t.id) === 'scorer'){ showAlert('Score de poule corrigé. Le tableau de « ' + d.name + ' » a déjà commencé : il n\'est pas refait. Vérifie dans Classement que les qualifiés n\'ont pas changé.'); return; }
+    showConfirm('Score de poule corrigé. Le classement de « ' + d.name + ' » a peut-être changé. Refaire le tableau avec le nouveau classement ? (Aucun match du tableau n\'est commencé.)', async function(){
+      const ok = await tournDropBracket(d.id); if(!ok) return;
+      await tournCreateBracket(t.id, d.id); VIEW.tbr = d.id; VIEW.ttab = 'tableau'; render();
+    }, { okLabel: 'Refaire le tableau' });
+  }, 300);
 }
 function tournForfeit(id){
   const m = (TMATCHES || []).find(function(x){ return x.id === id; }); if(!m) return;
@@ -15025,8 +15070,9 @@ function tournForfeit(id){
     const aLoses = i === 0, w = aLoses ? m.team_b : m.team_a;
     if(m.winner && m.winner !== w && (tournKoBlocked(m) || tournDeBlocked(m))){ showAlert('Le gagnant a déjà joué le match suivant du tableau : corrige d\'abord ce match-là.'); return; }
     showConfirm(tournTeamFull(aLoses ? m.team_a : m.team_b) + ' déclare forfait. ' + tournTeamFull(w) + ' gagne ' + pts + '-0. Confirmer ?', function(){
+    const before = { status: m.status, score_a: m.score_a, score_b: m.score_b, games: m.games };
     tournMatchPatch(id, { score_a: aLoses ? 0 : pts, score_b: aLoses ? pts : 0, games: null, winner: w, status: 'done', ended_at: new Date().toISOString() }, true)
-      .then(function(ok){ return ok && (tournIsDe(m) ? tournDeAdvance(m) : tournAdvance(m)); }).then(function(){ tournLiveNotify(); tournBackToSheet(); render(); tournAfterResult(m); tournAutoKick(m.tournament_id); });
+      .then(function(ok){ return ok && (tournIsDe(m) ? tournDeAdvance(m) : tournAdvance(m)); }).then(function(){ tournLiveNotify(); tournBackToSheet(); render(); tournAfterResult(m); tournPoolFixCheck(m, before); tournAutoKick(m.tournament_id); });
     });
   });
 }
@@ -15139,12 +15185,12 @@ function ensureTournLive(tid){
       TLIVE_CH.on('broadcast', { event: 'saved' }, function(){
         if(TV_ID){ tvLoad().then(renderTV); return; }
         if(MODAL && MODAL.sheet === 'tplayer'){ loadTournBoard(MODAL.tid).then(function(){ if(!appBusyEditing() && MODAL && MODAL.sheet === 'tplayer') render(); }); return; }
-        loadTournaments(true).then(function(){ if(!appBusyEditing() && TOURN_SHEET && MODAL === TOURN_SHEET) render(); });
+        loadTournaments(true).then(function(){ if(!appBusyEditing() && TOURN_SHEET && MODAL === TOURN_SHEET){ render(); tournCheckPoolsDone(tid); } });
       }).subscribe();
     }
   }catch(e){}
   if(!TLIVE_TIMER) TLIVE_TIMER = setInterval(function(){
-    if(TOURN_SHEET && MODAL === TOURN_SHEET && VIEW.ttab === 'direct' && !appBusyEditing()) render();
+    if(TOURN_SHEET && MODAL === TOURN_SHEET && !appBusyEditing()){ if(VIEW.ttab === 'direct') render(); tournCheckPoolsDone(TLIVE_FOR); }
     else if(MODAL && MODAL.sheet === 'tplayer' && !appBusyEditing()) loadTournBoard(MODAL.tid).then(function(){ if(MODAL && MODAL.sheet === 'tplayer') render(); });
   }, 30000);
 }
@@ -15407,13 +15453,14 @@ async function tournCreateBracket(tid, divId){
     // Nouvelle vérification au moment de confirmer (un autre appareil a pu créer le tableau entre-temps).
     if(bracketExists()){ showToast('Le tableau de « ' + d.name + ' » existe déjà', true); return; }
     const q = tournQualifiers(t, d), r = tournDivRules(t, d);
+    let madePairs = [];
     if(q.length < 2){ showAlert('Il faut au moins 2 équipes qualifiées.'); return; }
     if(tournFullDe(r) && q.length < 4){ showAlert('Il faut au moins 4 équipes qualifiées pour une double élimination complète. Choisis « Consolante seulement » ou qualifie plus d\'équipes.'); return; }
     let rows;
     if(tournIsRot(r)){
       // Partenaires qui changent : paires formées selon le classement individuel (1+3 c. 2+4, 5+7 c. 6+8).
       if(q.length < 4){ showAlert('Il faut au moins 4 joueurs classés pour la finale.'); return; }
-      const po = tournRotPlayoff(t, d, q);
+      const po = tournRotPlayoff(t, d, q); madePairs = po.pairs;
       const insP = await sb.from('tournament_teams').insert(po.pairs);
       if(insP && insP.error){ showAlert('Impossible de former les paires : ' + insP.error.message); return; }
       // Tableau complet : les paires (dans l'ordre du classement) entrent dans un tableau à élimination ordinaire.
@@ -15424,7 +15471,11 @@ async function tournCreateBracket(tid, divId){
       if(q.length >= 4) rows.push({ tournament_id: t.id, division_id: d.id, phase: 'bronze', round: 1, seq: 1, mkey: 'BR', team_a: q[2].id, team_b: q[3].id, status: 'pending' });
     } else rows = tournBuildBracketRows(t, d, q);
     const ins = await sb.from('tournament_matches').insert(rows);
-    if(ins && ins.error){ showAlert('Impossible de créer le tableau : ' + ins.error.message); return; }
+    if(ins && ins.error){
+      if(madePairs.length) await sb.from('tournament_teams').delete().in('id', madePairs.map(function(x){ return x.id; })).eq('status', 'pair');
+      if(await tournDupCreated(ins, 'Le tableau')) return;
+      showAlert('Impossible de créer le tableau : ' + ins.error.message); return;
+    }
     await sb.from('tournament_divisions').update({ stage: 'bracket' }).eq('id', divId);
     d.stage = 'bracket';
     await loadTournaments(true); tournLiveNotify(); tournBackToSheet(); render();
@@ -15460,17 +15511,24 @@ function tournRotPlayoff(t, d, q){
 }
 function tournCancelBracket(divId){
   showConfirm('Annuler le tableau ? Les matchs du tableau seront effacés ; les résultats des poules sont conservés.', async function(){
+    if(await tournDropBracket(divId)){ await loadTournaments(true); tournLiveNotify(); tournBackToSheet(); render(); }
+  });
+}
+// Efface le tableau d'une catégorie (et les paires formées pour la finale) ; les poules restent.
+async function tournDropBracket(divId){
     // Partenaires qui changent : les paires formées pour la finale sont effacées avec elle (celles des rondes restent).
     const inPool = {}; tournMatches(divId, 'pool').forEach(function(m){ inPool[m.team_a] = 1; inPool[m.team_b] = 1; });
     const finalPairs = [];
     tournMatches(divId).forEach(function(m){ if(m.phase === 'pool') return; [m.team_a, m.team_b].forEach(function(id){ const x = id ? tournTeamById(id) : null; if(x && x.status === 'pair' && !inPool[id] && finalPairs.indexOf(id) === -1) finalPairs.push(id); }); });
     (TTEAMS || []).forEach(function(x){ if(x.division_id === divId && x.status === 'pair' && !inPool[x.id] && finalPairs.indexOf(x.id) === -1) finalPairs.push(x.id); });
     const del = await sb.from('tournament_matches').delete().eq('division_id', divId).neq('phase', 'pool');
-    if(del && del.error){ showAlert(del.error.message); return; }
+    if(del && del.error){ showAlert(del.error.message); return false; }
     if(finalPairs.length){ const dp = await sb.from('tournament_teams').delete().in('id', finalPairs).eq('status', 'pair'); if(dp && dp.error) console.error('paires de la finale', dp.error.message); }
     await sb.from('tournament_divisions').update({ stage: 'pools' }).eq('id', divId);
-    await loadTournaments(true); tournLiveNotify(); tournBackToSheet(); render();
-  });
+    const dv = (TDIVS || []).find(function(x){ return x.id === divId; }); if(dv) dv.stage = 'pools';
+    TMATCHES = (TMATCHES || []).filter(function(m){ return m.division_id !== divId || m.phase === 'pool'; });
+    if(finalPairs.length) TTEAMS = (TTEAMS || []).filter(function(x){ return finalPairs.indexOf(x.id) === -1; });
+    return true;
 }
 // Après un score du tableau : le gagnant avance au match suivant.
 // Le tableau avance dans la base dès qu'un résultat est enregistré (déclencheur tournament_matches_live) :
@@ -15668,7 +15726,7 @@ async function tournCreateDE(tid, divId){
     if(tournMatches(divId).length){ showToast('Le tableau existe déjà', true); return; }
     const rows = tournBuildBracketRows(t, d, teams.map(function(x){ return { id: x.id, pool: null, place: 1 }; }));
     const ins = await sb.from('tournament_matches').insert(rows);
-    if(ins && ins.error){ showAlert('Impossible de créer le tableau : ' + ins.error.message); return; }
+    if(ins && ins.error){ if(await tournDupCreated(ins, 'Le tableau')) return; showAlert('Impossible de créer le tableau : ' + ins.error.message); return; }
     await sb.from('tournament_divisions').update({ stage: 'bracket' }).eq('id', divId);
     d.stage = 'bracket';
     VIEW.tbr = divId; VIEW.ttab = 'tableau';
@@ -18014,13 +18072,30 @@ function tournForceNonMember(id, k){
 }
 function tournTeamWithdraw(id){
   const x = (TTEAMS || []).find(function(y){ return y.id === id; }); if(!x) return;
-  const played = (TMATCHES || []).some(function(m){ return m.team_a === id || m.team_b === id || (function(){ const pr = (TTEAMS || []).find(function(y){ return (y.id === m.team_a || y.id === m.team_b) && Array.isArray(y.members) && y.members.indexOf(id) !== -1; }); return !!pr; })(); });
-  const warn = played ? '\n\nCette équipe a déjà des matchs. Déclare-la forfait dans ses matchs restants pour que les classements restent justes.' : '';
+  const played = (TMATCHES || []).some(function(m){ return (m.team_a === id || m.team_b === id) && m.status === 'done'; });
+  // Matchs encore à jouer (ou en cours) contre une équipe connue : perdus par forfait au retrait.
+  const left = (TMATCHES || []).filter(function(m){ return (m.team_a === id || m.team_b === id) && m.team_a && m.team_b && (m.status === 'pending' || m.status === 'playing'); });
+  let warn = '';
+  if(left.length) warn = '\n\n' + (left.length > 1 ? 'Ses ' + left.length + ' matchs restants seront perdus par forfait' : 'Son match restant sera perdu par forfait') + ' : l\'adversaire gagne.';
+  else if(played) warn = '\n\nSes matchs déjà joués restent dans les classements.';
+  // Partenaires qui changent : le joueur joue dans des paires ; ses matchs se déclarent un par un.
+  const inPairs = (TMATCHES || []).some(function(m){ return (m.status === 'pending' || m.status === 'playing') && [m.team_a, m.team_b].some(function(pid){ const pr = pid ? tournTeamById(pid) : null; return pr && Array.isArray(pr.members) && pr.members.indexOf(id) !== -1; }); });
+  if(inPairs) warn += '\n\nCe joueur a encore des matchs avec des partenaires : déclare forfait dans chacun d\'eux.';
   showConfirm('Retirer ' + tournTeamFull(x.id) + ' du tournoi ?' + warn, async function(){
     const r = await sb.from('tournament_teams').update({ status:'withdrawn' }).eq('id', id);
     if(r && r.error){ showAlert('Impossible : ' + r.error.message); return; }
-    await loadTournaments(true); tournBackToSheet(); render();
-    showToast('Équipe retirée');
+    x.status = 'withdrawn';
+    let bad = 0;
+    for(let i = 0; i < left.length; i++){
+      const m = left[i], pts = tournScorePts(m), aLoses = m.team_a === id, w = aLoses ? m.team_b : m.team_a;
+      const ok = await tournMatchPatch(m.id, { score_a: aLoses ? 0 : pts, score_b: aLoses ? pts : 0, games: null, winner: w, status: 'done', ended_at: new Date().toISOString(), score_by: null }, true);
+      if(!ok){ bad++; continue; }
+      if(tournIsDe(m)) await tournDeAdvance(m); else await tournAdvance(m);
+    }
+    await loadTournaments(true); tournLiveNotify(); tournBackToSheet(); render();
+    showToast(bad ? 'Équipe retirée · ' + bad + ' forfait(s) à entrer à la main' : 'Équipe retirée' + (left.length ? ' · forfait' + (left.length > 1 ? 's' : '') + ' enregistré' + (left.length > 1 ? 's' : '') : ''), !!bad);
+    left.forEach(function(m){ tournAfterResult(m); });
+    if(left.length) tournAutoKick(x.tournament_id);
   });
 }
 function openTournTeamForm(tid){
