@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 763">
+<meta name="app-build" content="Version 764">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3385,6 +3385,26 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-wait-r:first-child{border-top:0;}
 .tn-wait-r small{color:var(--muted);}
 .tn-wait-r .btn{width:auto;margin:0;padding:7px 12px;font-size:13px;flex:none;}
+.tn-wait-o{background:rgba(255,255,255,.03);border-color:var(--line-soft);}
+.tn-wait-o > b{color:var(--text);}
+.tn-wait-o > p{margin:4px 0 4px;color:var(--muted);font-size:13px;line-height:1.4;}
+/* Changer une équipe de catégorie : trajet, avertissements, paiement */
+.tn-mv{display:flex;flex-direction:column;gap:12px;}
+.tn-mv-team{display:flex;flex-direction:column;gap:2px;}
+.tn-mv-team b{font-size:16px;color:var(--text);}
+.tn-mv-team span{font-size:13px;color:var(--muted);}
+.tn-mv-route{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.tn-mv-route span{padding:7px 12px;border-radius:999px;border:1px solid var(--line-soft);font-family:Oswald,sans-serif;font-size:15px;letter-spacing:.02em;text-transform:uppercase;color:var(--muted);}
+.tn-mv-route span.to{border-color:var(--ball);color:var(--ball);background:rgba(212,236,74,.08);}
+.tn-mv-route svg{color:var(--muted);flex:none;}
+.tn-mv-x,.tn-mv-w,.tn-mv-pay{border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.45;}
+.tn-mv-x{background:rgba(235,87,87,.1);border:1px solid rgba(235,87,87,.45);color:var(--text);}
+.tn-mv-w{background:rgba(242,153,74,.08);border:1px solid rgba(242,153,74,.4);color:var(--text);}
+.tn-mv-pay{background:rgba(212,236,74,.07);border:1px solid rgba(212,236,74,.35);color:var(--text);}
+.tn-mv-pay b{display:block;font-family:Oswald,sans-serif;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ball);margin-bottom:2px;}
+.tn-mv-keep{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--line-soft);border-radius:12px;cursor:pointer;font-size:14px;line-height:1.4;}
+.tn-mv-keep input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--ball);}
+.tn-mv-note{margin:-4px 0 10px;font-size:13px;color:var(--muted);}
 .tn-form .field select, .tn-form .field input, .tn-form .field textarea, .tn-team .field select{width:100%;box-sizing:border-box;}
 .tn-row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
 /* Page des réglages d'une catégorie : résumé fixe en haut, sommaire des thèmes, un bloc par thème. */
@@ -17587,7 +17607,11 @@ function tournTeamsTableHTML(t){
     : `<p class="small" style="color:var(--muted);margin:12px 0 0;">${q ? 'Aucune équipe ne correspond.' : 'Aucune équipe inscrite pour l\'instant. Partage le lien d\'inscription (Configuration › Inscriptions).'}</p>`;
   const wl = wait.length ? `<div class="tn-wait"><b>Liste d'attente · ${wait.length}</b>
       <div class="tn-wait-l">${wait.map(function(x, i){ return `<div class="tn-wait-r"><span>${i + 1}. ${escapeHTML(tournTeamFull(x.id))}${cur ? '' : ' <small>· ' + escapeHTML(divName(x.division_id)) + '</small>'}</span><button type="button" class="btn btn-primary" onclick="tournPromote('${x.id}')">Donner la place</button></div>`; }).join('')}</div></div>` : '';
-  return table + wl;
+  // Équipes en attente dans une autre catégorie : on peut leur offrir une place ici (leur paiement les suit).
+  const elsewhere = cur ? tournTeams(t.id, null, 'waitlist').filter(function(x){ return x.division_id !== cur && match(x) && !tournMoveInfo(x, cur).block; }) : [];
+  const wlo = elsewhere.length ? `<div class="tn-wait tn-wait-o"><b>Aussi en attente ailleurs · ${elsewhere.length}</b><p>En attente dans une autre catégorie : tu peux leur offrir une place ici. Leur paiement les suit.</p>
+      <div class="tn-wait-l">${elsewhere.map(function(x){ return `<div class="tn-wait-r"><span>${escapeHTML(tournTeamFull(x.id))} <small>· ${escapeHTML(divName(x.division_id))}</small></span><button type="button" class="btn btn-secondary" onclick="openTournMove('${x.id}','${cur}',true,false)">Offrir la place ici</button></div>`; }).join('')}</div></div>` : '';
+  return table + wl + wlo;
 }
 async function tournTeamPatch(id, patch){
   const r = await sb.from('tournament_teams').update(patch).eq('id', id);
@@ -17658,6 +17682,88 @@ function tournPromote(id){
     showToast('Équipe inscrite');
   });
 }
+// ---- Changer une équipe de catégorie (place offerte ailleurs, ou correction) ----
+// La même fiche change de catégorie : le paiement (carte ou comptant) la suit. Une équipe qui a déjà payé
+// n'a jamais rien de plus à payer : si le prix est plus élevé dans la nouvelle catégorie, la différence est offerte.
+function tournMoveInfo(x, toDiv){
+  const d = tournDivById(toDiv), from = tournDivById(x.division_id);
+  const out = { block: '', warns: [], from: from, to: d };
+  if(!d || !from || d.id === from.id){ out.block = 'Choisis une autre catégorie.'; return out; }
+  if(tournDivSolo(d) && x.p2_name){ out.block = d.name + (d.format === 'rotation' ? ' se joue avec des partenaires qui changent' : ' se joue en simple') + ' : on n\'y inscrit qu\'un joueur seul, pas une équipe.'; return out; }
+  const keys = tournPersonKeys(x.id);
+  const dup = (TTEAMS || []).find(function(o){ return o.id !== x.id && o.division_id === d.id && (o.status === 'registered' || o.status === 'waitlist') && tournPersonKeys(o.id).some(function(k){ return keys.indexOf(k) !== -1; }); });
+  if(dup){ out.block = tournTeamFull(dup.id) + (dup.status === 'waitlist' ? ' est déjà sur la liste d\'attente de ' : ' est déjà inscrite en ') + d.name + '.'; return out; }
+  if(tournMatches(from.id).some(function(m){ return m.team_a === x.id || m.team_b === x.id; })){ out.block = 'Cette équipe a déjà des matchs en ' + from.name + ' : annule d\'abord le tirage de cette catégorie.'; return out; }
+  if(!x.p2_name && !tournDivSolo(d)) out.warns.push('Inscription individuelle : il faudra lui trouver un partenaire en ' + d.name + '.');
+  if((d.stage || 'setup') !== 'setup') out.warns.push('Les poules de ' + d.name + ' sont déjà tirées : l\'équipe ne sera dans aucune poule tant que tu ne refais pas le tirage.');
+  return out;
+}
+// Paiement après le changement : { txt, keepCents (crédit porté au nouveau prix), note (gardée sur la fiche) }.
+function tournMovePay(x, toDiv, register){
+  const t = tournById(x.tournament_id), pay0 = tournPay(t), d = tournDivById(toDiv), from = tournDivById(x.division_id);
+  if(!pay0 || !pay0.amount || !d || !from) return { txt: x.paid ? 'Déjà payée : rien de plus à payer.' : '' };
+  const y = Object.assign({}, x, { division_id: toDiv, status: register || x.status === 'registered' ? 'registered' : x.status }); delete y.ranks;
+  const known = !pay0.dual || typeof x.member === 'boolean';
+  const due = known ? trDue(pay0, trSoloOf(y), y.member, y.member2, tournTeamRanks(y)) : null;
+  const credit = trCredit(x), money = tournMoney;
+  if(x.paid){
+    if(!(credit > 0)) return { txt: 'Déjà payée : rien de plus à payer.' };
+    if(due !== null && due > credit + 0.004) return { txt: 'Déjà payé ' + money(credit) + ' : rien de plus à payer. Le prix en ' + d.name + ' est de ' + money(due) + ' ; la différence (' + money(due - credit) + ') est offerte.', keepCents: Math.round(due * 100), note: 'prix de ' + from.name + ' maintenu (' + money(credit) + ' payés, ' + money(due) + ' en ' + d.name + ')' };
+    if(due !== null && due < credit - 0.004) return { txt: 'Déjà payé ' + money(credit) + ' : rien de plus à payer. Le prix en ' + d.name + ' est de ' + money(due) + ' : ' + money(credit - due) + ' payés en trop, à rembourser si tu le souhaites.' };
+    return { txt: 'Déjà payé ' + money(credit) + ' : rien de plus à payer.' };
+  }
+  if(due === null) return { txt: 'Pas encore payée : le prix dépendra de son tarif (membre ou non-membre).' };
+  const old = trDue(pay0, trSoloOf(x), x.member, x.member2, tournTeamRanks(x));
+  return { txt: 'Pas encore payée : ' + money(Math.max(0, due - credit)) + ' à payer en ' + d.name + (Math.abs(old - due) > 0.004 ? ' (au lieu de ' + money(old) + ' en ' + from.name + ')' : '') + (credit > 0 ? ', acompte de ' + money(credit) + ' déduit' : '') + '.' };
+}
+function openTournMove(id, toDiv, register, fromPanel){
+  const x = (TTEAMS || []).find(function(y){ return y.id === id; }); if(!x) return;
+  const info = tournMoveInfo(x, toDiv), pay = info.block ? null : tournMovePay(x, toDiv, register);
+  if(!info.from || !info.to){ if(fromPanel){ tournBackToSheet(); openTournTeam(id); } return; }
+  const waiting = x.status === 'waitlist', promote = register && waiting, fp = fromPanel ? 'true' : 'false';
+  const warns = info.warns.slice();
+  if(promote){ const n = tournTeams(x.tournament_id, toDiv, 'registered').length, max = info.to.max_teams || 0; if(max && n >= max) warns.push(info.to.name + ' a déjà ' + n + ' équipes : elle passera à ' + (n + 1) + '.'); }
+  const arrow = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+  const html = `<div class="tn-mv">
+    <div class="tn-mv-team"><b>${escapeHTML(tournTeamFull(x.id))}</b><span>${waiting ? 'Sur la liste d\'attente' : 'Inscrite'} en ${escapeHTML(info.from.name)}</span></div>
+    <div class="tn-mv-route"><span>${escapeHTML(info.from.name)}</span>${arrow}<span class="to">${escapeHTML(info.to.name)}</span></div>
+    ${info.block ? `<div class="tn-mv-x">${escapeHTML(info.block)}</div>` : ''}
+    ${info.block ? '' : warns.map(function(w){ return `<div class="tn-mv-w">${escapeHTML(w)}</div>`; }).join('')}
+    ${pay && pay.txt ? `<div class="tn-mv-pay"><b>Paiement</b>${escapeHTML(pay.txt)}</div>` : ''}
+    ${!info.block && promote ? `<label class="tn-mv-keep"><input type="checkbox" id="tmvKeep"><span>Garder aussi sa place sur la liste d'attente de ${escapeHTML(info.from.name)}</span></label>` : ''}
+    ${info.block ? '' : `<p class="small" style="color:var(--muted);margin:0;">${promote ? 'L\'équipe est inscrite en ' + escapeHTML(info.to.name) + ' et les joueurs sont prévenus.' : waiting ? 'L\'équipe passe sur la liste d\'attente de ' + escapeHTML(info.to.name) + ' ; les joueurs sont prévenus.' : 'Les joueurs sont prévenus du changement.'}</p>`}
+    <div class="tn-form-acts"><button type="button" class="btn btn-secondary" onclick="tournMoveCancel('${x.id}', ${fp})">${info.block ? 'Fermer' : 'Annuler'}</button>${info.block ? '' : `<button type="button" class="btn btn-primary" onclick="tournMoveDo('${x.id}', '${toDiv}', ${register ? 'true' : 'false'}, ${fp})">${promote ? 'Inscrire en ' + escapeHTML(info.to.name) : 'Changer de catégorie'}</button>`}</div>
+  </div>`;
+  setModal({ kind:'content', title: promote ? 'Offrir la place' : 'Changer de catégorie', htmlContent: html, panel:true });
+  render();
+}
+function tournMoveCancel(id, fromPanel){ tournBackToSheet(); if(fromPanel) openTournTeam(id); else render(); }
+async function tournMoveDo(id, toDiv, register, fromPanel){
+  const x = (TTEAMS || []).find(function(y){ return y.id === id; }); if(!x) return;
+  const info = tournMoveInfo(x, toDiv); if(info.block){ showAlert(info.block); return; }
+  const pay = tournMovePay(x, toDiv, register), kb = document.getElementById('tmvKeep'), keep = !!(kb && kb.checked);
+  const promote = register && x.status === 'waitlist', from = info.from, to = info.to;
+  const day = new Date().toLocaleDateString('fr-CA', { day:'numeric', month:'long' });
+  const patch = { division_id: toDiv, pool: null, pool_order: null, seed: null, moved_note: 'Venue de ' + from.name + ' le ' + day + (pay.note ? ' · ' + pay.note : '') + '.' };
+  if(promote){ patch.status = 'registered'; patch.offered_at = new Date().toISOString(); }
+  if(pay.keepCents) patch.paid_cents = pay.keepCents;
+  const r = await sb.from('tournament_teams').update(patch).eq('id', id);
+  if(r && r.error){ showAlert('Changement impossible : ' + r.error.message); return; }
+  let keptTxt = '';
+  if(keep){
+    // Nouvelle fiche, sans paiement, à la même place dans la file d'attente d'origine.
+    const copy = { tournament_id: x.tournament_id, division_id: from.id, status: 'waitlist', created_at: x.created_at, is_test: !!x.is_test,
+      p1_profile: x.p1_profile || null, p1_name: x.p1_name, p1_email: x.p1_email || null, p2_profile: x.p2_profile || null, p2_name: x.p2_name || null, p2_email: x.p2_email || null,
+      partner_confirmed: x.partner_confirmed !== false, member: typeof x.member === 'boolean' ? x.member : null, member2: typeof x.member2 === 'boolean' ? x.member2 : null, member_no: x.member_no || null, member2_no: x.member2_no || null };
+    const ci = await sb.from('tournament_teams').insert(copy);
+    keptTxt = ci && ci.error ? '' : ' · gardée sur la liste d\'attente de ' + from.name;
+    if(ci && ci.error) showAlert('L\'équipe est inscrite en ' + to.name + ', mais sa place sur la liste d\'attente de ' + from.name + ' n\'a pas pu être gardée : ' + ci.error.message);
+  }
+  if(!x.is_test) tournNotify(id, promote ? 'promoted' : 'moved');
+  await loadTournaments(true);
+  if(!(MODAL && MODAL.kind === 'alert')){ tournBackToSheet(); if(fromPanel) openTournTeam(id); else render(); }
+  showToast((promote ? 'Inscrite en ' : 'Déplacée en ') + to.name + keptTxt);
+}
 function openTournTeam(id){
   setModal({ kind:'content', title:'Équipe', htmlContent: tournTeamPanelHTML(id), panel:true, tteam:id });
   render();
@@ -17668,7 +17774,8 @@ function tournTeamPanelHTML(id){
   const who = function(n, e, pid){ return `<div class="tn-who"><b>${escapeHTML(n || '?')}</b><span>${escapeHTML(e || 'Pas de courriel')}${pid ? ' · compte Dinkeo' : ''}</span></div>`; };
   return `<div class="tn-team">
     ${who(x.p1_name, x.p1_email, x.p1_profile)}${x.p2_name ? who(x.p2_name, x.p2_email, x.p2_profile) : ''}
-    ${tournField('Catégorie', `<select onchange="tournTeamPatch('${x.id}', { division_id: this.value })">${divs.map(function(d){ return `<option value="${d.id}"${d.id === x.division_id ? ' selected' : ''}>${escapeHTML(d.name)}</option>`; }).join('')}</select>`)}
+    ${tournField('Catégorie', `<select onchange="openTournMove('${x.id}', this.value, false, true)">${divs.map(function(d){ return `<option value="${d.id}"${d.id === x.division_id ? ' selected' : ''}>${escapeHTML(d.name)}</option>`; }).join('')}</select>`)}
+    ${x.moved_note ? `<p class="tn-mv-note">${escapeHTML(x.moved_note)}</p>` : ''}
     ${tournTariffPanelHTML(t, x)}
     ${tournDupHTML(x)}
     <div class="tn-toggles">

@@ -7,7 +7,7 @@
 // et sont les seuls à recevoir les alertes « admins » de leurs ligues (les admins de
 // l'organisation seulement si la ligue n'a aucun organisateur).
 // Tournois : tournament_team_id + kind (registered, partner_email, partner_accepted, partner_declined,
-// withdrawn, promoted, paid) — messages rédigés ici, destinataires tirés de l'équipe.
+// withdrawn, promoted, moved, paid) — messages rédigés ici, destinataires tirés de l'équipe.
 // Courriel de confirmation à l'inscrit : tournament_confirm { state, team_ids, cents } (app) ou { state: 'paid', session_id } (stripe-webhook).
 // Matchs de tournoi : match_id + kind (called : match appelé sur un terrain ; prepare :
 // « Prépare-toi », envoyé une seule fois par match grâce à prep_notified_at).
@@ -396,7 +396,15 @@ async function tournamentNotify(supabase: any, uid: string, teamId: string, kind
   } else if (kind === 'withdrawn' && isMember) {
     out.push([toAdmins, solo ? 'Joueur retiré du tournoi' : 'Équipe retirée du tournoi', `${team} · ${div} (${t.name})`, 'admin_alerts']);
   } else if (kind === 'promoted' && isAdmin) {
-    out.push([[tt.p1_profile, tt.p2_profile].filter((x) => x && x !== uid), 'Place confirmée au tournoi', solo ? `Une place s'est libérée : tu es inscrit(e) à ${t.name} (${div}).` : `Une place s'est libérée : ${team}, vous êtes inscrits à ${t.name} (${div}).`, null]);
+    const paidTxt = tt.paid ? (solo ? ' Ton paiement suit ton inscription : rien de plus à payer.' : ' Votre paiement suit votre inscription : rien de plus à payer.') : '';
+    out.push([[tt.p1_profile, tt.p2_profile].filter((x) => x && x !== uid), 'Place confirmée au tournoi', (solo ? `Une place s'est libérée : tu es inscrit(e) à ${t.name} (${div}).` : `Une place s'est libérée : ${team}, vous êtes inscrits à ${t.name} (${div}).`) + paidTxt, null]);
+  } else if (kind === 'moved' && isAdmin) {
+    // L'organisateur a changé l'équipe de catégorie (le paiement la suit).
+    const paidTxt = tt.paid ? (solo ? ' Ton paiement suit ton inscription : rien de plus à payer.' : ' Votre paiement suit votre inscription : rien de plus à payer.') : '';
+    const body = tt.status === 'waitlist'
+      ? (solo ? `Tu es maintenant sur la liste d'attente de ${div} pour ${t.name}.` : `${team}, vous êtes maintenant sur la liste d'attente de ${div} pour ${t.name}.`)
+      : (solo ? `Ton inscription à ${t.name} est maintenant en ${div}.` : `${team}, votre inscription à ${t.name} est maintenant en ${div}.`);
+    out.push([[tt.p1_profile, tt.p2_profile].filter((x) => x && x !== uid), 'Changement de catégorie', body + paidTxt, null]);
   } else if (kind === 'paid' && isAdmin) {
     // Confirmation de paiement : l'app ne reçoit aucun paiement, l'organisateur confirme l'avoir reçu.
     if (!tt.paid) return json({ error: 'Paiement non confirmé' }, 400);
