@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 782">
+<meta name="app-build" content="Version 783">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4342,6 +4342,9 @@ body.desk .dk-me .shell-me-av{width:30px;height:30px;font-size:12px;flex:none;}
 .tn-court{border-radius:16px;}
 .tn-court.busy .tn-court-h b{color:var(--ball);font-size:22px;line-height:1;}
 .tn-court-h b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tn-court.busy .tn-court-h b.lg, .tn-court-h b.lg{font-size:16px;line-height:1.15;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.tn-court-h span{flex:none;}
+.tn-tools-solo{margin-bottom:10px;}
 .tn-court-cat{text-transform:uppercase;letter-spacing:.03em;font-size:11px;}
 .tn-court-a .tn-court-free{flex:0 0 auto;}
 .tn-queue li.blk{opacity:1;}
@@ -14909,8 +14912,12 @@ function tnToolHTML(ico, label, sub, onclick, cls){
 function tournLiveHTML(t){
   ensureTournLive(t.id);
   const all = tournLiveMatches(t), courts = tournCourts(t), cfg = tournSettings(t);
-  if(!all.length) return tournDivStripHTML(t) + `<div class="tn-note" style="margin-top:14px;">Aucun match pour l'instant. Forme les poules ou crée le tableau d'une catégorie (bouton ci-dessus).</div>`;
-  if(!courts.length) return tournDivStripHTML(t) + `<div class="tn-note" style="margin-top:14px;">Ajoute les noms des terrains dans <b>Réglages › Modifier</b> pour que la file d'attente puisse les remplir.</div>`;
+  const tools0 = function(){
+    const ti0 = tournPlayingTeams(t.id), ti = ti0.length ? ti0 : tournTeams(t.id, null, 'registered'), ar = ti.filter(function(x){ return x.checked_in; }).length;
+    return `<div class="tn-tools tn-tools-solo">${cfg.checkin ? tnToolHTML('check', 'Présences', ar + ' / ' + ti.length, `openTournCheckin('${t.id}')`) : ''}${tnToolHTML('tv', 'Écran télé', 'Ouvrir', `tournOpenTV('${t.id}')`, 'tn-org-only')}${tnToolHTML('sheet', 'Feuille', 'Imprimer', `openTournSheet('${t.id}')`)}${tnToolHTML('flow', 'Déroulement', cfg.auto ? 'Appel auto' : 'Réglages', `openTournDaySettings('${t.id}')`, 'tn-org-only')}</div>`;
+  };
+  if(!all.length) return tools0() + tournDivStripHTML(t, true) + `<div class="tn-note" style="margin-top:4px;">Aucun match pour l'instant. Forme les poules ou crée le tableau d'une catégorie (bouton de chaque catégorie ci-dessus). Les terrains et la file d'attente s'affichent ici dès que les matchs existent.</div>`;
+  if(!courts.length) return tools0() + tournDivStripHTML(t, true) + `<div class="tn-note" style="margin-top:4px;">Ajoute les noms des terrains dans <b>Réglages › Modifier</b> pour que la file d'attente puisse les remplir.</div>`;
   const queue = tournQueue(t), est = tournEstimates(t, queue);
   const playing = all.filter(function(m){ return m.status === 'playing'; });
   const done = all.filter(function(m){ return m.status === 'done'; });
@@ -14925,7 +14932,7 @@ function tournLiveHTML(t){
       const mins = Math.floor((now - Date.parse(m.called_at || m.started_at || new Date().toISOString())) / 60000);
       const late = mins >= tournMatchMinutes(t, m) + 10;
       return `<section class="tn-court busy">
-        <div class="tn-court-h"><b>${escapeHTML(c)}</b><span class="${late ? 'late' : ''}">${mins < 1 ? 'à l\'instant' : mins + ' min'}</span></div>
+        <div class="tn-court-h"><b class="${c.length > 4 ? 'lg' : ''}">${escapeHTML(c)}</b><span class="${late ? 'late' : ''}">${mins < 1 ? 'à l\'instant' : mins + ' min'}</span></div>
         <div class="tn-court-cat"><span>${escapeHTML(tournDivName(m.division_id))}</span>${tournBadgeHTML(m)}</div>
         <div class="tn-court-m"><span>${tnNmHTML(m.team_a)}</span><i>contre</i><span>${tnNmHTML(m.team_b)}</span></div>
         <div class="tn-court-a"><button type="button" class="btn btn-primary" onclick="openTournScore('${m.id}')"><span class="nm-l">Entrer le score</span><span class="nm-s">Score</span></button>${tournTestOn(t) ? `<button type="button" class="btn btn-secondary tn-test-btn" onclick="tournTestScore('${m.id}')">Au hasard</button>` : ''}<button type="button" class="btn btn-secondary tn-court-free" onclick="tournUncall('${m.id}')" title="Libérer le terrain">Libérer</button></div>
@@ -14935,7 +14942,7 @@ function tournLiveHTML(t){
     const sug = plan[c] || null;
     const tag = tournCourtTag(t, c);
     return `<section class="tn-court">
-      <div class="tn-court-h"><b>${escapeHTML(c)}</b><span class="free">Libre</span></div>
+      <div class="tn-court-h"><b class="${c.length > 4 ? 'lg' : ''}">${escapeHTML(c)}</b><span class="free">Libre</span></div>
       ${tag ? `<div class="tn-court-tag">${escapeHTML(tag)}</div>` : ''}
       ${sug ? `<div class="tn-court-s">Prochain match proposé :</div>
         <div class="tn-court-cat"><span>${escapeHTML(tournDivName(sug.division_id))}</span>${tournBadgeHTML(sug)}</div>
