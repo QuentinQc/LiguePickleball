@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 778">
+<meta name="app-build" content="Version 779">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4110,6 +4110,7 @@ button.ti-tile{font:inherit;color:inherit;text-align:left;cursor:pointer;}
 .tt-cat em{font-style:normal;font-size:12px;color:var(--ball);}
 .tt-cat.full em{color:var(--paddle);}
 .tt-dl{font-size:12.5px;color:var(--muted);}
+.tm-addcat{display:block;width:100%;margin:10px 0 0;padding:10px 12px;border-radius:12px;border:1px dashed var(--line-soft-strong);background:none;color:var(--ball);font:600 13.5px var(--font-body);cursor:pointer;text-align:center;}
 .tt-whenrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
 .tt-whenrow > *{margin:0;}
 .tt-nin{font-size:11.5px;font-weight:600;color:var(--muted);border:1px solid var(--line-soft-strong);border-radius:999px;padding:2px 9px;}
@@ -19050,10 +19051,13 @@ function myTournsHTML(){
     const quick = [];
     if((g.venue || g.address) && !onSite) quick.push(`<a class="tm-q" href="${escapeHTML(tmMapUrl(g))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${IC.map}Itinéraire</a>`);
     if(g.date && days > 0) quick.push(`<button type="button" class="tm-q" onclick="event.stopPropagation();tmIcs('${g.id}')">${IC.cal}Calendrier</button>`);
+    // Inscriptions encore ouvertes (onglet Tournois) : ajouter une catégorie directement depuis sa carte.
+    const stillOpen = !live && (OPEN_TOURNS || []).some(function(o){ return o.id === g.id && (o.divisions || []).length > g.rows.length; });
     return `<div class="tm-card${live ? ' live' : ''}" onclick="tournOpenAsPlayer('${g.id}', true)">
       <div class="tm-head">${tile(g)}<div class="tm-h"><b>${escapeHTML(g.name || 'Tournoi')}</b>${place ? `<small>${escapeHTML(place)}</small>` : ''}${when(g)}</div></div>
       ${live ? liveHTML(g) : ''}
       ${onSite && g.rows.length === 1 ? '' : `<div class="tm-cats">${g.rows.map(function(x){ return row(g, x); }).join('')}</div>`}
+      ${stillOpen ? `<button type="button" class="tm-addcat" onclick="event.stopPropagation();openTournRegister('${g.id}', true)">+ Ajouter une catégorie</button>` : ''}
       <div class="tm-foot">${quick.length ? `<div class="tm-qs">${quick.join('')}</div>` : ''}<button type="button" class="tm-cta ${cta[1]}" onclick="event.stopPropagation();tournOpenAsPlayer('${g.id}', true)">${cta[0]}<span aria-hidden="true">›</span></button></div>
     </div>`;
   };
@@ -19100,8 +19104,8 @@ function tournTabHTML(){
   // Ouverts aux inscriptions.
   let open;
   if(OPEN_TOURNS === null) open = '<p class="small" style="color:var(--muted);margin:6px 2px;">Chargement des tournois…</p>';
-  else if(!OPEN_TOURNS.length) open = '<div class="tt-empty"><b>Aucun tournoi ouvert pour l\'instant</b><span>Les tournois ouverts aux inscriptions apparaîtront ici, dans ton organisation comme ailleurs.</span></div>';
-  else open = OPEN_TOURNS.map(function(o){
+  else if(!OPEN_TOURNS.filter(function(o){ return !mineIds[o.id]; }).length) open = '<div class="tt-empty"><b>Aucun tournoi ouvert pour l\'instant</b><span>Les tournois ouverts aux inscriptions apparaîtront ici, dans ton organisation comme ailleurs.</span></div>';
+  else open = OPEN_TOURNS.filter(function(o){ return !mineIds[o.id]; }).map(function(o){
     const divs = Array.isArray(o.divisions) ? o.divisions : [], me = !!mineIds[o.id];
     const place = [o.organization, o.venue && o.venue !== o.organization ? o.venue : ''].filter(Boolean).join(' · ');
     const chips = divs.map(function(d){
@@ -19116,7 +19120,7 @@ function tournTabHTML(){
       <div class="tm-foot">${dl ? `<span class="tt-dl">${escapeHTML(dl)}</span>` : '<span></span>'}<button type="button" class="tm-cta ${me ? '' : 'go'}" onclick="event.stopPropagation();openTournRegister('${o.id}'${me ? ', true' : ''})">${me ? 'Inscrit · ajouter une catégorie' : 'S\'inscrire'}<span aria-hidden="true">›</span></button></div>
     </div>`;
   }).join('');
-  return `<div class="tt-page">${mine}${manage}<section class="tm-wrap"><div class="tm-k">Ouverts aux inscriptions${OPEN_TOURNS && OPEN_TOURNS.length ? `<span>${OPEN_TOURNS.length}</span>` : ''}</div>${open}</section></div>`;
+  return `<div class="tt-page">${mine}${manage}<section class="tm-wrap"><div class="tm-k">Ouverts aux inscriptions${OPEN_TOURNS && OPEN_TOURNS.filter(function(o){ return !mineIds[o.id]; }).length ? `<span>${OPEN_TOURNS.filter(function(o){ return !mineIds[o.id]; }).length}</span>` : ''}</div>${open}</section></div>`;
 }
 // Corriger son propre tarif tant que l'inscription n'est pas payée.
 function tournChangeTariff(teamId, tid){
@@ -19607,7 +19611,7 @@ function renderAdminAccount(drawerHTML, viewSlide, canViewAsPlayer, canViewAsSub
   const aTitles = { accueil: 'Accueil', orgs: 'Organisations', tourn: 'Tournois', cal: 'Calendrier', comm: 'Communauté', moi: 'Moi' };
   app.innerHTML = `
     ${shellTopbarHTML(aTitles[active], viewSlide, false, shellMeBtnHTML(aName, 'setAAcc', active==='moi'), 'setAAcc', active==='cal')}
-    ${storageBannerHTML()}${pushPromoBannerHTML()}
+    ${storageBannerHTML()}${active === 'tourn' ? '' : pushPromoBannerHTML()}
     ${bar}
     <div id="tabContent"></div>
     <div class="bottom-nav-spacer"></div>`;
@@ -28630,7 +28634,7 @@ function renderSubstitute(subId){
   NAV_NO_MORE = false;
   app.innerHTML = `
     ${shellTopbarHTML(titles[active], viewSlide, false, shellMeBtnHTML(sub.name, 'setPAcc', active==='moi'), 'setPAcc', active==='cal')}
-    ${storageBannerHTML()}${pushPromoBannerHTML()}
+    ${storageBannerHTML()}${active === 'tourn' ? '' : pushPromoBannerHTML()}
     ${bar}
     <div id="tabContent"></div>
     <div class="bottom-nav-spacer"></div>`;
@@ -28996,7 +29000,7 @@ function renderPlayerAccount(me, drawerHTML, viewSlide){
   NAV_NO_MORE = false;
   app.innerHTML = `
     ${shellTopbarHTML(titles[active], viewSlide, false, shellMeBtnHTML(me.name, 'setPAcc', active==='moi'), 'setPAcc', active==='cal')}
-    ${storageBannerHTML()}${pushPromoBannerHTML()}
+    ${storageBannerHTML()}${active === 'tourn' ? '' : pushPromoBannerHTML()}
     ${bar}
     <div id="tabContent"></div>
     <div class="bottom-nav-spacer"></div>`;
