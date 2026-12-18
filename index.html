@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 785">
+<meta name="app-build" content="Version 786">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3010,7 +3010,7 @@ table.tn-rk{display:table;white-space:normal;width:100%;border-collapse:collapse
 .tn-fc{display:flex;flex-wrap:wrap;gap:6px;}
 .tn-fc-b{border:1px solid var(--line-soft-strong);background:rgba(255,255,255,.04);color:var(--text);border-radius:999px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer;}
 .tn-fc-b.on{background:var(--ball);border-color:var(--ball);color:#0A2420;font-weight:700;}
-.tn-linkbtn{background:none;border:0;padding:0;color:var(--ball);font:inherit;text-decoration:underline;cursor:pointer;}
+.tn-linkbtn{background:none;border:0;padding:0;color:var(--ball);font:inherit;text-decoration:none;font-weight:600;cursor:pointer;}
 .tn-print-h{display:flex;flex-direction:column;gap:2px;margin-bottom:10px;}
 .tn-print-h b{font-family:var(--font-display);font-size:18px;text-transform:uppercase;}
 .tn-print-h span{font-size:12px;color:var(--muted);}
@@ -4378,6 +4378,20 @@ body.desk .dk-me .shell-me-av{width:30px;height:30px;font-size:12px;flex:none;}
   .tn-kpi-row b{font-size:24px;}
   .tn-tool b{font-size:11.5px;}
 }
+
+.tn-who.tn-who-ed{display:flex;flex-direction:row;align-items:center;gap:10px;text-align:left;}
+.tn-who-ed .rc-mini{flex:none;margin:0;}
+.tn-who-ed .tn-who-t{flex:1;min-width:0;display:flex;flex-direction:column;font-size:inherit;color:var(--text);}
+.tn-who-t > span{font-size:12.5px;color:var(--muted);}
+.tn-acc{font-style:normal;color:#ffb08f;}
+.tn-acc.ok{color:var(--ball);}
+.tpe-list{display:flex;flex-direction:column;gap:6px;}
+.tpe-opt{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--line-soft-strong);background:rgba(255,255,255,.04);cursor:pointer;}
+.tpe-opt.on{border-color:var(--ball);background:rgba(207,234,92,.08);}
+.tpe-opt input{accent-color:var(--ball);margin:0;flex:none;width:18px;height:18px;}
+.tpe-opt span{display:flex;flex-direction:column;min-width:0;}
+.tpe-opt b{font-size:14px;font-weight:600;}
+.tpe-opt small{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 </style>
 <script>
 // Démarrage robuste (ES5) : mini-compatibilité pour vieux navigateurs, journal des erreurs, et message clair si l'app ne démarre pas.
@@ -18331,9 +18345,9 @@ function openTournTeam(id){
 function tournTeamPanelHTML(id){
   const x = (TTEAMS || []).find(function(y){ return y.id === id; }); if(!x) return '';
   const t = tournById(x.tournament_id), divs = tournDivs(x.tournament_id);
-  const who = function(n, e, pid){ return `<div class="tn-who"><b>${escapeHTML(n || '?')}</b><span>${escapeHTML(e || 'Pas de courriel')}${pid ? ' · compte Dinkeo' : ''}</span></div>`; };
+  const who = function(n, e, pid, k){ return `<div class="tn-who tn-who-ed"><span class="tn-who-t"><b>${escapeHTML(n || '?')}</b><span>${escapeHTML(e || 'Pas de courriel')}${pid ? ' · <em class="tn-acc ok">compte Dinkeo lié</em>' : ' · <em class="tn-acc">aucun compte lié</em>'}</span></span><button type="button" class="rc-mini" onclick="openTournPlayerEdit('${x.id}', ${k})">Modifier</button></div>`; };
   return `<div class="tn-team">
-    ${who(x.p1_name, x.p1_email, x.p1_profile)}${x.p2_name ? who(x.p2_name, x.p2_email, x.p2_profile) : ''}
+    ${who(x.p1_name, x.p1_email, x.p1_profile, 1)}${x.p2_name || x.p2_email ? who(x.p2_name, x.p2_email, x.p2_profile, 2) : ''}
     ${tournField('Catégorie', `<select onchange="openTournMove('${x.id}', this.value, false, true)">${divs.map(function(d){ return `<option value="${d.id}"${d.id === x.division_id ? ' selected' : ''}>${escapeHTML(d.name)}</option>`; }).join('')}</select>`)}
     ${x.moved_note ? `<p class="tn-mv-note">${escapeHTML(x.moved_note)}</p>` : ''}
     ${tournTariffPanelHTML(t, x)}
@@ -18436,6 +18450,72 @@ function tournTeamWithdraw(id){
     left.forEach(function(m){ tournAfterResult(m); });
     if(left.length) tournAutoKick(x.tournament_id);
   });
+}
+// ---- Organisateur : corriger le nom, le courriel ou le compte Dinkeo d'un joueur inscrit ----
+var TPE = null; // { id, k, pid }
+function tpeNorm(v){ return String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9@. ]/g, ' ').replace(/\s+/g, ' ').trim(); }
+function tpeCands(name, email, pid){
+  const words = tpeNorm(name).split(' ').filter(function(w){ return w.length >= 3; }), em = tpeNorm(email);
+  const out = [];
+  (ALL_PROFILES || []).forEach(function(p){
+    const pn = tpeNorm(p.display_name), pe = tpeNorm(p.email);
+    let sc = 0;
+    if(p.id === pid) sc = 100;
+    if(em && pe && em === pe) sc += 50;
+    words.forEach(function(w){ if((' ' + pn + ' ').indexOf(' ' + w) !== -1) sc += w.length >= 5 ? 10 : 6; else if(w.length >= 5 && pn.indexOf(w.slice(0, 4)) !== -1) sc += 3; });
+    if(sc >= 6) out.push([sc, p]);
+  });
+  out.sort(function(a, b){ return b[0] - a[0]; });
+  return out.slice(0, 6).map(function(x){ return x[1]; });
+}
+function tpeListHTML(){
+  if(!TPE) return '';
+  const cands = tpeCands(tfVal('tpeN'), tfVal('tpeE'), TPE.pid);
+  const opt = function(val, title, sub){ return `<label class="tpe-opt${TPE.pid === val ? ' on' : ''}"><input type="radio" name="tpeP" value="${val}" ${TPE.pid === val ? 'checked' : ''} onchange="tpePick(this.value)"><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span></label>`; };
+  return opt('', 'Aucun compte', 'Le joueur ne verra pas le tournoi dans son app')
+    + cands.map(function(p){ return opt(p.id, escapeHTML(p.display_name || '?'), escapeHTML(p.email || '') + (p.id === TPE.pid ? ' · lié maintenant' : '')); }).join('')
+    + (cands.length ? '' : '<p class="small" style="color:var(--muted);margin:6px 0 0;">Aucun compte trouvé avec ce nom. Essaie le nom de famille seulement, ou entre le courriel de son compte.</p>');
+}
+function tpeRefresh(){ const el = document.getElementById('tpeList'); if(el) el.innerHTML = tpeListHTML(); }
+function tpePick(v){
+  if(!TPE) return; TPE.pid = v || '';
+  const p = v ? (ALL_PROFILES || []).find(function(x){ return x.id === v; }) : null;
+  const e = document.getElementById('tpeE'); if(p && p.email && e) e.value = p.email;
+  tpeRefresh();
+}
+async function openTournPlayerEdit(id, k){
+  const x = (TTEAMS || []).find(function(y){ return y.id === id; }); if(!x) return;
+  if(!(ALL_PROFILES || []).length && typeof loadAllProfiles === 'function'){ try{ await loadAllProfiles(); }catch(e){} }
+  const n = k === 2 ? x.p2_name : x.p1_name, e = k === 2 ? x.p2_email : x.p1_email, pid = (k === 2 ? x.p2_profile : x.p1_profile) || '';
+  TPE = { id: id, k: k, pid: pid };
+  const html = `<div class="tn-form">
+    ${tournField('Nom du joueur', `<input id="tpeN" maxlength="60" value="${escapeHTML(n || '')}" oninput="tpeRefresh()">`)}
+    ${tournField('Courriel', `<input id="tpeE" type="email" maxlength="120" value="${escapeHTML(e || '')}" placeholder="Facultatif" oninput="tpeRefresh()">`, 'Sert aux avis et aux reçus.')}
+    <div class="tn-k" style="margin:4px 0 6px;">Compte Dinkeo</div>
+    <div id="tpeList" class="tpe-list">${''}</div>
+    <p class="small" style="color:var(--muted);margin:10px 0 12px;">Lié à son compte, le joueur voit le tournoi dans son app, ses matchs et les appels au terrain.</p>
+    <div class="tn-form-acts"><span style="flex:1"></span><button type="button" class="btn btn-secondary" onclick="tournBackToSheet();openTournTeam('${id}')">Annuler</button><button type="button" class="btn btn-primary" onclick="tournPlayerEditSave()">Enregistrer</button></div></div>`;
+  setModal({ kind:'content', title: 'Modifier le joueur ' + k, htmlContent: html });
+  render(); tpeRefresh();
+}
+async function tournPlayerEditSave(){
+  const T = TPE; if(!T) return;
+  const x = (TTEAMS || []).find(function(y){ return y.id === T.id; }); if(!x) return;
+  const n = tfVal('tpeN'), e = tfVal('tpeE').toLowerCase() || null;
+  if(!n){ showToast('Indique le nom du joueur', true); return; }
+  if(e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)){ showToast('Courriel invalide', true); return; }
+  let pid = T.pid || null;
+  // Courriel d'un compte existant entré à la main : on lie ce compte.
+  if(!pid && e){ const p = (ALL_PROFILES || []).find(function(y){ return String(y.email || '').toLowerCase() === e; }); if(p) pid = p.id; }
+  const other = T.k === 2 ? x.p1_profile : x.p2_profile;
+  if(pid && other && pid === other){ showToast('Ce compte est déjà celui de l\'autre joueur de l\'équipe', true); return; }
+  const pre = T.k === 2 ? 'p2_' : 'p1_', patch = {};
+  patch[pre + 'name'] = n; patch[pre + 'email'] = e; patch[pre + 'profile'] = pid;
+  const r = await sb.from('tournament_teams').update(patch).eq('id', T.id);
+  if(r && r.error){ showAlert('Modification impossible : ' + r.error.message); return; }
+  Object.keys(patch).forEach(function(key){ x[key] = patch[key]; });
+  TPE = null; tournLiveNotify(); tournBackToSheet(); openTournTeam(T.id);
+  showToast(pid ? 'Joueur modifié · compte Dinkeo lié' : 'Joueur modifié');
 }
 function openTournTeamForm(tid){
   const divs = tournDivs(tid);
