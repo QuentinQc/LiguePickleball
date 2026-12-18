@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 784">
+<meta name="app-build" content="Version 785">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -13196,6 +13196,7 @@ function tournSheetHTML(){
   const t = tournById(MODAL.tid), allowed = tournTabsFor(MODAL.tid);
   if(allowed.indexOf(VIEW.ttab || 'reglages') === -1 && !(VIEW.ttab === 'categorie' && allowed.indexOf('reglages') !== -1)) VIEW.ttab = allowed[0];
   const tab = VIEW.ttab || 'reglages';
+  if(t) ensureTournLive(t.id);
   const tabs = [['reglages','Configuration'],['inscrits','Inscrits'],['poules','Préparer'],['direct','En direct'],['matchs','Matchs'],['classement','Classement'],['tableau','Tableau']].filter(function(x){ return allowed.indexOf(x[0]) !== -1; });
   let body = '<p class="small" style="color:var(--muted);">Chargement…</p>';
   if(t){
@@ -15391,12 +15392,21 @@ function ensureTournLive(tid){
       TLIVE_FOR = tid;
       TLIVE_CH = sb.channel('tournament-' + tid, { config: { broadcast: { self: false } } });
       TLIVE_CH.on('broadcast', { event: 'saved' }, function(){
-        if(TV_ID){ tvLoad().then(renderTV); return; }
-        if(MODAL && MODAL.sheet === 'tplayer'){ loadTournBoard(MODAL.tid).then(function(){ if(!appBusyEditing() && MODAL && MODAL.sheet === 'tplayer') render(); }); return; }
-        loadTournaments(true).then(function(){ if(!appBusyEditing() && TOURN_SHEET && MODAL === TOURN_SHEET){ render(); tournCheckPoolsDone(tid); } });
+        // Plusieurs signaux d'un coup (ex. poules formées : une ligne par équipe) : un seul rechargement.
+        if(TLIVE_DEB) clearTimeout(TLIVE_DEB);
+        TLIVE_DEB = setTimeout(function(){ TLIVE_DEB = null; tournLiveReload(tid); }, 600);
       }).subscribe();
     }
   }catch(e){}
+  tournLiveTimer();
+}
+var TLIVE_DEB = null;
+function tournLiveReload(tid){
+        if(TV_ID){ tvLoad().then(renderTV); return; }
+        if(MODAL && MODAL.sheet === 'tplayer'){ loadTournBoard(MODAL.tid).then(function(){ if(!appBusyEditing() && MODAL && MODAL.sheet === 'tplayer') render(); }); return; }
+        loadTournaments(true).then(function(){ if(!appBusyEditing() && TOURN_SHEET && MODAL === TOURN_SHEET){ render(); tournCheckPoolsDone(tid); } });
+}
+function tournLiveTimer(){
   if(!TLIVE_TIMER) TLIVE_TIMER = setInterval(function(){
     if(TOURN_SHEET && MODAL === TOURN_SHEET && !appBusyEditing()){ if(VIEW.ttab === 'direct') render(); tournCheckPoolsDone(TLIVE_FOR); }
     else if(MODAL && MODAL.sheet === 'tplayer' && !appBusyEditing()) loadTournBoard(MODAL.tid).then(function(){ if(MODAL && MODAL.sheet === 'tplayer') render(); });
