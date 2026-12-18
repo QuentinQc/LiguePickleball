@@ -58,6 +58,9 @@ self.addEventListener('push', function(event){
     body: data.body || '',
     data: { url: safeUrl(data.url) }
   };
+  // Tournoi : une seule notification par tournoi (même tag), remplacée à chaque nouvelle ; renotify la fait sonner ou vibrer.
+  if(data.tag){ options.tag = String(data.tag); options.renotify = data.renotify !== false; }
+  if(data.silent) options.silent = true;
   if(data.icon) options.icon = data.icon;
   if(data.badge) options.badge = data.badge;
   // L'app ouverte (ou en arrière-plan) est prévenue : elle recharge les données sans attendre.

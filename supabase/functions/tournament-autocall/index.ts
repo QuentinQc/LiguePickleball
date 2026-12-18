@@ -34,13 +34,14 @@ function staleSub(e: unknown, s: { created_at?: string }) {
   return /mismatch|does not match|do(es)? not correspond/i.test(String(err.body || '') + ' ' + JSON.stringify(err.headers || {}));
 }
 // deno-lint-ignore no-explicit-any
-async function deliver(supabase: any, ids: string[], title: string, body: string, url: string) {
+async function deliver(supabase: any, ids: string[], title: string, body: string, url: string, tag?: string) {
   ids = [...new Set(ids.filter(Boolean))];
   if (!ids.length) return 0;
   const { error } = await supabase.from('notif_inbox').insert(ids.map((id) => ({ profile_id: id, title, body, url, kind: 'tournament' })));
   if (error) console.error('historique', error.message);
   const { data: subs } = await supabase.from('push_subscriptions').select('*').in('profile_id', ids);
-  const payload = JSON.stringify({ title, body, url });
+  // Même tag pour tout le tournoi : la nouvelle notification remplace l'ancienne (elle sonne quand même).
+  const payload = JSON.stringify(tag ? { title, body, url, tag, renotify: true } : { title, body, url });
   let sent = 0; const stale: string[] = [];
   await Promise.all((subs || []).map(async (s: { id: string; endpoint: string; p256dh: string; auth: string; created_at?: string }) => {
     try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86400, urgency: 'high' }); sent++; }
@@ -79,7 +80,40 @@ async function runTournament(supabase: any, t: any, scheduled: boolean) {
   if (scheduled && !inDays && !recent) return { id: t.id, skipped: 'pas aujourd\'hui' };
   const url = '/?go=' + encodeURIComponent('tournoi:' + t.id);
   const divName = (id: string) => ((D.find((d: { id: string }) => d.id === id) || {}) as { name?: string }).name || t.name;
-  let called = 0, prepared = 0;
+  let called = 0, prepared = 0, results = 0;
+  const tag = 'tournoi-' + t.id;
+  // 0. Résultat d'un match : victoire ou défaite, score, puis le prochain match de l'équipe (place dans la file).
+  //    Une seule fois par match (result_notified_at). Pas pour un forfait d'équipe retirée.
+  {
+    const q0 = E.tournQueue(t);
+    for (const m of M) {
+      if (m.status !== 'done' || m.result_notified_at || !m.team_a || !m.team_b || !m.winner) continue;
+      if (m.ended_at && now - Date.parse(m.ended_at) > 45 * 60000) continue;
+      const tA = TT.find((x: { id: string }) => x.id === m.team_a), tB = TT.find((x: { id: string }) => x.id === m.team_b);
+      if ((tA && tA.status === 'withdrawn') || (tB && tB.status === 'withdrawn')) continue;
+      const { data: claimed } = await supabase.from('tournament_matches').update({ result_notified_at: new Date().toISOString() }).eq('id', m.id).is('result_notified_at', null).select('id');
+      if (!claimed || !claimed.length) continue;
+      m.result_notified_at = new Date().toISOString(); results++;
+      for (const [mine, other, isA] of [[tA, tB, true], [tB, tA, false]]) {
+        if (!mine) continue;
+        const won = m.winner === mine.id;
+        const g = Array.isArray(m.games) && m.games.length ? m.games : null;
+        const sc = g ? g.map((x: number[]) => isA ? x[0] + '-' + x[1] : x[1] + '-' + x[0]).join(', ') : (isA ? m.score_a + '-' + m.score_b : m.score_b + '-' + m.score_a);
+        // Prochain match de ce côté : le premier de la file où l'équipe (ou un de ses joueurs) joue.
+        const keys = new Set([mine.id].concat(Array.isArray(mine.members) ? mine.members : []));
+        const nx = q0.find((x: { id: string; team_a?: string; team_b?: string; status: string }) => x.status === 'pending' && x.team_a && x.team_b && E.tournMP(x).some((id: string) => keys.has(id)));
+        let next = 'Pas d\'autre match prévu pour l\'instant : la suite s\'affiche dans Dinkeo.';
+        if (nx) {
+          // Côté de l'équipe dans ce match : l'équipe elle-même, ou une paire de ronde qui contient le joueur.
+          const sideHas = (tid: string) => { if (keys.has(tid)) return true; const pr = TT.find((x: { id: string }) => x.id === tid); return !!(pr && Array.isArray(pr.members) && pr.members.some((id: string) => keys.has(id))); };
+          const op = TT.find((x: { id: string }) => x.id === (sideHas(nx.team_a) ? nx.team_b : nx.team_a));
+          const pos = E.tournQueuePos(t, q0, nx);
+          next = 'Prochain match : contre ' + teamLabel(op) + (pos && pos.rank ? (pos.rank === 1 ? ', le prochain appelé.' : ' · ' + (pos.rank - 1) + ' match' + (pos.rank > 2 ? 's' : '') + ' avant toi.') : '.');
+        }
+        await deliver(supabase, sideProfiles(TT, mine), (won ? 'Victoire ' : 'Défaite ') + sc, `${divName(m.division_id)} · contre ${teamLabel(other)}. ${next}`, url, tag);
+      }
+    }
+  }
   // 1. Appel automatique : comme tournAutoCall dans l'app.
   if (cfg.auto) {
     const busy: Record<string, number> = {};
@@ -102,7 +136,7 @@ async function runTournament(supabase: any, t: any, scheduled: boolean) {
       const where = `terrain ${c}`;
       for (const [mine, other] of [[tA, tB], [tB, tA]]) {
         if (!mine) continue;
-        await deliver(supabase, sideProfiles(TT, mine), 'Ton match est appelé : ' + where, `${divName(sug.division_id)} · contre ${teamLabel(other)}. Présente-toi au ${where}.`, url);
+        await deliver(supabase, sideProfiles(TT, mine), 'Ton match est appelé : ' + where, `${divName(sug.division_id)} · contre ${teamLabel(other)}. Présente-toi au ${where}.`, url, tag);
       }
     }
   }
@@ -121,15 +155,15 @@ async function runTournament(supabase: any, t: any, scheduled: boolean) {
       const tA = TT.find((x: { id: string }) => x.id === m.team_a), tB = TT.find((x: { id: string }) => x.id === m.team_b);
       for (const [mine, other] of [[tA, tB], [tB, tA]]) {
         if (!mine) continue;
-        await deliver(supabase, sideProfiles(TT, mine), 'Prépare-toi : tu joues bientôt', `${divName(m.division_id)} · contre ${teamLabel(other)}. Tu es dans les prochains à embarquer : reste près des terrains.`, url);
+        await deliver(supabase, sideProfiles(TT, mine), 'Prépare-toi : tu joues bientôt', `${divName(m.division_id)} · contre ${teamLabel(other)}. Tu es dans les prochains à embarquer : reste près des terrains.`, url, tag);
       }
     }
   }
   // 3. Les appareils ouverts se mettent à jour.
-  if (called || prepared) {
+  if (called || prepared || results) {
     try { await supabase.channel('tournament-' + t.id).send({ type: 'broadcast', event: 'saved', payload: {} }); } catch (e) { console.error('diffusion', e); }
   }
-  return { id: t.id, called, prepared };
+  return { id: t.id, called, prepared, results };
 }
 
 Deno.serve(async (req) => {
@@ -154,7 +188,7 @@ Deno.serve(async (req) => {
       try { out.push(await runTournament(supabase, t, !(body && body.tournament_id))); }
       catch (e) { console.error('tournoi', t.id, e); out.push({ id: t.id, error: String((e as Error).message || e) }); }
     }
-    const did = out.filter((x: { called?: number; prepared?: number }) => x.called || x.prepared);
+    const did = out.filter((x: { called?: number; prepared?: number; results?: number }) => x.called || x.prepared || x.results);
     if (did.length) console.log('direct', JSON.stringify(did));
     return json({ ok: true, tournaments: out });
   } catch (e) {

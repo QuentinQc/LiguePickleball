@@ -184,7 +184,7 @@ function teamLabel(x: any) { return x ? (x.p2_name ? `${x.p1_name || '?'} et ${x
 // ---- Tournois : avis liés à une équipe inscrite. Le serveur rédige les messages lui-même
 // et vérifie que l'appelant est un membre de l'équipe ou un administrateur du tournoi.
 // deno-lint-ignore no-explicit-any
-async function deliver(supabase: any, ids: string[], title: string, body: string, url: string, category: string | null) {
+async function deliver(supabase: any, ids: string[], title: string, body: string, url: string, category: string | null, tag?: string) {
   ids = [...new Set(ids.filter(Boolean))];
   if (!ids.length) return 0;
   let inboxIds = ids.slice(), pushIds = ids.slice();
@@ -206,7 +206,7 @@ async function deliver(supabase: any, ids: string[], title: string, body: string
   }
   if (!pushIds.length) return 0;
   const { data: subs } = await supabase.from('push_subscriptions').select('*').in('profile_id', pushIds);
-  const payload = JSON.stringify({ title, body, url });
+  const payload = JSON.stringify(tag ? { title, body, url, tag, renotify: true } : { title, body, url });
   let sent = 0; const stale: string[] = [];
   await Promise.all((subs || []).map(async (s: { id: string; endpoint: string; p256dh: string; auth: string; created_at?: string }) => {
     try {
@@ -469,10 +469,10 @@ async function tournamentCallNotify(supabase: any, uid: string, matchId: string,
     const ids = kind === 'prepare' ? await sideProfiles(supabase, mine) : [mine.p1_profile, mine.p2_profile].filter(Boolean);
     if (kind === 'prepare') {
       sent += await deliver(supabase, ids, 'Prépare-toi : tu joues bientôt',
-        `${(d && d.name) || t.name} · contre ${teamLabel(other)}. Tu es dans les prochains à embarquer : reste près des terrains.`, url, null);
+        `${(d && d.name) || t.name} · contre ${teamLabel(other)}. Tu es dans les prochains à embarquer : reste près des terrains.`, url, null, 'tournoi-' + t.id);
     } else {
       sent += await deliver(supabase, ids, 'Ton match est appelé : ' + where,
-        `${(d && d.name) || t.name} · contre ${teamLabel(other)}. Présente-toi au ${where}.`, url, null);
+        `${(d && d.name) || t.name} · contre ${teamLabel(other)}. Présente-toi au ${where}.`, url, null, 'tournoi-' + t.id);
     }
   }
   console.log(kind === 'prepare' ? 'tournoi prépare-toi' : 'tournoi appel', JSON.stringify({ match: matchId, envois: sent }));
