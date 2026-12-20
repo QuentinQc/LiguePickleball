@@ -122,7 +122,7 @@ async function runTournament(supabase: any, t: any, scheduled: boolean) {
     d.launch_notified_at = new Date().toISOString();
     const ids: string[] = [];
     TT.filter((x: { division_id: string; status: string }) => x.division_id === d.id && x.status === 'registered').forEach((x: unknown) => sideProfiles(TT, x).forEach((id: string) => { if (ids.indexOf(id) === -1) ids.push(id); }));
-    if (ids.length) await deliver(supabase, ids, 'C\'est parti : ' + (d.name || t.name), cfg.checkin ? 'Les matchs commencent. Présente-toi à la table si ce n\'est pas déjà fait, puis suis ta place dans la file.' : 'Les matchs commencent. Suis ta place dans la file dans Dinkeo.', url, tag);
+    if (ids.length) await deliver(supabase, ids, 'On commence bientôt : ' + (d.name || t.name), cfg.checkin ? 'Le tournoi est sur le point de commencer. Tiens-toi prêt et identifie-toi à la table si ce n\'est pas déjà fait.' : 'Le tournoi est sur le point de commencer. Tiens-toi prêt.', url, tag);
   }
   // 1. Appel automatique : comme tournAutoCall dans l'app.
   if (cfg.auto) {
