@@ -59,12 +59,12 @@ function tournAutoOk(t, m){
 function tournIsFinal(m){ return m.phase === 'gf' || (m.phase === 'ko' && m.round === tournKoRounds(m.division_id)); }
 function tournIsMedal(m){ return !!m && (tournIsFinal(m) || m.phase === 'bronze' || (m.phase === 'place' && !!m.src && m.src.lo === 3 && m.src.n === 2)); }
 // Terrains permis pour un match de médaille : terrain choisi pour la finale (or) ou pour le bronze,
-// sinon les terrains de championnat (ancien réglage), sinon aucun limite ([]).
+// (celui de la catégorie d'abord, puis celui du tournoi), sinon les terrains de championnat (ancien réglage), sinon aucun limite ([]).
 function tournMedalCourts(m){
   const t = tournById(m.tournament_id), s = (t && t.settings) || {}, all = t ? tournCourts(t) : [];
-  const gold = tournIsFinal(m);
-  if(gold && s.gold_court && all.indexOf(s.gold_court) !== -1) return [s.gold_court];
-  if(!gold && s.bronze_court && all.indexOf(s.bronze_court) !== -1) return [s.bronze_court];
+  const gold = tournIsFinal(m), d = (TDIVS || []).find(function(x){ return x.id === m.division_id; }) || {};
+  const pick = gold ? (all.indexOf(d.gold_court) !== -1 ? d.gold_court : s.gold_court) : (all.indexOf(d.bronze_court) !== -1 ? d.bronze_court : s.bronze_court);
+  if(pick && all.indexOf(pick) !== -1) return [pick];
   return tournSettings(t).finals;
 }
 function tournIsFinalCourt(m, court){ return tournMedalCourts(m).indexOf(court) !== -1; }

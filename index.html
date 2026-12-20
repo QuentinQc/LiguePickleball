@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 795">
+<meta name="app-build" content="Version 796">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4393,6 +4393,14 @@ body.desk .dk-me .shell-me-av{width:30px;height:30px;font-size:12px;flex:none;}
 .tds-seg{display:inline-flex;background:rgba(0,0,0,.25);border-radius:999px;padding:3px;flex:none;}
 .tds-seg button{border:0;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:600;padding:6px 13px;border-radius:999px;cursor:pointer;}
 .tds-seg button.on{background:var(--ball);color:#0A2420;}
+.tn-court-links{display:flex;flex-wrap:wrap;gap:4px 14px;}
+.tpk-list{display:flex;flex-direction:column;gap:6px;max-height:min(60vh,480px);overflow:auto;}
+.tpk-r{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line-soft-strong);background:rgba(255,255,255,.04);color:var(--text);font:inherit;cursor:pointer;}
+.tpk-r:active{background:rgba(207,234,92,.1);}
+.tpk-c{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);}
+.tpk-m{font-size:14px;font-weight:600;}
+.tpk-m i{font-style:normal;font-weight:400;color:var(--muted);}
+.tpk-w{font-size:12px;color:var(--paddle);}
 .tn-who-b{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end;}
 .tsw-list{max-height:min(52vh,420px);overflow:auto;margin:0 -2px;padding:0 2px;}
 .tsw-g{font:600 11px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:10px 0 2px;}
@@ -14608,12 +14616,12 @@ function tournCourtClaimed(tid, court, exceptDiv){
 // Match pour une médaille : finale, grande finale, bronze (ou match pour la 3e place).
 function tournIsMedal(m){ return !!m && (tournIsFinal(m) || m.phase === 'bronze' || (m.phase === 'place' && !!m.src && m.src.lo === 3 && m.src.n === 2)); }
 // Terrains permis pour un match de médaille : terrain choisi pour la finale (or) ou pour le bronze,
-// sinon les terrains de championnat (ancien réglage), sinon aucun limite ([]).
+// (celui de la catégorie d'abord, puis celui du tournoi), sinon les terrains de championnat (ancien réglage), sinon aucun limite ([]).
 function tournMedalCourts(m){
   const t = tournById(m.tournament_id), s = (t && t.settings) || {}, all = t ? tournCourts(t) : [];
-  const gold = tournIsFinal(m);
-  if(gold && s.gold_court && all.indexOf(s.gold_court) !== -1) return [s.gold_court];
-  if(!gold && s.bronze_court && all.indexOf(s.bronze_court) !== -1) return [s.bronze_court];
+  const gold = tournIsFinal(m), d = (TDIVS || []).find(function(x){ return x.id === m.division_id; }) || {};
+  const pick = gold ? (all.indexOf(d.gold_court) !== -1 ? d.gold_court : s.gold_court) : (all.indexOf(d.bronze_court) !== -1 ? d.bronze_court : s.bronze_court);
+  if(pick && all.indexOf(pick) !== -1) return [pick];
   return tournSettings(t).finals;
 }
 function tournIsFinalCourt(m, court){ return tournMedalCourts(m).indexOf(court) !== -1; }
@@ -14712,6 +14720,9 @@ function tournPlanCourts(freeCourts, list, used){
 function tournCourtTag(t, court){
   const cfg = tournSettings(t);
   const st = (t && t.settings) || {};
+  const dTags = [];
+  tournDivs(t.id).forEach(function(d){ if((d.stage || 'setup') === 'done') return; if(d.gold_court === court) dTags.push('Finale or · ' + d.name); if(d.bronze_court === court) dTags.push('Bronze · ' + d.name); });
+  if(dTags.length) return dTags.join(' · ');
   if(st.gold_court === court || st.bronze_court === court){ const base = tournCourtTag(Object.assign({}, t, { settings: Object.assign({}, st, { gold_court: null, bronze_court: null }) }), court); return [st.gold_court === court ? 'Finale or' : '', st.bronze_court === court ? 'Bronze' : ''].filter(Boolean).join(' et ') + (base ? ' · ' + base : ''); }
   if(cfg.finals.indexOf(court) !== -1){ const base = tournCourtTag(Object.assign({}, t, { settings: Object.assign({}, t.settings || {}, { final_courts: [] }) }), court); return 'Championnat (finales)' + (base ? ' · ' + base : ''); }
   if(cfg.open.indexOf(court) !== -1) return 'Ouvert à toutes';
@@ -15022,7 +15033,7 @@ function tournLiveHTML(t){
         <div class="tn-court-m sug"><span>${tnNmHTML(sug.team_a)}</span><i>contre</i><span>${tnNmHTML(sug.team_b)}</span></div>
         <div class="tn-court-a"><button type="button" class="btn btn-primary" onclick="tournCall('${sug.id}',${courts.indexOf(c)})">${cfg.auto ? 'Appeler' : 'Appeler ce match'}</button></div>${cfg.auto ? '<div class="tn-court-s" style="margin-top:6px;">Appel automatique dans un instant</div>' : ''}`
       : `<div class="tn-court-empty">${blocked.length ? 'En attente : ' + escapeHTML(blocked[0]._why) : 'Aucun match prêt pour ce terrain'}</div>`}
-      ${tournRole(t.id) && tournRole(t.id) !== 'scorer' ? `<button type="button" class="tn-linkbtn tn-court-as" onclick="openTournCourtAssign('${t.id}',${courts.indexOf(c)})">Affecter ce terrain</button>` : ''}
+      <div class="tn-court-links">${tournRole(t.id) && tournPickList(t).length ? `<button type="button" class="tn-linkbtn tn-court-as" onclick="openTournCourtPick('${t.id}',${courts.indexOf(c)})">Choisir un autre match</button>` : ''}${tournRole(t.id) && tournRole(t.id) !== 'scorer' ? `<button type="button" class="tn-linkbtn tn-court-as" onclick="openTournCourtAssign('${t.id}',${courts.indexOf(c)})">Affecter ce terrain</button>` : ''}</div>
     </section>`;
   }).join('');
   const qAll = ready.concat(blocked), canMove = tournRole(t.id) && qAll.length > 1;
@@ -15064,6 +15075,33 @@ async function tournMatchPatch(id, patch, quiet){
   tournLiveNotify();
   if(!quiet){ tournBackToSheet(); render(); }
   return true;
+}
+// Matchs prêts qu'on peut appeler à la main sur n'importe quel terrain : équipes connues, pas en train de jouer.
+function tournPickList(t){
+  const used = {};
+  tournLiveMatches(t).forEach(function(m){ if(m.status === 'playing') tournMP(m).forEach(function(id){ used[id] = 1; }); });
+  return tournQueue(t).filter(function(m){ return !m._why && m.status === 'pending' && m.team_a && m.team_b && !tournMP(m).some(function(id){ return used[id]; }); });
+}
+function openTournCourtPick(tid, ci){
+  const t = tournById(tid); if(!t) return;
+  const court = tournCourts(t)[ci]; if(!court) return;
+  const list = tournPickList(t);
+  const rows = list.map(function(m){
+    const mc = tournIsMedal(m) ? tournMedalCourts(m) : [], off = mc.length && mc.indexOf(court) === -1;
+    return `<button type="button" class="tpk-r" onclick="tournCourtPickGo('${m.id}', ${ci})"><span class="tpk-c">${escapeHTML(tournDivName(m.division_id))}${tournBadgeHTML(m)}</span><span class="tpk-m">${escapeHTML(tournTeamName(m.team_a))} <i>contre</i> ${escapeHTML(tournTeamName(m.team_b))}</span>${off ? `<span class="tpk-w">Prévu sur ${escapeHTML(mc.join(', '))}</span>` : ''}</button>`;
+  }).join('');
+  const html = `<div class="tn-form"><p class="small" style="color:var(--muted);margin:0 0 10px;">Touche le match à appeler sur <b>${escapeHTML(court)}</b>. Les joueurs reçoivent la notification.</p>
+    <div class="tpk-list">${rows || '<p class="small" style="color:var(--muted);">Aucun match prêt.</p>'}</div></div>`;
+  setModal({ kind:'content', title: 'Appeler sur ' + court, htmlContent: html });
+  render();
+}
+function tournCourtPickGo(id, ci){
+  const m = (TMATCHES || []).find(function(x){ return x.id === id; }); if(!m) return;
+  const t = tournById(m.tournament_id), court = tournCourts(t)[ci];
+  const mc = tournIsMedal(m) ? tournMedalCourts(m) : [];
+  const go = function(){ tournBackToSheet(); render(); tournCall(id, ci); };
+  if(mc.length && mc.indexOf(court) === -1) showConfirm((tournIsFinal(m) ? 'Cette finale est prévue' : 'Ce match pour le bronze est prévu') + ' sur ' + mc.join(', ') + '. L\'appeler quand même sur ' + court + ' ?', go);
+  else go();
 }
 async function tournCall(id, ci){
   const m = (TMATCHES || []).find(function(x){ return x.id === id; }); if(!m) return;
@@ -17625,7 +17663,7 @@ function tournDivPageHTML(t){
       <div class="tdpg-danger"><button type="button" class="tdpg-del" onclick="tournDivDelete('${d.id}')">Supprimer cette catégorie…</button></div>`),
     sec('when', 'Horaire et terrains', `
       ${tournWhenPickHTML(t, d)}
-      ${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}
+      ${tournDivMedalCourtsHTML(t, d)}${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}
       <div id="tdpgPlan" class="tdpg-plan" onclick="tdpgPlanPick(event)"></div>`),
     sec('fmt', 'Formule', `
       ${tournFmtCards(r.format)}
@@ -17825,7 +17863,7 @@ function openTournDivForm(tid, divId){
       </div>
       ${tournField('Nom', `<input id="tdName" maxlength="60" value="${escapeHTML(v.name || '')}" placeholder="Mixte 3.5" data-auto="${v.name ? '0' : '1'}" oninput="tournDivNameInput(this)">`, 'Proposé selon tes choix. Tu peux le changer.')}
       ${tournWhenPickHTML(t, d)}
-      ${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}
+      ${tournDivMedalCourtsHTML(t, d)}${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}
     </div>`;
   const html = `<div class="tn-form">
     ${playGrp}
@@ -18057,9 +18095,17 @@ function tournDivRowFromForm(t){
   { const M = parseInt(tfVal('tdMin'), 10) || 0; row.min_matches = M >= 2 && TOURN_MIN_FMTS.indexOf(fmt) !== -1 ? M : null; }
   row.placement = row.placement && tournBronzeAllowed(row);
   row.bronze_match = tournBronzeAllowed(row) && !row.placement && tfVal('tdBronze') === '1';
+  if(document.getElementById('tdGoldC')){ row.gold_court = tfVal('tdGoldC') || null; row.bronze_court = tfVal('tdBronzeC') || null; }
   if(document.getElementById('tdCourts')){ let cs = []; try{ cs = JSON.parse(tfVal('tdCourts') || '[]'); }catch(e){} row.courts = cs.length ? cs : null; }
   if(document.getElementById('tdPeriod')){ tournWhenUpd(); const pk = tfVal('tdPeriod'), inf = pk ? tournKeyInfo(t, pk) : null; row.period = inf ? pk : null; if(inf) VIEW.tdLastWhen = { day: inf.day, time: inf.start }; }
   return row;
+}
+// Terrain de la finale (or) et du bronze pour cette catégorie : par défaut, le choix du tournoi.
+function tournDivMedalCourtsHTML(t, d){
+  const cs = tournCourts(t || {}); if(!cs.length) return '';
+  const st = (t && t.settings) || {};
+  const opts = function(def){ return [['', 'Comme le tournoi (' + (def ? escapeHTML(def) : 'au choix') + ')']].concat(cs.map(function(c){ return [c, escapeHTML(c)]; })); };
+  return `<div class="tn-row2">${tournField('Terrain de la finale (or)', tournSel('tdGoldC', opts(st.gold_court), (d && d.gold_court) || ''))}${tournField('Terrain du bronze', tournSel('tdBronzeC', opts(st.bronze_court), (d && d.bronze_court) || ''))}</div>`;
 }
 async function tournDivSave(tid, divId){
   if(!tfVal('tdName')){ showToast('Donne un nom à la catégorie', true); return; }
