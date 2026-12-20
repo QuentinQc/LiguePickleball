@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 787">
+<meta name="app-build" content="Version 788">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4386,6 +4386,17 @@ body.desk .dk-me .shell-me-av{width:30px;height:30px;font-size:12px;flex:none;}
 .tn-acc{font-style:normal;color:#ffb08f;}
 .tn-acc.ok{color:var(--ball);}
 .tpe-list{display:flex;flex-direction:column;gap:6px;}
+.tn-who-b{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end;}
+.tsw-list{max-height:min(52vh,420px);overflow:auto;margin:0 -2px;padding:0 2px;}
+.tsw-g{font:600 11px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:10px 0 2px;}
+.tsw-g:first-child{margin-top:0;}
+.tsw-sum{display:flex;flex-direction:column;gap:8px;margin:0 0 12px;}
+.tsw-team{border:1px solid var(--line-soft-strong);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.04);}
+.tsw-team .tn-k{margin:0 0 4px;}
+.tsw-team b{font-size:14px;}
+.tsw-team .in{color:var(--ball);}
+.tsw-team small{display:block;font-size:12px;color:var(--muted);margin-top:3px;}
+.tsw-warn{font-size:13px;color:var(--muted);margin:0 0 12px;padding:10px 12px;border-radius:12px;background:rgba(233,106,60,.1);border:1px solid rgba(233,106,60,.35);}
 .tpe-opt{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--line-soft-strong);background:rgba(255,255,255,.04);cursor:pointer;}
 .tpe-opt.on{border-color:var(--ball);background:rgba(207,234,92,.08);}
 .tpe-opt input{accent-color:var(--ball);margin:0;flex:none;width:18px;height:18px;}
@@ -18345,7 +18356,7 @@ function openTournTeam(id){
 function tournTeamPanelHTML(id){
   const x = (TTEAMS || []).find(function(y){ return y.id === id; }); if(!x) return '';
   const t = tournById(x.tournament_id), divs = tournDivs(x.tournament_id);
-  const who = function(n, e, pid, k){ return `<div class="tn-who tn-who-ed"><span class="tn-who-t"><b>${escapeHTML(n || '?')}</b><span>${escapeHTML(e || 'Pas de courriel')}${pid ? ' · <em class="tn-acc ok">compte Dinkeo lié</em>' : ' · <em class="tn-acc">aucun compte lié</em>'}</span></span><button type="button" class="rc-mini" onclick="openTournPlayerEdit('${x.id}', ${k})">Modifier</button></div>`; };
+  const who = function(n, e, pid, k){ return `<div class="tn-who tn-who-ed"><span class="tn-who-t"><b>${escapeHTML(n || '?')}</b><span>${escapeHTML(e || 'Pas de courriel')}${pid ? ' · <em class="tn-acc ok">compte Dinkeo lié</em>' : ' · <em class="tn-acc">aucun compte lié</em>'}</span></span><span class="tn-who-b"><button type="button" class="rc-mini" onclick="openTournPlayerEdit('${x.id}', ${k})">Modifier</button>${x.p2_name && x.status !== 'withdrawn' ? `<button type="button" class="rc-mini" onclick="openTournSwap('${x.id}', ${k})">Échanger</button>` : ''}</span></div>`; };
   return `<div class="tn-team">
     ${who(x.p1_name, x.p1_email, x.p1_profile, 1)}${x.p2_name || x.p2_email ? who(x.p2_name, x.p2_email, x.p2_profile, 2) : ''}
     ${tournField('Catégorie', `<select onchange="openTournMove('${x.id}', this.value, false, true)">${divs.map(function(d){ return `<option value="${d.id}"${d.id === x.division_id ? ' selected' : ''}>${escapeHTML(d.name)}</option>`; }).join('')}</select>`)}
@@ -18516,6 +18527,134 @@ async function tournPlayerEditSave(){
   Object.keys(patch).forEach(function(key){ x[key] = patch[key]; });
   TPE = null; tournLiveNotify(); tournBackToSheet(); openTournTeam(T.id);
   showToast(pid ? 'Joueur modifié · compte Dinkeo lié' : 'Joueur modifié');
+}
+// ---- Organisateur : échanger un joueur avec un joueur d'une autre équipe ----
+// Le nom, le courriel, le compte Dinkeo, le statut de membre et le numéro de membre suivent chaque joueur.
+// Le paiement reste à l'équipe : le nouveau montant dû est recalculé (solde ou trop-payé visible dans la fiche).
+var TSW = null; // { id, k, pick:'teamId:k' }
+var TSW_F = ['name', 'email', 'profile'];
+function tswSlot(x, k){ const pre = k === 2 ? 'p2_' : 'p1_'; return { name: x[pre + 'name'], email: x[pre + 'email'], profile: x[pre + 'profile'], member: k === 2 ? x.member2 : x.member, no: k === 2 ? x.member2_no : x.member_no }; }
+function tswPatch(k, v){
+  const pre = k === 2 ? 'p2_' : 'p1_', o = {};
+  o[pre + 'name'] = v.name || null; o[pre + 'email'] = v.email || null; o[pre + 'profile'] = v.profile || null;
+  if(k === 2){ o.member2 = v.member == null ? null : v.member; o.member2_no = v.no || null; } else { o.member = v.member == null ? null : v.member; o.member_no = v.no || null; }
+  return o;
+}
+function tswSame(a, b){
+  if(a.profile && b.profile) return a.profile === b.profile;
+  if(a.email && b.email) return String(a.email).toLowerCase() === String(b.email).toLowerCase();
+  return tpeNorm(a.name) !== '' && tpeNorm(a.name) === tpeNorm(b.name);
+}
+function tswCands(x){
+  const q = tpeNorm(tfVal('tswQ')), out = [];
+  tournDivs(x.tournament_id).forEach(function(d){
+    if(tournDivSolo(d)) return;
+    (TTEAMS || []).forEach(function(o){
+      if(o.division_id !== d.id || o.id === x.id || !o.p2_name || (o.status !== 'registered' && o.status !== 'waitlist')) return;
+      [1, 2].forEach(function(k){
+        const v = tswSlot(o, k), mate = tswSlot(o, k === 1 ? 2 : 1);
+        if(q && tpeNorm(v.name + ' ' + mate.name).indexOf(q) === -1) return;
+        out.push({ d: d, o: o, k: k, v: v, mate: mate });
+      });
+    });
+  });
+  return out;
+}
+function tswListHTML(){
+  const x = TSW ? tournTeamById(TSW.id) : null; if(!x) return '';
+  const list = tswCands(x); let html = '', last = '';
+  list.forEach(function(c){
+    if(c.d.id !== last){ html += `<div class="tsw-g">${escapeHTML(c.d.name)}</div>`; last = c.d.id; }
+    const val = c.o.id + ':' + c.k, on = TSW.pick === val;
+    html += `<label class="tpe-opt${on ? ' on' : ''}"><input type="radio" name="tswP" value="${val}" ${on ? 'checked' : ''} onchange="tswPick(this.value)"><span><b>${escapeHTML(c.v.name || '?')}</b><small>avec ${escapeHTML(c.mate.name || '?')}${c.o.status === 'waitlist' ? ' · liste d\'attente' : ''}</small></span></label>`;
+  });
+  return html || '<p class="small" style="color:var(--muted);margin:6px 0 0;">Aucun joueur trouvé.</p>';
+}
+function tswRefresh(){ const el = document.getElementById('tswList'); if(el) el.innerHTML = tswListHTML(); }
+function tswPick(v){ if(!TSW) return; TSW.pick = v; tswRefresh(); const b = document.getElementById('tswGo'); if(b) b.disabled = false; }
+function openTournSwap(id, k){
+  const x = tournTeamById(id); if(!x) return;
+  const me = tswSlot(x, k);
+  TSW = { id: id, k: k, pick: '' };
+  const html = `<div class="tn-form">
+    <p class="small" style="color:var(--muted);margin:0 0 10px;">Choisis le joueur qui prendra la place de <b>${escapeHTML(me.name || '?')}</b>. ${escapeHTML(me.name || 'Ce joueur')} ira dans son équipe.</p>
+    ${tournField('Chercher', `<input id="tswQ" maxlength="40" placeholder="Nom d'un joueur" oninput="tswRefresh()">`)}
+    <div id="tswList" class="tpe-list tsw-list"></div>
+    <div class="tn-form-acts" style="margin-top:12px;"><span style="flex:1"></span><button type="button" class="btn btn-secondary" onclick="TSW=null;tournBackToSheet();openTournTeam('${id}')">Annuler</button><button type="button" id="tswGo" class="btn btn-primary" disabled onclick="tswReview()">Continuer</button></div></div>`;
+  setModal({ kind:'content', title: 'Échanger ' + (me.name || 'le joueur ' + k), htmlContent: html });
+  render(); tswRefresh();
+}
+// Montant dû avant et après l'échange pour les deux équipes (rangs multi-catégories recalculés sur l'état échangé).
+function tswDues(a, ka, b, kb){
+  const t = tournById(a.tournament_id), pay0 = tournPay(t);
+  if(!pay0 || !pay0.amount) return null;
+  const due = function(x){ return trDue(pay0, trSoloOf(x), x.member, x.member2, tournTeamRanks(x)); };
+  const before = [due(a), due(b)];
+  const va = tswSlot(a, ka), vb = tswSlot(b, kb), pa = tswPatch(ka, vb), pb = tswPatch(kb, va);
+  const keep = function(x, p){ const o = {}; Object.keys(p).forEach(function(key){ o[key] = x[key]; }); return o; };
+  const sa = keep(a, pa), sb2 = keep(b, pb);
+  Object.assign(a, pa); Object.assign(b, pb);
+  let after;
+  try{ after = [due(a), due(b)]; } finally { Object.assign(a, sa); Object.assign(b, sb2); }
+  const paidSoFar = function(x, bef){ return x.paid ? (trCredit(x) || bef) : trCredit(x); };
+  return { before: before, after: after, paid: [paidSoFar(a, before[0]), paidSoFar(b, before[1])] };
+}
+function tswReview(){
+  const T = TSW; if(!T || !T.pick) return;
+  const a = tournTeamById(T.id), parts = T.pick.split(':'), b = tournTeamById(parts[0]), kb = Number(parts[1]) || 1;
+  if(!a || !b) return;
+  const va = tswSlot(a, T.k), vb = tswSlot(b, kb), mateA = tswSlot(a, T.k === 1 ? 2 : 1), mateB = tswSlot(b, kb === 1 ? 2 : 1);
+  if(tswSame(vb, mateA) || tswSame(va, mateB)){ showToast('Ce joueur est déjà dans l\'autre équipe : l\'échange le mettrait deux fois dans la même équipe', true); return; }
+  const da = tournDivById(a.division_id) || {}, db = tournDivById(b.division_id) || {};
+  const done = function(x){ return (TMATCHES || []).some(function(m){ return (m.team_a === x.id || m.team_b === x.id) && m.status === 'done'; }); };
+  const live = function(x){ return (TMATCHES || []).some(function(m){ return (m.team_a === x.id || m.team_b === x.id) && m.status === 'playing'; }); };
+  if(live(a) || live(b)){ showToast('Une des deux équipes joue en ce moment : attends la fin du match', true); return; }
+  const D = tswDues(a, T.k, b, kb);
+  const money = function(i, x){
+    if(!D) return '';
+    const bef = D.before[i], aft = D.after[i], paid = D.paid[i];
+    if(Math.abs(aft - bef) < 0.005) return '<small>Montant dû inchangé : ' + escapeHTML(tournMoney(aft) || '0 $') + '</small>';
+    let t = 'Montant dû : ' + escapeHTML(tournMoney(bef) || '0 $') + ' → <b>' + escapeHTML(tournMoney(aft) || '0 $') + '</b>';
+    if(paid > 0 && aft > paid) t += ' · solde à payer ' + escapeHTML(tournMoney(aft - paid));
+    else if(paid > 0 && aft < paid) t += ' · payé en trop ' + escapeHTML(tournMoney(paid - aft)) + ' (à rembourser dans Stripe)';
+    return '<small>' + t + '</small>';
+  };
+  const team = function(i, x, d, inName, mate){ return `<div class="tsw-team"><div class="tn-k">${escapeHTML(d.name || 'Équipe')}</div><b class="in">${escapeHTML(inName || '?')}</b> <b>et ${escapeHTML(mate.name || '?')}</b>${money(i, x)}</div>`; };
+  const warn = done(a) || done(b) ? '<p class="tsw-warn">Des matchs sont déjà joués : leurs résultats restent à l\'équipe, pas au joueur.</p>' : '';
+  const html = `<div class="tn-form">
+    <div class="tsw-sum">${team(0, a, da, vb.name, mateA)}${team(1, b, db, va.name, mateB)}</div>
+    ${warn}
+    <p class="small" style="color:var(--muted);margin:0 0 12px;">Le compte Dinkeo, le statut de membre et le numéro de membre suivent chaque joueur. Le paiement reste à l'équipe.</p>
+    <div class="tn-form-acts"><span style="flex:1"></span><button type="button" class="btn btn-secondary" onclick="openTournSwap('${a.id}', ${T.k})">Retour</button><button type="button" class="btn btn-primary" onclick="tournSwapSave('${b.id}', ${kb})">Échanger</button></div></div>`;
+  setModal({ kind:'content', title: 'Confirmer l\'échange', htmlContent: html });
+  render();
+}
+async function tournSwapSave(bid, kb){
+  const T = TSW; if(!T) return;
+  const a = tournTeamById(T.id), b = tournTeamById(bid); if(!a || !b) return;
+  const va = tswSlot(a, T.k), vb = tswSlot(b, kb);
+  const D = tswDues(a, T.k, b, kb);
+  const pa = tswPatch(T.k, vb), pb = tswPatch(kb, va);
+  // Paiement : le montant déjà payé est gardé ; si le prix monte, l'équipe repasse « à payer » pour le solde.
+  [[a, pa, 0], [b, pb, 1]].forEach(function(z){
+    if(!D) return;
+    const paid = D.paid[z[2]], aft = D.after[z[2]];
+    if(paid > 0 && Math.abs(aft - D.before[z[2]]) >= 0.005){
+      z[1].paid_cents = Math.round(paid * 100);
+      if(aft > paid + 0.004){ z[1].paid = false; z[1].paid_at = null; z[1].paid_by = null; }
+    }
+  });
+  const undo = {}; Object.keys(pa).forEach(function(key){ undo[key] = a[key] === undefined ? null : a[key]; });
+  const r1 = await sb.from('tournament_teams').update(pa).eq('id', a.id);
+  if(r1 && r1.error){ showAlert('Échange impossible : ' + r1.error.message); return; }
+  const r2 = await sb.from('tournament_teams').update(pb).eq('id', b.id);
+  if(r2 && r2.error){
+    await sb.from('tournament_teams').update(undo).eq('id', a.id);
+    showAlert('Échange impossible : ' + r2.error.message + '\n\nRien n\'a été changé.'); return;
+  }
+  Object.assign(a, pa); Object.assign(b, pb);
+  TSW = null; tournLiveNotify(); tournBackToSheet(); openTournTeam(a.id);
+  showToast((vb.name || '?') + ' et ' + (va.name || '?') + ' échangés');
 }
 function openTournTeamForm(tid){
   const divs = tournDivs(tid);
