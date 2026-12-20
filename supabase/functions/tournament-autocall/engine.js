@@ -52,7 +52,13 @@ function tournAutoPhase(m){
   return 'pool';
 }
 // Appel automatique permis pour ce match ? Sans choix enregistré : toutes les phases.
+function tournLaunched(divId){
+  const d = (TDIVS || []).find(function(x){ return x.id === divId; });
+  // Seul le bouton « Lancer » démarre l'appel automatique (un appel manuel avant ne le démarre pas).
+  return !d || !!d.launched_at || (d.stage || '') === 'done';
+}
 function tournAutoOk(t, m){
+  if(!tournLaunched(m.division_id)) return false;
   const s = (t && t.settings) || {}, ph = Array.isArray(s.auto_phases) ? s.auto_phases : null;
   return !ph || ph.indexOf(tournAutoPhase(m)) !== -1;
 }

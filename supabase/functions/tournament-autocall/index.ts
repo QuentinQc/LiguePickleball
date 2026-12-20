@@ -114,6 +114,16 @@ async function runTournament(supabase: any, t: any, scheduled: boolean) {
       }
     }
   }
+  // 0b. Catégorie lancée par l'organisateur : « C'est parti » à ses joueurs, une seule fois (launch_notified_at).
+  for (const d of D) {
+    if (!d.launched_at || d.launch_notified_at || now - Date.parse(d.launched_at) > 2 * 3600000) continue;
+    const { data: claimed } = await supabase.from('tournament_divisions').update({ launch_notified_at: new Date().toISOString() }).eq('id', d.id).is('launch_notified_at', null).select('id');
+    if (!claimed || !claimed.length) continue;
+    d.launch_notified_at = new Date().toISOString();
+    const ids: string[] = [];
+    TT.filter((x: { division_id: string; status: string }) => x.division_id === d.id && x.status === 'registered').forEach((x: unknown) => sideProfiles(TT, x).forEach((id: string) => { if (ids.indexOf(id) === -1) ids.push(id); }));
+    if (ids.length) await deliver(supabase, ids, 'C\'est parti : ' + (d.name || t.name), cfg.checkin ? 'Les matchs commencent. Présente-toi à la table si ce n\'est pas déjà fait, puis suis ta place dans la file.' : 'Les matchs commencent. Suis ta place dans la file dans Dinkeo.', url, tag);
+  }
   // 1. Appel automatique : comme tournAutoCall dans l'app.
   if (cfg.auto) {
     const busy: Record<string, number> = {};
