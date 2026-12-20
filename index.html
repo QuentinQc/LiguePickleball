@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 799">
+<meta name="app-build" content="Version 800">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -15217,6 +15217,9 @@ function tournLiveHTML(t){
   const arrived = teamsIn.filter(function(x){ return x.checked_in; }).length;
   const now = Date.now(), used = {};
   const plan = tournPlanCourts(courts.filter(function(c){ return !playing.some(function(x){ return x.court === c; }); }), ready, used);
+  // Terrains libres sans match prêt : chacun montre un match différent qui attend (sans joueur en double).
+  const nxUsed = {}; Object.keys(plan).forEach(function(k){ tournMP(plan[k]).forEach(function(id){ nxUsed[id] = 1; }); });
+  const nxFree = function(m){ return tournMP(m).every(function(id){ return !nxUsed[id]; }); };
   const cards = courts.map(function(c){
     const m = playing.find(function(x){ return x.court === c; });
     if(m){
@@ -15239,7 +15242,16 @@ function tournLiveHTML(t){
         <div class="tn-court-cat"><span>${escapeHTML(tournDivName(sug.division_id))}</span>${tournBadgeHTML(sug)}</div>
         <div class="tn-court-m sug"><span>${tnNmHTML(sug.team_a)}</span><i>contre</i><span>${tnNmHTML(sug.team_b)}</span></div>
         <div class="tn-court-a"><button type="button" class="btn btn-primary" onclick="tournCall('${sug.id}',${courts.indexOf(c)})">${cfg.auto ? 'Appeler' : 'Appeler ce match'}</button></div>${cfg.auto ? '<div class="tn-court-s" style="margin-top:6px;">' + (!tournLaunched(sug.division_id) ? 'Catégorie pas encore lancée' : !tournAutoOk(t, sug) ? 'Appel manuel pour cette phase' : 'Appel automatique dans un instant') + '</div>' : ''}`
-      : `<div class="tn-court-empty">${blocked.length ? 'En attente : ' + escapeHTML(blocked[0]._why) : 'Aucun match prêt pour ce terrain'}</div>`}
+      : (function(){
+        // Prochain match de CE terrain (catégorie et poule qui peuvent y jouer), même s'il attend encore.
+        const nx = blocked.find(function(m){ return nxFree(m) && tournCourtOwn(m, c) && tournCourtOk(m, c); }) || blocked.find(function(m){ return nxFree(m) && tournCourtOk(m, c); });
+        if(nx) tournMP(nx).forEach(function(id){ nxUsed[id] = 1; });
+        if(!nx) return `<div class="tn-court-empty">Aucun match prêt pour ce terrain</div>`;
+        return `<div class="tn-court-s">Prochain match de ce terrain :</div>
+        <div class="tn-court-cat"><span>${escapeHTML(tournDivName(nx.division_id))}</span>${tournBadgeHTML(nx)}</div>
+        <div class="tn-court-m sug" style="opacity:.75;"><span>${tnNmHTML(nx.team_a)}</span><i>contre</i><span>${tnNmHTML(nx.team_b)}</span></div>
+        <div class="tn-court-empty">En attente : ${escapeHTML(nx._why)}</div>`;
+      })()}
       <div class="tn-court-links">${tournRole(t.id) && tournPickList(t).length ? `<button type="button" class="tn-linkbtn tn-court-as" onclick="openTournCourtPick('${t.id}',${courts.indexOf(c)})">Choisir un autre match</button>` : ''}${tournRole(t.id) && tournRole(t.id) !== 'scorer' ? `<button type="button" class="tn-linkbtn tn-court-as" onclick="openTournCourtAssign('${t.id}',${courts.indexOf(c)})">Affecter ce terrain</button>` : ''}</div>
     </section>`;
   }).join('');
