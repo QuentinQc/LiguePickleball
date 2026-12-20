@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 793">
+<meta name="app-build" content="Version 794">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -13942,17 +13942,31 @@ function tournPrepSplit(divId, teams, k, sizes){
   list.forEach(function(id, i){ pools[i % k].push(id); });
   return pools;
 }
+// Brouillon des poules enregistré dans la base à chaque changement (colonne prep_pools de la catégorie) :
+// il survit à un rechargement, se voit sur les autres appareils, et revient après un déverrouillage.
+var TPREP_SRC = {}; // dernier brouillon reçu ou envoyé, par catégorie (JSON)
+function tournPrepSave(divId){
+  const d = (TDIVS || []).find(function(x){ return x.id === divId; }); if(!d) return;
+  const pools = TPREP[divId] ? TPREP[divId].map(function(p){ return p.slice(); }) : null;
+  const js = pools ? JSON.stringify(pools) : null;
+  if(TPREP_SRC[divId] === js) return;
+  TPREP_SRC[divId] = js; d.prep_pools = pools;
+  sb.from('tournament_divisions').update({ prep_pools: pools }).eq('id', divId).then(function(r){
+    if(r && r.error){ showToast('Répartition non enregistrée : ' + r.error.message, true); return; }
+    tournLiveNotify();
+  });
+}
 function tournPrepRandom(divId, rot){
   const d = (TDIVS || []).find(function(x){ return x.id === divId; }); if(!d) return;
   const t = tournById(d.tournament_id), r = tournDivRules(t, d), teams = tournSeededTeams(t, divId);
   TPREPRND[divId] = tournShuffle(teams.map(function(x){ return x.id; }));
-  if(!rot) TPREP[divId] = tournPrepSplit(divId, teams, (TPREP[divId] || []).length || tournPrepK(divId, teams.length, r));
+  if(!rot){ TPREP[divId] = tournPrepSplit(divId, teams, (TPREP[divId] || []).length || tournPrepK(divId, teams.length, r)); tournPrepSave(divId); }
   render(); showToast(rot ? 'Groupes tirés au sort' : 'Poules tirées au sort');
 }
 function tournPrepSeeded(divId, rot){
   const d = (TDIVS || []).find(function(x){ return x.id === divId; }); if(!d) return;
   delete TPREPRND[divId];
-  if(!rot){ const t = tournById(d.tournament_id), r = tournDivRules(t, d), teams = tournSeededTeams(t, divId); TPREP[divId] = tournSnake(teams, (TPREP[divId] || []).length || tournPrepK(divId, teams.length, r)); }
+  if(!rot){ const t = tournById(d.tournament_id), r = tournDivRules(t, d), teams = tournSeededTeams(t, divId); TPREP[divId] = tournSnake(teams, (TPREP[divId] || []).length || tournPrepK(divId, teams.length, r)); tournPrepSave(divId); }
   render(); showToast('Répartition selon les têtes de série');
 }
 function tournPrepK(divId, n, r){ return TPREPK[divId] || tournPoolCount(n, r.pool_size, r.format); }
@@ -13965,7 +13979,7 @@ function tournPrepPools(divId, delta){
   if(delta > 0 && Math.floor(n / k) < 2){ showToast('Pas assez d\'équipes : chaque poule doit en avoir au moins 2', true); return; }
   TPREPK[divId] = k;
   TPREP[divId] = tournPrepSplit(divId, teams, k);
-  render();
+  tournPrepSave(divId); render();
   showToast(k > 1 ? k + ' poules : équipes réparties de nouveau ' + (TPREPRND[divId] ? 'selon le tirage au sort' : 'selon les têtes de série') : 'Une seule poule : tout le monde se rencontre');
 }
 function tournRotK(divId, n, r){ return TROTK[divId] || tournRotGroupCount(n, r); }
@@ -14070,6 +14084,9 @@ function tournPrepHTML(t){
   } else if(n < minN){
     body = `<div class="tn-note">Il faut au moins ${minN} équipes pour former ${r.format === 'round_robin' ? 'la poule' : 'les poules'}.</div>`;
   } else {
+    // Brouillon enregistré (par cet appareil ou un autre) : il remplace celui en mémoire s'il a changé.
+    const src = Array.isArray(d.prep_pools) && d.prep_pools.length ? JSON.stringify(d.prep_pools) : null;
+    if(src && src !== TPREP_SRC[d.id]){ TPREP[d.id] = JSON.parse(src); TPREP_SRC[d.id] = src; }
     if(!TPREP[d.id]) TPREP[d.id] = tournPrepSplit(d.id, teams, tournPrepK(d.id, n, r));
     // Brouillon à jour si des équipes se sont ajoutées ou retirées entre-temps.
     const ids = teams.map(function(x){ return x.id; });
@@ -14339,7 +14356,7 @@ function tournPrepReset(divId){
   const t = tournById(d.tournament_id), r = tournDivRules(t, d), teams = tournSeededTeams(t, divId);
   delete TPREPRND[divId];
   TPREP[divId] = tournSnake(teams, tournPrepK(divId, teams.length, r));
-  render(); showToast('Répartition refaite selon les têtes de série');
+  tournPrepSave(divId); render(); showToast('Répartition refaite selon les têtes de série');
 }
 function tournPrepMove(divId, teamId){
   const pools = TPREP[divId]; if(!pools) return;
@@ -14351,6 +14368,7 @@ function tournPrepMove(divId, teamId){
     if(i === from || i < 0 || i >= pools.length) return;
     pools[from].splice(pools[from].indexOf(teamId), 1);
     pools[i].push(teamId);
+    tournPrepSave(divId);
     const small = pools.find(function(p){ return p.length < 2; });
     if(small) setTimeout(function(){ showToast('Attention : une poule a moins de 2 équipes', true); }, 50);
   });
@@ -14432,7 +14450,7 @@ function tournPrepUnlock(divId){
     await tournDropPairs(divId);
     await sb.from('tournament_teams').update({ pool: null, pool_order: null }).eq('division_id', divId);
     await sb.from('tournament_divisions').update({ stage: 'setup' }).eq('id', divId);
-    delete TPREP[divId];
+    delete TPREP[divId]; delete TPREP_SRC[divId];
     await loadTournaments(true); tournBackToSheet(); render();
     showToast('Poules déverrouillées');
   });
@@ -16218,7 +16236,7 @@ function tournTestReset(tid){
     }
     const u = await sb.from('tournament_divisions').update({ stage: stage }).eq('id', divId);
     if(u && u.error){ showAlert(u.error.message); return; }
-    delete TPREP[divId];
+    delete TPREP[divId]; delete TPREP_SRC[divId];
     await loadTournaments(true); tournLiveNotify(); tournBackToSheet(); render();
     showToast('« ' + d.name + ' » est revenue ' + (stage === 'setup' ? 'au départ' : lvl === 'scores' ? 'aux poules, sans score' : 'à la fin des poules'));
   });
@@ -16342,7 +16360,7 @@ function tournTestClear(tid){
       await sb.from('tournament_matches').delete().eq('division_id', divIds[i]);
       await tournDropPairs(divIds[i]);
       await sb.from('tournament_teams').update({ pool: null, pool_order: null }).eq('division_id', divIds[i]);
-      await sb.from('tournament_divisions').update({ stage: 'setup' }).eq('id', divIds[i]);
+      await sb.from('tournament_divisions').update({ stage: 'setup', prep_pools: null }).eq('id', divIds[i]);
     }
     const r = await sb.from('tournament_teams').delete().eq('tournament_id', tid).eq('is_test', true);
     if(r && r.error){ showAlert(r.error.message); return; }
