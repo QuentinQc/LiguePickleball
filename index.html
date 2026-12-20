@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 800">
+<meta name="app-build" content="Version 801">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -15729,11 +15729,30 @@ function tournLiveReload(tid){
         if(MODAL && MODAL.sheet === 'tplayer'){ loadTournBoard(MODAL.tid).then(function(){ if(!appBusyEditing() && MODAL && MODAL.sheet === 'tplayer') render(); }); return; }
         loadTournaments(true).then(function(){ if(!appBusyEditing() && TOURN_SHEET && MODAL === TOURN_SHEET){ render(); tournCheckPoolsDone(tid); } });
 }
+// Le canal temps réel peut tomber sans bruit (iPhone en veille, réseau du centre) : on le refait s'il n'est plus joint.
+function tournLiveCheckChannel(){
+  try{ if(TLIVE_FOR && TLIVE_CH && TLIVE_CH.state && TLIVE_CH.state !== 'joined' && TLIVE_CH.state !== 'joining'){ const tid = TLIVE_FOR; TLIVE_FOR = null; ensureTournLive(tid); } }catch(e){}
+}
+// Tournoi en cours (un match joue ou a fini il y a moins de 3 h) : on recharge les matchs régulièrement,
+// même sans signal temps réel, pour que En direct, Matchs et Classement suivent les scores entrés par les joueurs.
+function tournIsLiveNow(tid){
+  const now = Date.now();
+  return (TMATCHES || []).some(function(m){ return m.tournament_id === tid && (m.status === 'playing' || (m.status === 'done' && m.ended_at && now - Date.parse(m.ended_at) < 3 * 3600000)); });
+}
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState !== 'visible' || !TLIVE_FOR) return;
+  tournLiveCheckChannel();
+  if((TOURN_SHEET && MODAL === TOURN_SHEET) || (MODAL && MODAL.sheet === 'tplayer')) tournLiveReload(TLIVE_FOR);
+});
 function tournLiveTimer(){
   if(!TLIVE_TIMER) TLIVE_TIMER = setInterval(function(){
-    if(TOURN_SHEET && MODAL === TOURN_SHEET && !appBusyEditing()){ if(VIEW.ttab === 'direct') render(); tournCheckPoolsDone(TLIVE_FOR); }
+    tournLiveCheckChannel();
+    if(TOURN_SHEET && MODAL === TOURN_SHEET && !appBusyEditing()){
+      if(TLIVE_FOR && tournIsLiveNow(TLIVE_FOR)){ tournLiveReload(TLIVE_FOR); return; }
+      if(VIEW.ttab === 'direct') render(); tournCheckPoolsDone(TLIVE_FOR);
+    }
     else if(MODAL && MODAL.sheet === 'tplayer' && !appBusyEditing()) loadTournBoard(MODAL.tid).then(function(){ if(MODAL && MODAL.sheet === 'tplayer') render(); });
-  }, 30000);
+  }, 20000);
 }
 function tournLiveNotify(){ try{ if(TLIVE_CH) TLIVE_CH.send({ type: 'broadcast', event: 'saved', payload: {} }); }catch(e){} }
 // ---- Classements des poules ----
