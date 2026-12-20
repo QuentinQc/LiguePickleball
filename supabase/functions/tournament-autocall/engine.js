@@ -58,7 +58,16 @@ function tournAutoOk(t, m){
 }
 function tournIsFinal(m){ return m.phase === 'gf' || (m.phase === 'ko' && m.round === tournKoRounds(m.division_id)); }
 function tournIsMedal(m){ return !!m && (tournIsFinal(m) || m.phase === 'bronze' || (m.phase === 'place' && !!m.src && m.src.lo === 3 && m.src.n === 2)); }
-function tournIsFinalCourt(m, court){ const fin = tournSettings(tournById(m.tournament_id)).finals; return fin.indexOf(court) !== -1; }
+// Terrains permis pour un match de médaille : terrain choisi pour la finale (or) ou pour le bronze,
+// sinon les terrains de championnat (ancien réglage), sinon aucun limite ([]).
+function tournMedalCourts(m){
+  const t = tournById(m.tournament_id), s = (t && t.settings) || {}, all = t ? tournCourts(t) : [];
+  const gold = tournIsFinal(m);
+  if(gold && s.gold_court && all.indexOf(s.gold_court) !== -1) return [s.gold_court];
+  if(!gold && s.bronze_court && all.indexOf(s.bronze_court) !== -1) return [s.bronze_court];
+  return tournSettings(t).finals;
+}
+function tournIsFinalCourt(m, court){ return tournMedalCourts(m).indexOf(court) !== -1; }
 function tournDivCourts(d){
   if(!d || !Array.isArray(d.courts) || !d.courts.length) return [];
   const t = tournById(d.tournament_id), all = tournCourts(t || {});
@@ -99,8 +108,8 @@ function tournCourtOwn(m, court){
 }
 function tournCourtOk(m, court){
   // Finales et matchs pour le bronze : seulement sur les terrains de championnat, s'il y en a.
-  const fin = tournSettings(tournById(m.tournament_id)).finals;
-  if(fin.length && tournIsMedal(m)) return fin.indexOf(court) !== -1;
+  const fin = tournIsMedal(m) ? tournMedalCourts(m) : [];
+  if(fin.length) return fin.indexOf(court) !== -1;
   const d = (TDIVS || []).find(function(x){ return x.id === m.division_id; });
   const t = tournById(m.tournament_id), cfg = tournSettings(t);
   // Poule avec ses propres terrains : ses terrains d'abord ; le terrain d'une autre poule seulement si cette

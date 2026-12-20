@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 794">
+<meta name="app-build" content="Version 795">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -14577,8 +14577,8 @@ function tournQueue(t){
 // aucun match à jouer (prêt automatique, réglage du jour).
 function tournCourtOk(m, court){
   // Finales et matchs pour le bronze : seulement sur les terrains de championnat, s'il y en a.
-  const fin = tournSettings(tournById(m.tournament_id)).finals;
-  if(fin.length && tournIsMedal(m)) return fin.indexOf(court) !== -1;
+  const fin = tournIsMedal(m) ? tournMedalCourts(m) : [];
+  if(fin.length) return fin.indexOf(court) !== -1;
   const d = (TDIVS || []).find(function(x){ return x.id === m.division_id; });
   const t = tournById(m.tournament_id), cfg = tournSettings(t);
   // Poule avec ses propres terrains : ses terrains d'abord ; le terrain d'une autre poule seulement si cette
@@ -14607,7 +14607,16 @@ function tournCourtClaimed(tid, court, exceptDiv){
 // Le match va-t-il sur ce terrain parce qu'il lui est réservé (priorité aux catégories propriétaires) ?
 // Match pour une médaille : finale, grande finale, bronze (ou match pour la 3e place).
 function tournIsMedal(m){ return !!m && (tournIsFinal(m) || m.phase === 'bronze' || (m.phase === 'place' && !!m.src && m.src.lo === 3 && m.src.n === 2)); }
-function tournIsFinalCourt(m, court){ const fin = tournSettings(tournById(m.tournament_id)).finals; return fin.indexOf(court) !== -1; }
+// Terrains permis pour un match de médaille : terrain choisi pour la finale (or) ou pour le bronze,
+// sinon les terrains de championnat (ancien réglage), sinon aucun limite ([]).
+function tournMedalCourts(m){
+  const t = tournById(m.tournament_id), s = (t && t.settings) || {}, all = t ? tournCourts(t) : [];
+  const gold = tournIsFinal(m);
+  if(gold && s.gold_court && all.indexOf(s.gold_court) !== -1) return [s.gold_court];
+  if(!gold && s.bronze_court && all.indexOf(s.bronze_court) !== -1) return [s.bronze_court];
+  return tournSettings(t).finals;
+}
+function tournIsFinalCourt(m, court){ return tournMedalCourts(m).indexOf(court) !== -1; }
 function tournCourtOwn(m, court){
   const d = (TDIVS || []).find(function(x){ return x.id === m.division_id; });
   const pl = tournPoolCourtsOf(d, m);
@@ -14702,6 +14711,8 @@ function tournPlanCourts(freeCourts, list, used){
 // État d'un terrain affiché sur sa carte : réservé, prêté ou ouvert à toutes les catégories.
 function tournCourtTag(t, court){
   const cfg = tournSettings(t);
+  const st = (t && t.settings) || {};
+  if(st.gold_court === court || st.bronze_court === court){ const base = tournCourtTag(Object.assign({}, t, { settings: Object.assign({}, st, { gold_court: null, bronze_court: null }) }), court); return [st.gold_court === court ? 'Finale or' : '', st.bronze_court === court ? 'Bronze' : ''].filter(Boolean).join(' et ') + (base ? ' · ' + base : ''); }
   if(cfg.finals.indexOf(court) !== -1){ const base = tournCourtTag(Object.assign({}, t, { settings: Object.assign({}, t.settings || {}, { final_courts: [] }) }), court); return 'Championnat (finales)' + (base ? ' · ' + base : ''); }
   if(cfg.open.indexOf(court) !== -1) return 'Ouvert à toutes';
   const own = tournDivs(t.id).filter(function(d){ return tournDivCourts(d).indexOf(court) !== -1; });
@@ -14768,7 +14779,8 @@ function tournEstimates(t, queue){
     // Moment où ce terrain peut recevoir ce match (null : jamais dans cette simulation).
     const avail = function(m, c){
       if(!lendAt) return tournCourtOk(m, c) ? free[c] : null;
-      if(cfg.finals.length && tournIsMedal(m)) return cfg.finals.indexOf(c) !== -1 ? free[c] : null;
+      const mf = tournIsMedal(m) ? tournMedalCourts(m) : [];
+      if(mf.length) return mf.indexOf(c) !== -1 ? free[c] : null;
       const d = (TDIVS || []).find(function(x){ return x.id === m.division_id; });
       if(tournPoolCourtsOf(d, m).length) return tournCourtOk(m, c) ? free[c] : null;
       const list = d ? tournDivCourts(d) : null;
@@ -15379,7 +15391,7 @@ function openTournDaySettings(tid){
   const html = `<div class="tn-form">
     ${tournField('Présences', tournSeg('tdsCheck', [['1','Pointer les arrivées'],['0','Toutes présentes']], cfg.checkin ? '1' : '0'), 'Avec le pointage, une équipe pas encore arrivée n\'est jamais appelée.')}
     ${tournField('Terrains réservés libérés', tournSeg('tdsLend', [['1','<b>Prêtés</b><small>Aux autres catégories</small>'],['0','<b>Gardés</b><small>Pour leur catégorie</small>']], cfg.lend ? '1' : '0', null, 'tn-seg-st tn-seg-2'), 'Prêtés : quand une catégorie n\'a plus de match à jouer, ses terrains réservés servent aux autres catégories. Sur l\'écran En direct, « Affecter ce terrain » permet aussi de donner un terrain libre à une catégorie.')}
-    ${tournCourts(t).length ? tournField('Terrains de championnat', `<div class="tn-fc">${tournCourts(t).map(function(c, i){ const on = cfg.finals.indexOf(c) !== -1; return `<button type="button" class="tn-fc-b${on ? ' on' : ''}" data-court="${escapeHTML(c)}" aria-pressed="${on}" onclick="this.classList.toggle('on');this.setAttribute('aria-pressed', this.classList.contains('on'))">${escapeHTML(c)}</button>`; }).join('')}</div>`, 'Les finales et les matchs pour le bronze se jouent seulement sur les terrains cochés. Aucun coché : n\'importe quel terrain.') : ''}
+    ${tournCourts(t).length ? `<div class="tn-row2">${tournField('Terrain de la finale (or)', tournSel('tdsGold', [['', 'Au choix']].concat(tournCourts(t).map(function(c){ return [c, escapeHTML(c)]; })), (t.settings || {}).gold_court || ''))}${tournField('Terrain du match pour le bronze', tournSel('tdsBronze', [['', 'Au choix']].concat(tournCourts(t).map(function(c){ return [c, escapeHTML(c)]; })), (t.settings || {}).bronze_court || ''))}</div><p class="small" style="color:var(--muted);margin:-4px 0 12px;">Au choix : le premier terrain libre. Un terrain choisi attend d'être libre : la finale n'est jamais appelée ailleurs.</p>` : ''}
     ${tournField('Rondes de poule', tournSeg('tdsRounds', [['1','<b>Dans l\'ordre</b><small>Une ronde attend la fin de la précédente</small>'],['0','<b>Libre</b><small>Dès que les équipes sont prêtes</small>']], cfg.roundsInOrder ? '1' : '0', null, 'tn-seg-st tn-seg-2'), 'Dans l\'ordre : aucun match de la ronde 2 d\'une poule n\'est appelé tant que la ronde 1 de cette poule n\'est pas terminée.')}
     ${tournField('Rondes du tableau', tournSeg('tdsKoRounds', [['1','<b>Dans l\'ordre</b><small>Aucun quart tant qu\'un huitième se joue</small>'],['0','<b>Libre</b><small>Dès que les deux équipes sont connues</small>']], cfg.koInOrder ? '1' : '0', null, 'tn-seg-st tn-seg-2'), 'Dans l\'ordre : tout le tableau avance au même rythme. Les quarts de finale (et les matchs de classement de la même ronde) attendent la fin de tous les huitièmes, et ainsi de suite.')}
     ${tournField('Ordre de départage', `<div class="pf-list" id="tdsTb">${(TOURN_TB_STATE = tournTiebreakList(t), tournTbListHTML())}</div>`, 'Classement des poules : en cas d\'égalité, les critères activés s\'appliquent dans l\'ordre jusqu\'à ce que l\'un d\'eux départage. Utilise les flèches pour changer l\'ordre.')}
@@ -15395,7 +15407,7 @@ function tdsPhSet(btn, on){ const r = btn.closest('.tds-ph-r'); if(!r) return; r
 async function tournDaySave(tid){
   const t = tournById(tid); if(!t) return;
   const phs = Array.prototype.map.call(document.querySelectorAll('#tdsPh .tds-ph-r.on'), function(b){ return b.getAttribute('data-ph'); });
-  const settings = Object.assign({}, t.settings || {}, { checkin: tfVal('tdsCheck') !== '0', auto: phs.length > 0, lend: tfVal('tdsLend') !== '0', rounds_in_order: tfVal('tdsRounds') !== '0', ko_in_order: tfVal('tdsKoRounds') !== '0', player_scores: tfVal('tdsPlayer') === '1', prep_notify: tfVal('tdsPrep') !== '0', tiebreak: (TOURN_TB_STATE || tournTiebreakList(t)).map(function(c){ return { key: c.key, enabled: c.enabled }; }), final_courts: Array.prototype.map.call(document.querySelectorAll('.tn-fc-b.on[data-court]'), function(b){ return b.getAttribute('data-court'); }), auto_phases: phs.length === TOURN_AUTO_PH.length || !phs.length ? null : phs });
+  const settings = Object.assign({}, t.settings || {}, { checkin: tfVal('tdsCheck') !== '0', auto: phs.length > 0, lend: tfVal('tdsLend') !== '0', rounds_in_order: tfVal('tdsRounds') !== '0', ko_in_order: tfVal('tdsKoRounds') !== '0', player_scores: tfVal('tdsPlayer') === '1', prep_notify: tfVal('tdsPrep') !== '0', tiebreak: (TOURN_TB_STATE || tournTiebreakList(t)).map(function(c){ return { key: c.key, enabled: c.enabled }; }), final_courts: [], gold_court: tfVal('tdsGold') || null, bronze_court: tfVal('tdsBronze') || null, auto_phases: phs.length === TOURN_AUTO_PH.length || !phs.length ? null : phs });
   const r = await sb.from('tournaments').update({ settings: settings }).eq('id', tid);
   if(r && r.error){ showAlert(r.error.message); return; }
   t.settings = settings; tournLiveNotify();
