@@ -120,7 +120,8 @@ async function runTournament(supabase: any, t: any, scheduled: boolean) {
     M.forEach((m: { status: string; court?: string }) => { if (m.status === 'playing' && m.court) busy[m.court] = 1; });
     const used: Record<string, number> = {};
     E.tournLiveMatches(t).forEach((m: { status: string }) => { if (m.status === 'playing') E.tournMP(m).forEach((id: string) => { used[id] = 1; }); });
-    const ready = E.tournQueue(t).filter((m: { _why?: string }) => !m._why);
+    // Phases choisies seulement (réglage « Phases appelées automatiquement ») : les autres attendent l'appel manuel.
+    const ready = E.tournQueue(t).filter((m: { _why?: string }) => !m._why && E.tournAutoOk(t, m));
     const courts: string[] = E.tournCourts(t);
     const plan = E.tournPlanCourts(courts.filter((c) => !busy[c]), ready.filter((x: { status: string }) => x.status === 'pending'), used);
     for (const c of courts) {

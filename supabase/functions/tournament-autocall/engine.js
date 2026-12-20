@@ -43,6 +43,19 @@ function tournTeamState(t){
   return st;
 }
 function tournKoRounds(divId){ return tournMatches(divId, 'ko').reduce(function(mx, m){ return Math.max(mx, m.round); }, 0); }
+// Phase d'un match pour l'appel automatique : poules, élimination (croisé, quarts, consolante, classement), demi-finales, finales (or, bronze).
+function tournAutoPhase(m){
+  const p = m && m.phase;
+  if(p === 'bronze' || p === 'gf') return 'final';
+  if(p === 'ko'){ const left = tournKoRounds(m.division_id) - m.round; return left <= 0 ? 'final' : left === 1 ? 'semi' : 'ko'; }
+  if(p === 'barrage' || p === 'cons' || p === 'place' || p === 'wb' || p === 'lb') return 'ko';
+  return 'pool';
+}
+// Appel automatique permis pour ce match ? Sans choix enregistré : toutes les phases.
+function tournAutoOk(t, m){
+  const s = (t && t.settings) || {}, ph = Array.isArray(s.auto_phases) ? s.auto_phases : null;
+  return !ph || ph.indexOf(tournAutoPhase(m)) !== -1;
+}
 function tournIsFinal(m){ return m.phase === 'gf' || (m.phase === 'ko' && m.round === tournKoRounds(m.division_id)); }
 function tournIsMedal(m){ return !!m && (tournIsFinal(m) || m.phase === 'bronze' || (m.phase === 'place' && !!m.src && m.src.lo === 3 && m.src.n === 2)); }
 function tournIsFinalCourt(m, court){ const fin = tournSettings(tournById(m.tournament_id)).finals; return fin.indexOf(court) !== -1; }
@@ -197,5 +210,5 @@ function tournRoundSingular(round, rounds){
   const left = rounds - round;
   return left === 0 ? 'Finale' : left === 1 ? 'Demi-finale' : left === 2 ? 'Quart de finale' : left === 3 ? 'Huitième de finale' : 'Ronde ' + round;
 }
-return { tournQueue: tournQueue, tournPlanCourts: tournPlanCourts, tournQueuePos: tournQueuePos, tournCourts: tournCourts, tournSettings: tournSettings, tournLiveMatches: tournLiveMatches, tournMP: tournMP };
+return { tournQueue: tournQueue, tournPlanCourts: tournPlanCourts, tournQueuePos: tournQueuePos, tournCourts: tournCourts, tournSettings: tournSettings, tournLiveMatches: tournLiveMatches, tournMP: tournMP, tournAutoOk: tournAutoOk };
 }
