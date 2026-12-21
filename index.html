@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 812">
+<meta name="app-build" content="Version 813">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3936,6 +3936,8 @@ textarea.rg-in{resize:vertical;line-height:1.45;}
 .tr-flt button em{font-style:normal;font-weight:500;color:var(--muted);margin-left:2px;}
 .tr-flt button.on{background:var(--ball);border-color:var(--ball);color:#10261f;}
 .tr-flt button.on em{color:#3d5a18;}
+.tn-flt{margin:12px 0 0;}
+.tn-chips .tn-chip-day,.tn-dvs .tn-chip-day{flex:0 0 100%;grid-column:1 / -1;font:600 12px var(--font-display,inherit);letter-spacing:.06em;text-transform:uppercase;color:var(--ball);margin:6px 2px 0;}
 .tr-times-msg{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px;padding:11px 14px;border-radius:14px;background:rgba(207,234,92,.08);border:1px solid rgba(207,234,92,.25);font-size:13.5px;line-height:1.45;}
 .tr-times-msg svg{width:17px;height:17px;flex:none;margin-top:1px;color:var(--ball);}
 .tpi .tr-times-msg{margin:10px 0 0;}
@@ -13405,7 +13407,7 @@ function tournRankHTML(t, ro, me){
   if(!VIEW.trkd || !divs.some(function(x){ return x.id === VIEW.trkd; })) VIEW.trkd = divs[0].id;
   const d = divs.find(function(x){ return x.id === VIEW.trkd; }), labels = tournPoolLabels(d.id), rot = tournDivIsRot(d.id);
   const scope = VIEW.trks === 'pool' && labels.length ? 'pool' : 'all';
-  const chips = divs.length > 1 ? `<div class="tn-chips">${divs.map(function(x){ return `<button type="button" class="${x.id === d.id ? 'on' : ''}" onclick="VIEW.trkd='${x.id}';render()">${escapeHTML(x.name)}</button>`; }).join('')}</div>` : '';
+  const chips = divs.length > 1 ? `${tournOrgTypeBarHTML(t)}<div class="tn-chips">${tournDayChips(t, tournOrgFilter(t, divs, d.id), function(x){ return `<button type="button" class="${x.id === d.id ? 'on' : ''}" onclick="VIEW.trkd='${x.id}';render()">${escapeHTML(x.name)}</button>`; }).join('')}</div>` : '';
   const sw = labels.length ? `<div class="tn-seg tn-rk-sw" role="tablist"><button type="button" class="${scope === 'all' ? 'on' : ''}" onclick="VIEW.trks='all';render()">Catégorie</button><button type="button" class="${scope === 'pool' ? 'on' : ''}" onclick="VIEW.trks='pool';render()">${rot ? 'Par groupe' : 'Par poule'}</button></div>` : '';
   const mine = me ? (rot ? me.id : me.id) : null;
   const table = function(list){
@@ -14214,7 +14216,7 @@ function tournPrepHTML(t){
   const divs = tournDivs(t.id);
   if(!divs.length) return `<div class="tn-note" style="margin-top:14px;">Ajoute d'abord une catégorie dans <b>Réglages</b>.</div>`;
   const d = tournPrepDiv(t);
-  const chips = `<div class="tn-chips">${divs.length > 1 ? `<button type="button" class="${!d ? 'on' : ''}" onclick="VIEW.tprep='all';render()">Toutes</button>` : ''}${divs.map(function(x){
+  const chips = `${tournOrgTypeBarHTML(t)}<div class="tn-chips">${divs.length > 1 ? `<button type="button" class="${!d ? 'on' : ''}" onclick="VIEW.tprep='all';render()">Toutes</button>` : ''}${tournDayChips(t, tournOrgFilter(t, divs, d && d.id), function(x){
     const st = (x.stage || 'setup') === 'setup' ? '' : ' ✓';
     return `<button type="button" class="${d && x.id === d.id ? 'on' : ''}" onclick="VIEW.tprep='${x.id}';render()">${escapeHTML(x.name)}${st}</button>`;
   }).join('')}</div>`;
@@ -15243,9 +15245,32 @@ function tournDivProgress(t, d){
   }
   return { step: 'bracket', label: label, detail: c.done + ' match' + (c.done > 1 ? 's' : '') + ' du tableau joué' + (c.done > 1 ? 's' : '') + (c.live ? ' · ' + c.live + ' en cours' : ''), pct: br.length ? c.done / br.length : 0, act: ['Voir le tableau', goBr, false] };
 }
+// Organisateur : même filtre par type que les joueurs (Homme, Femme, Mixte, Simple), commun à tous les onglets,
+// même ordre (plage horaire, type, niveau) et le jour en intertitre dans les rangées de catégories.
+if(typeof VIEW !== 'undefined' && VIEW && VIEW.tfType == null){ try{ VIEW.tfType = localStorage.getItem('dk_tftype') || 'all'; }catch(e){} }
+function tournOrgBarOn(t){ const all = tournDivs(t.id); return all.length >= 8 && trCatTypes({ divisions: all }).length > 1; }
+function tournOrgFilter(t, divs, keepId){
+  const on = tournOrgBarOn(t), f = on ? (VIEW.tfType || 'all') : 'all';
+  return trSortForPlayer(t, divs).filter(function(d){ return f === 'all' || trCatType(d) === f || d.id === keepId; });
+}
+function tournOrgTypeBarHTML(t){
+  if(!tournOrgBarOn(t)) return '';
+  const all = tournDivs(t.id), types = trCatTypes({ divisions: all }), f = VIEW.tfType || 'all';
+  return `<div class="tr-flt tn-flt" role="group" aria-label="Filtrer les catégories">${[{ k: 'all', n: 'Toutes', c: all.length }].concat(types).map(function(x){ return `<button type="button" class="${x.k === f ? 'on' : ''}" aria-pressed="${x.k === f}" onclick="VIEW.tfType='${x.k}';try{localStorage.setItem('dk_tftype','${x.k}')}catch(e){};render()">${escapeHTML(x.n)} <em>${x.c}</em></button>`; }).join('')}</div>`;
+}
+// Rangée de catégories : le jour en intertitre quand il change (tournoi sur plusieurs jours).
+function tournDayChips(t, divs, fn){
+  let last = null; const multi = tournDaysOf(t).length > 1;
+  return divs.map(function(x, i){
+    const p0 = multi ? tournDivPeriod(t, x) : '', day = p0 ? p0.slice(0, 10) : '';
+    const lab = multi && day && day !== last ? `<span class="tn-chip-day">${escapeHTML(tournDayName(day))}</span>` : '';
+    if(day) last = day;
+    return lab + fn(x, i);
+  });
+}
 function tournDivStripHTML(t, compact){
-  const divs = tournDivs(t.id); if(!divs.length) return '';
-  return `<div class="tn-dvs${compact ? ' tn-dvs-c' : ''}">${divs.map(function(d){
+  const divs = tournOrgFilter(t, tournDivs(t.id)); if(!tournDivs(t.id).length) return '';
+  return `${tournOrgTypeBarHTML(t)}<div class="tn-dvs${compact ? ' tn-dvs-c' : ''}">${tournDayChips(t, divs, function(d){
     const p = tournDivProgress(t, d);
     return `<section class="tn-dv st-${p.step}">
       <div class="tn-dv-h"><b>${escapeHTML(d.name)}</b><span class="tn-dv-l">${escapeHTML(p.label)}</span></div>
@@ -16265,7 +16290,7 @@ function tournBracketPageHTML(t){
   if(!divs.length) return `<div class="tn-note" style="margin-top:14px;">Ajoute d'abord une catégorie dans <b>Réglages</b>.</div>`;
   if(!VIEW.tbr || !divs.some(function(x){ return x.id === VIEW.tbr; })) VIEW.tbr = divs[0].id;
   const d = divs.find(function(x){ return x.id === VIEW.tbr; }), r = tournDivRules(t, d), stage = d.stage || 'setup';
-  const chips = `<div class="tn-chips">${divs.map(function(x){ return `<button type="button" class="${x.id === d.id ? 'on' : ''}" onclick="VIEW.tbr='${x.id}';render()">${escapeHTML(x.name)}${(x.stage || '') === 'done' ? ' ✓' : ''}</button>`; }).join('')}</div>`;
+  const chips = `${tournOrgTypeBarHTML(t)}<div class="tn-chips">${tournDayChips(t, tournOrgFilter(t, divs, d.id), function(x){ return `<button type="button" class="${x.id === d.id ? 'on' : ''}" onclick="VIEW.tbr='${x.id}';render()">${escapeHTML(x.name)}${(x.stage || '') === 'done' ? ' ✓' : ''}</button>`; }).join('')}</div>`;
   const head = `<div class="tn-prep-h"><div><b class="tn-h1">${escapeHTML(d.name)}</b><span class="small" style="color:var(--muted);">${escapeHTML(TOURN_FMT[r.format])}</span></div></div>`;
   const pod = tournPodium(t, d);
   const podium = pod ? `<section class="tn-podium"><div class="tn-k">Podium</div>
@@ -18508,7 +18533,7 @@ function tournTeamsPageHTML(t){
       <div class="tn-head-l"><b class="tn-h1">Inscrits</b><span class="small" style="color:var(--muted);">${nReg} équipe${nReg > 1 ? 's' : ''}${nWait ? ', ' + nWait + ' en attente' : ''}</span></div>
       <div class="tn-head-r">${tournRole(t.id) === 'admin' && tournTestOn(t) ? `<button type="button" class="btn btn-secondary tn-test-btn" onclick="openTournTestMode('${t.id}')">Mode test</button>` : ''}<button type="button" class="btn btn-secondary" onclick="tournExportCSV('${t.id}')">Exporter (Excel)</button>${divs.length ? `<button type="button" class="btn btn-primary" onclick="openTournTeamForm('${t.id}')">+ Inscrire une équipe</button>` : ''}</div>
     </div>
-    ${divs.length ? `${tournTeamsTilesHTML(t, divs)}<div class="tn-chips">${chip('all', 'Toutes', nReg)}${divs.map(function(d){ return chip(d.id, d.name, tournTeams(t.id, d.id, 'registered').length, d.max_teams || 0); }).join('')}</div>
+    ${divs.length ? `${tournTeamsTilesHTML(t, divs)}${tournOrgTypeBarHTML(t)}<div class="tn-chips">${chip('all', 'Toutes', nReg)}${tournDayChips(t, tournOrgFilter(t, divs, cur), function(d){ return chip(d.id, d.name, tournTeams(t.id, d.id, 'registered').length, d.max_teams || 0); }).join('')}</div>
     <div class="tn-search"><input type="search" placeholder="Rechercher un joueur…" value="${escapeHTML(VIEW.tq || '')}" oninput="VIEW.tq=this.value;tournTeamsRefresh()" aria-label="Rechercher un joueur"></div>
     <div id="tnTeamsTbl">${tournTeamsTableHTML(t)}</div>` : `<div class="tn-note" style="margin-top:14px;">Ajoute d'abord une catégorie dans <b>Réglages</b>.</div>`}`;
 }
