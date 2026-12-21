@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 817">
+<meta name="app-build" content="Version 818">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3949,6 +3949,25 @@ textarea.rg-in{resize:vertical;line-height:1.45;}
 .tn-chips .tn-chip-day::before,.tn-dvs .tn-chip-day::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ball);flex:0 0 auto;}
 .tn-chips .tn-chip-day::after,.tn-dvs .tn-chip-day::after{content:"";flex:1;height:1px;background:var(--line-soft);}
 .tn-chips .tn-chip-day:first-child,.tn-dvs .tn-chip-day:first-child{margin-top:2px;}
+.tn-cats{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-inline:16px;margin:10px -16px 0;padding:6px 16px 12px;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+.tn-cats::-webkit-scrollbar{display:none;}
+@media (min-width:641px){ .tn-cats{flex-wrap:wrap;overflow:visible;margin:12px 0 0;padding:0 0 4px;} }
+.tn-cat{position:relative;flex:0 0 auto;min-width:96px;max-width:150px;scroll-snap-align:start;display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;cursor:pointer;
+  padding:10px 13px 10px;border-radius:16px;color:var(--text);border:1px solid var(--line-soft);
+  background:linear-gradient(160deg,rgba(255,255,255,.075),rgba(255,255,255,.015));transition:transform .15s,box-shadow .15s,border-color .15s,background .15s;}
+.tn-cat:hover{border-color:rgba(255,255,255,.28);transform:translateY(-1px);}
+.tn-cat .k{font:600 10px/1.2 var(--font-body);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);white-space:nowrap;}
+.tn-cat .v{font:600 26px/1.05 var(--font-display);letter-spacing:.01em;white-space:nowrap;}
+.tn-cat .f{display:flex;align-items:center;gap:7px;width:100%;margin-top:3px;font:600 10.5px var(--font-body);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.tn-cat .f i{flex:1;min-width:30px;height:3px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden;}
+.tn-cat .f i b{display:block;height:100%;border-radius:3px;background:var(--ball);}
+.tn-cat.full .f i b{background:#F2994A;}
+.tn-cat .ok{position:absolute;top:8px;right:9px;width:17px;height:17px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:700;background:rgba(215,242,74,.16);color:var(--ball);}
+.tn-cat.on{background:var(--ball);border-color:var(--ball);color:var(--court);box-shadow:0 10px 26px rgba(215,242,74,.22);transform:translateY(-2px);}
+.tn-cat.on .k,.tn-cat.on .f{color:rgba(16,38,31,.68);}
+.tn-cat.on .f i{background:rgba(16,38,31,.16);} .tn-cat.on .f i b{background:var(--court);}
+.tn-cat.on .ok{background:var(--court);color:var(--ball);}
+.tn-cat-all .v{font-size:22px;}
 .tn-flt + .tn-chips{gap:7px;}
 .tn-flt + .tn-chips button{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;font-size:13px;background:rgba(255,255,255,.035);border-color:var(--line-soft);transition:background .15s,border-color .15s;}
 .tn-flt + .tn-chips button:hover{border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.07);}
@@ -13445,7 +13464,7 @@ function tournRankHTML(t, ro, me){
   if(!VIEW.trkd || !divs.some(function(x){ return x.id === VIEW.trkd; })) VIEW.trkd = divs[0].id;
   const d = divs.find(function(x){ return x.id === VIEW.trkd; }), labels = tournPoolLabels(d.id), rot = tournDivIsRot(d.id);
   const scope = VIEW.trks === 'pool' && labels.length ? 'pool' : 'all';
-  const chips = divs.length > 1 ? `${tournOrgTypeBarHTML(t)}<div class="tn-chips">${tournDayChips(t, tournOrgFilter(t, divs, d.id), function(x){ return `<button type="button" class="${x.id === d.id ? 'on' : ''}" onclick="VIEW.trkd='${x.id}';render()">${escapeHTML(x.name)}</button>`; }).join('')}</div>` : '';
+  const chips = divs.length > 1 ? `${tournOrgTypeBarHTML(t)}<div class="tn-cats">${tournOrgFilter(t, divs, d.id).map(function(x){ return tournCatTileHTML(t, x, x.id === d.id, "VIEW.trkd='" + x.id + "';render()"); }).join('')}</div>` : '';
   const sw = labels.length ? `<div class="tn-seg tn-rk-sw" role="tablist"><button type="button" class="${scope === 'all' ? 'on' : ''}" onclick="VIEW.trks='all';render()">Catégorie</button><button type="button" class="${scope === 'pool' ? 'on' : ''}" onclick="VIEW.trks='pool';render()">${rot ? 'Par groupe' : 'Par poule'}</button></div>` : '';
   const mine = me ? (rot ? me.id : me.id) : null;
   const table = function(list){
@@ -14254,9 +14273,8 @@ function tournPrepHTML(t){
   const divs = tournDivs(t.id);
   if(!divs.length) return `<div class="tn-note" style="margin-top:14px;">Ajoute d'abord une catégorie dans <b>Réglages</b>.</div>`;
   const d = tournPrepDiv(t);
-  const chips = `${tournOrgTypeBarHTML(t)}<div class="tn-chips">${divs.length > 1 ? `<button type="button" class="${!d ? 'on' : ''}" onclick="VIEW.tprep='all';render()">Toutes</button>` : ''}${tournDayChips(t, tournOrgFilter(t, divs, d && d.id), function(x){
-    const st = (x.stage || 'setup') === 'setup' ? '' : ' ✓';
-    return `<button type="button" class="${d && x.id === d.id ? 'on' : ''}" onclick="VIEW.tprep='${x.id}';render()">${escapeHTML(x.name)}${st}</button>`;
+  const chips = `${tournOrgTypeBarHTML(t)}<div class="tn-cats">${divs.length > 1 ? tournCatAllTileHTML(t, !d, "VIEW.tprep='all';render()") : ''}${tournOrgFilter(t, divs, d && d.id).map(function(x){
+    return tournCatTileHTML(t, x, d && x.id === d.id, "VIEW.tprep='" + x.id + "';render()", (x.stage || 'setup') !== 'setup');
   }).join('')}</div>`;
   if(!d) return chips + tournPrepAllHTML(t);
   const r = tournDivRules(t, d);
@@ -15301,7 +15319,31 @@ function tournOrgTypeBarHTML(t){
   return `<div class="tn-flt" role="group" aria-label="Filtrer les catégories">${[{ k: 'all', n: 'Toutes', c: all.length }].concat(types).map(function(x){ return `<button type="button" class="${x.k === f ? 'on' : ''}" aria-pressed="${x.k === f}" onclick="VIEW.tfType='${x.k}';try{localStorage.setItem('dk_tftype','${x.k}')}catch(e){};render()"><span>${escapeHTML(x.n)}</span><em>${x.c}</em></button>`; }).join('')}</div>`;
 }
 // Rangée de catégories : le jour en intertitre quand il change (tournoi sur plusieurs jours).
-// Rangée de catégories (organisateur) : sans intertitres de jour.
+// Tuiles de catégories (organisateur) : le niveau en gros, le type et l'âge en petit, la jauge de remplissage.
+function tournCatLevel(d){
+  let n = ' ' + String(d.name || '') + ' ', age = '';
+  const a = /(\d{2})\s*ans\s*et\s*plus/i.exec(n); if(a){ age = a[1] + '+'; n = n.replace(a[0], ' '); }
+  n = n.replace(/\b(open|homme|hommes|femme|femmes|mixte|simple|double|ouvert)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  let lv = n;
+  const m = /^moins de\s*([\d.,]+)$/i.exec(n); if(m) lv = '< ' + m[1];
+  const p = /^([\d.,]+)\s*(et plus|\+)$/i.exec(n); if(p) lv = p[1] + '+';
+  return { lv: lv || 'Tous', age: age };
+}
+function tournCatTypeName(d){ const k = trCatType(d); const x = TR_CAT_TYPES.filter(function(y){ return y[0] === k; })[0]; return x ? x[1] : ''; }
+function tournCatTileHTML(t, d, on, onclick, badge){
+  const L = tournCatLevel(d), n = tournTeams(t.id, d.id, 'registered').length, max = d.max_teams || 0;
+  const pct = max ? Math.min(100, Math.round(n * 100 / max)) : 0, full = max && n >= max;
+  return `<button type="button" class="tn-cat${on ? ' on' : ''}${full ? ' full' : ''}" onclick="${onclick}" title="${escapeHTML(d.name)}" aria-pressed="${!!on}">
+    <span class="k">${escapeHTML(tournCatTypeName(d))}${L.age ? ' · ' + escapeHTML(L.age) : ''}</span>
+    <span class="v">${escapeHTML(L.lv)}</span>
+    <span class="f"><i><b style="width:${pct}%"></b></i>${n}${max ? '/' + max : ''}</span>
+    ${badge ? '<span class="ok" aria-label="Terminé">✓</span>' : ''}</button>`;
+}
+function tournCatAllTileHTML(t, on, onclick){
+  const f = VIEW.tfType || 'all', x = TR_CAT_TYPES.filter(function(y){ return y[0] === f; })[0];
+  const n = tournOrgFilter(t, tournDivs(t.id)).reduce(function(s, d){ return s + tournTeams(t.id, d.id, 'registered').length; }, 0);
+  return `<button type="button" class="tn-cat tn-cat-all${on ? ' on' : ''}" onclick="${onclick}" aria-pressed="${!!on}"><span class="k">${x && tournOrgBarOn(t) ? escapeHTML(x[1]) : 'Vue'}</span><span class="v">Tout</span><span class="f">${n} équipe${n > 1 ? 's' : ''}</span></button>`;
+}
 function tournDayChips(t, divs, fn){ return divs.map(fn); }
 function tournDivStripHTML(t, compact){
   const divs = tournOrgFilter(t, tournDivs(t.id)); if(!tournDivs(t.id).length) return '';
@@ -16325,7 +16367,7 @@ function tournBracketPageHTML(t){
   if(!divs.length) return `<div class="tn-note" style="margin-top:14px;">Ajoute d'abord une catégorie dans <b>Réglages</b>.</div>`;
   if(!VIEW.tbr || !divs.some(function(x){ return x.id === VIEW.tbr; })) VIEW.tbr = divs[0].id;
   const d = divs.find(function(x){ return x.id === VIEW.tbr; }), r = tournDivRules(t, d), stage = d.stage || 'setup';
-  const chips = `${tournOrgTypeBarHTML(t)}<div class="tn-chips">${tournDayChips(t, tournOrgFilter(t, divs, d.id), function(x){ return `<button type="button" class="${x.id === d.id ? 'on' : ''}" onclick="VIEW.tbr='${x.id}';render()">${escapeHTML(x.name)}${(x.stage || '') === 'done' ? ' ✓' : ''}</button>`; }).join('')}</div>`;
+  const chips = `${tournOrgTypeBarHTML(t)}<div class="tn-cats">${tournOrgFilter(t, divs, d.id).map(function(x){ return tournCatTileHTML(t, x, x.id === d.id, "VIEW.tbr='" + x.id + "';render()", (x.stage || '') === 'done'); }).join('')}</div>`;
   const head = `<div class="tn-prep-h"><div><b class="tn-h1">${escapeHTML(d.name)}</b><span class="small" style="color:var(--muted);">${escapeHTML(TOURN_FMT[r.format])}</span></div></div>`;
   const pod = tournPodium(t, d);
   const podium = pod ? `<section class="tn-podium"><div class="tn-k">Podium</div>
@@ -18568,7 +18610,7 @@ function tournTeamsPageHTML(t){
       <div class="tn-head-l"><b class="tn-h1">Inscrits</b><span class="small" style="color:var(--muted);">${nReg} équipe${nReg > 1 ? 's' : ''}${nWait ? ', ' + nWait + ' en attente' : ''}</span></div>
       <div class="tn-head-r">${tournRole(t.id) === 'admin' && tournTestOn(t) ? `<button type="button" class="btn btn-secondary tn-test-btn" onclick="openTournTestMode('${t.id}')">Mode test</button>` : ''}<button type="button" class="btn btn-secondary" onclick="tournExportCSV('${t.id}')">Exporter (Excel)</button>${divs.length ? `<button type="button" class="btn btn-primary" onclick="openTournTeamForm('${t.id}')">+ Inscrire une équipe</button>` : ''}</div>
     </div>
-    ${divs.length ? `${tournTeamsTilesHTML(t, divs)}${tournOrgTypeBarHTML(t)}<div class="tn-chips">${chip('all', 'Toutes', nReg)}${tournDayChips(t, tournOrgFilter(t, divs, cur), function(d){ return chip(d.id, d.name, tournTeams(t.id, d.id, 'registered').length, d.max_teams || 0); }).join('')}</div>
+    ${divs.length ? `${tournTeamsTilesHTML(t, divs)}${tournOrgTypeBarHTML(t)}<div class="tn-cats">${tournCatAllTileHTML(t, cur === 'all', "VIEW.tdiv='all';render()")}${tournOrgFilter(t, divs, cur).map(function(d){ return tournCatTileHTML(t, d, cur === d.id, "VIEW.tdiv='" + d.id + "';render()"); }).join('')}</div>
     <div class="tn-search"><input type="search" placeholder="Rechercher un joueur…" value="${escapeHTML(VIEW.tq || '')}" oninput="VIEW.tq=this.value;tournTeamsRefresh()" aria-label="Rechercher un joueur"></div>
     <div id="tnTeamsTbl">${tournTeamsTableHTML(t)}</div>` : `<div class="tn-note" style="margin-top:14px;">Ajoute d'abord une catégorie dans <b>Réglages</b>.</div>`}`;
 }
