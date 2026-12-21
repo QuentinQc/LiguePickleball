@@ -3904,6 +3904,10 @@ button.ti-tile{font:inherit;color:inherit;text-align:left;cursor:pointer;}
 .rg-hint{font-size:12px;color:var(--muted);margin:6px 0 0;}
 .rg-in{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid var(--line-soft-strong);background:rgba(0,0,0,.18);padding:10px 12px;font:inherit;font-size:14px;color:var(--text);margin:2px 0 6px;}
 textarea.rg-in{resize:vertical;line-height:1.45;}
+.tr-hide{margin:2px 0 14px;padding:12px 14px;border-radius:14px;border:1px solid var(--line-soft);background:rgba(255,255,255,.03);}
+.tr-hide > b{display:block;font-size:14px;}
+.tr-hide > small{display:block;color:var(--muted);font-size:12.5px;line-height:1.4;margin:2px 0 6px;}
+.tr-hide-d{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line-soft);font-size:14px;cursor:pointer;}
 .tr-times-msg{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px;padding:11px 14px;border-radius:14px;background:rgba(207,234,92,.08);border:1px solid rgba(207,234,92,.25);font-size:13.5px;line-height:1.45;}
 .tr-times-msg svg{width:17px;height:17px;flex:none;margin-top:1px;color:var(--ball);}
 .tpi .tr-times-msg{margin:10px 0 0;}
@@ -13642,16 +13646,26 @@ function openTournRegSheet(tid){
     ${st !== 'draft' ? `<div class="tcfg-link"><span class="tn-k">Lien à partager</span><code>${escapeHTML(link)}</code><div class="tcfg-link-a"><button type="button" class="btn btn-secondary" onclick="tournCopyLink('${tid}')">Copier</button><button type="button" class="btn btn-secondary" onclick="tcfgShareLink('${tid}')">Partager</button><button type="button" class="btn btn-secondary" onclick="closeModal();openTournRegister('${tid}')">Aperçu joueur</button></div></div>` : ''}
     <div class="tn-form" style="margin-top:14px;">
       ${tournField('Date limite d\'inscription', `<input id="tfDeadline" type="date" value="${escapeHTML(t.reg_deadline || '')}">`, 'Facultatif. Après cette date, le lien n\'accepte plus d\'inscriptions.')}
-      <div class="rg-row" style="border-top:0;padding-top:0;"><span class="t">Masquer les heures à l'inscription<small>Les joueurs voient seulement le jour de chaque catégorie, avec un message : l'heure dépend du nombre d'inscriptions et sera communiquée par la suite.</small></span><label class="switch"><input type="checkbox" id="tfHideTimes" ${t.settings && t.settings.hide_times ? 'checked' : ''}><span class="switch-slider"></span></label></div>
+      ${tournHideTimesHTML(t)}
       ${tournField('Infos pratiques pour les joueurs', `<textarea id="tfNotes" rows="4" maxlength="1500" placeholder="Stationnement, dîner, quoi apporter…">${escapeHTML(t.notes || '')}</textarea>`, 'Affichées aux joueurs pendant l\'inscription (« Infos pratiques »).')}
       ${tcfgFoot(tid, 'saveTournReg')}
     </div>`;
   setModal({ kind:'content', title:'Inscriptions', htmlContent: html }); render();
 }
+// Heures masquées à l'inscription : un interrupteur par jour (tournoi sur plusieurs jours), sinon un seul.
+function tournHideTimesHTML(t){
+  const days = tournDaysOf(t), sw = function(id, on, title){ return `<label class="tr-hide-d"><span>${title}</span><span class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span class="switch-slider"></span></span></label>`; };
+  const body = days.length > 1 ? days.map(function(d){ return sw('tfHide_' + d, trNoTimes(t, d), escapeHTML(tournDayName(d))); }).join('') : sw('tfHide_all', trNoTimes(t), 'Masquer les heures');
+  return `<div class="tr-hide"><b>Heures cachées à l'inscription</b><small>${days.length > 1 ? 'Coche les jours dont l\'horaire dépend des inscriptions' : 'À cocher si l\'horaire dépend des inscriptions'} : les joueurs voient seulement le jour, avec un message disant que l'heure sera communiquée par la suite.</small>${body}</div>`;
+}
 function saveTournReg(tid){
-  const t = tournById(tid), el = document.getElementById('tfHideTimes');
+  const t = tournById(tid);
   const row = { reg_deadline: tfVal('tfDeadline') || null, notes: tfVal('tfNotes') || null };
-  if(t && el) row.settings = tcfgSettings(t, { hide_times: !!el.checked });
+  if(t && document.querySelector('[id^="tfHide_"]')){
+    const all = document.getElementById('tfHide_all');
+    const hid = all ? (all.checked ? true : null) : tournDaysOf(t).filter(function(d){ const el = document.getElementById('tfHide_' + d); return el && el.checked; });
+    row.settings = tcfgSettings(t, { hide_times: Array.isArray(hid) ? (hid.length ? hid : null) : hid });
+  }
   tcfgSave(tid, row, 'Inscriptions enregistrées');
 }
 function tournSetStatus(tid, st){
@@ -16852,7 +16866,7 @@ function trPageHTML(p, mines){
   const future = p.event_date && (p.end_date || p.event_date) >= new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const hero = tpHeroHTML({
     org: p.organization, name: p.name, date: p.event_date,
-    sub: [p.venue, !trNoTimes(p) && tournHoursTxt(p) ? tournHoursTxt(p).toLowerCase() : ''].filter(Boolean).join(' · '),
+    sub: [p.venue, !trNoTimesAll(p) && tournHoursTxt(p) ? tournHoursTxt(p).toLowerCase() : ''].filter(Boolean).join(' · '),
     chips: ttWhen(p.event_date) + (nIn ? `<span class="tph-chip">${nIn} inscription${nIn > 1 ? 's' : ''}</span>` : ''),
     icons: [].concat(p.venue || p.address ? [{ ico: TP_ICO.map, href: tournMapUrl(p), label: 'Itinéraire' }] : []).concat(future ? [{ ico: TP_ICO.cal, fn: 'tournIcs()', label: 'Ajouter à mon calendrier' }] : [])
   });
@@ -16877,7 +16891,7 @@ function trInfoHTML(p, mines){
   const place = [p.venue, p.address].filter(Boolean).join(' · ');
   const grid = [
     cell('Date', tournDateLabel(p)),
-    cell('Heure', trNoTimes(p) ? 'À venir' : tournHoursTxt(p) || (p.start_time ? 'Dès ' + trHour(p.start_time) : '')),
+    cell('Heure', trNoTimesAll(p) ? 'À venir' : trNoTimes(p) ? 'Selon la catégorie' : tournHoursTxt(p) || (p.start_time ? 'Dès ' + trHour(p.start_time) : '')),
     cell('Lieu', place, true, place ? `<a href="${tournMapUrl(p)}" target="_blank" rel="noopener">Itinéraire</a>` : ''),
     pay && pay.amount ? cell('Inscription', tournPayRangeTxt(pay), true) : '',
     dl ? cell('Date limite', dl, true) : ''
@@ -19204,13 +19218,28 @@ function trHour(hm){ const m = String(hm || '').match(/^(\d{1,2}):(\d{2})/); if(
 // « Samedi 16 janvier · 13 h » : plage de la catégorie (jour et heure de début).
 function trWhen(p, d){
   if(!d || !d.period) return '';
-  if(trNoTimes(p)) return tournDaysOf(p).length > 1 && tournKeyInfo(p, d.period) ? tournDayName(d.period.slice(0, 10)) : '';
+  if(trNoTimes(p, d.period.slice(0, 10))) return tournDaysOf(p).length > 1 && tournKeyInfo(p, d.period) ? tournDayName(d.period.slice(0, 10)) : '';
   return tournPeriodTitle(p, d.period);
 }
 // Heures masquées à l'inscription (réglage de l'organisateur) : seuls les jours sont affichés aux joueurs.
-function trNoTimes(p){ return !!(p && p.settings && p.settings.hide_times); }
-var TR_TIMES_MSG = 'L\'heure de chaque catégorie dépend du nombre d\'inscriptions. Elle te sera communiquée par la suite.';
-function trTimesMsgHTML(p){ return trNoTimes(p) ? `<div class="tr-times-msg">${trIco('cal')}<span>${escapeHTML(TR_TIMES_MSG)}</span></div>` : ''; }
+// hide_times : true (tous les jours) ou la liste des jours masqués ['2027-01-16', …]. Sans jour : vrai si au moins un jour est masqué.
+function trNoTimes(p, day){
+  const h = p && p.settings && p.settings.hide_times;
+  if(!h) return false;
+  if(h === true) return true;
+  if(!Array.isArray(h)) return false;
+  return day ? h.indexOf(day) !== -1 : h.length > 0;
+}
+// Tous les jours du tournoi ont leurs heures masquées.
+function trNoTimesAll(p){ const days = tournDaysOf(p); return trNoTimes(p) && (!days.length || days.every(function(d){ return trNoTimes(p, d); })); }
+function trTimesMsg(p){
+  const days = tournDaysOf(p), hid = days.filter(function(d){ return trNoTimes(p, d); });
+  if(trNoTimesAll(p) || days.length < 2) return 'L\'heure de chaque catégorie dépend du nombre d\'inscriptions. Elle te sera communiquée par la suite.';
+  const names = hid.map(function(d){ return tournDayName(d).split(' ')[0].toLowerCase(); });
+  const txt = names.length > 1 ? names.slice(0, -1).join(', ') + ' et du ' + names[names.length - 1] : names[0];
+  return 'L\'heure des catégories du ' + txt + ' dépend du nombre d\'inscriptions. Elle te sera communiquée par la suite.';
+}
+function trTimesMsgHTML(p){ return trNoTimes(p) ? `<div class="tr-times-msg">${trIco('cal')}<span>${escapeHTML(trTimesMsg(p))}</span></div>` : ''; }
 function trDeadline(p){
   if(!p.reg_deadline) return '';
   const d = new Date(p.reg_deadline + 'T23:59:00'), days = Math.ceil((d.getTime() - Date.now()) / 86400000);
@@ -19257,7 +19286,7 @@ function trHeroHTML(p, compact){
   if(compact) return `<div class="tr-hero sm"><div class="tn-k">${escapeHTML(p.organization || 'Tournoi')}</div><h3>${escapeHTML(p.name)}</h3></div>`;
   const pay = tournPay(p), dl = trDeadline(p);
   const chips = [
-    `<span>${trIco('cal')}${escapeHTML(tournDateLabel(p))}${!trNoTimes(p) && tournHoursTxt(p) ? ' · ' + escapeHTML(tournHoursTxt(p).toLowerCase()) : ''}</span>`,
+    `<span>${trIco('cal')}${escapeHTML(tournDateLabel(p))}${!trNoTimesAll(p) && tournHoursTxt(p) ? ' · ' + escapeHTML(tournHoursTxt(p).toLowerCase()) : ''}</span>`,
     p.venue || p.address ? `<span class="tr-place">${trIco('pin')}<b class="tr-addr">${escapeHTML([p.venue, p.address].filter(Boolean).join(' · '))}</b><a class="tr-map" href="${tournMapUrl(p)}" target="_blank" rel="noopener">Carte</a></span>` : '',
     pay && pay.amount ? `<span>${trIco('tag')}${escapeHTML(tournPayRangeTxt(pay))}</span>` : '',
     dl ? `<span class="${/plus que|dernier/.test(dl) ? 'hot' : ''}">${trIco('clock')}${escapeHTML(dl)}</span>` : ''
@@ -19344,10 +19373,10 @@ function tournRulesHTML(src, cfg0){
   // 2. Horaire : catégories par bloc (jour et heure).
   const groups = [];
   divs.forEach(function(d){
-    const p0 = tournDivPeriod(src, d) || '', key = trNoTimes(src) ? p0.slice(0, 10) : p0, g = groups[groups.length - 1];
-    if(g && g.key === key) g.names.push(d.name); else groups.push({ key: key, names: [d.name], label: !key ? 'Horaire à venir' : trNoTimes(src) ? tournDayName(key) : tournPeriodLabel(src, key) });
+    const p0 = tournDivPeriod(src, d) || '', hid = !!p0 && trNoTimes(src, p0.slice(0, 10)), key = hid ? p0.slice(0, 10) : p0, g = groups[groups.length - 1];
+    if(g && g.key === key) g.names.push(d.name); else groups.push({ key: key, names: [d.name], label: !key ? 'Horaire à venir' : hid ? tournDayName(key) : tournPeriodLabel(src, key) });
   });
-  if(divs.length && (groups.length > 1 || groups[0].key || trNoTimes(src))) sec('Horaire', groups.map(function(g){ return `<div class="rg-day"><b>${escapeHTML(g.label)}</b><p>${g.names.map(escapeHTML).join(' · ')}</p></div>`; }).join('') + (trNoTimes(src) ? `<p class="rg-note">${escapeHTML(TR_TIMES_MSG)}</p>` : ''));
+  if(divs.length && (groups.length > 1 || groups[0].key || trNoTimes(src))) sec('Horaire', groups.map(function(g){ return `<div class="rg-day"><b>${escapeHTML(g.label)}</b><p>${g.names.map(escapeHTML).join(' · ')}</p></div>`; }).join('') + (trNoTimes(src) ? `<p class="rg-note">${escapeHTML(trTimesMsg(src))}</p>` : ''));
   // 3. Pointage des matchs (points par phase, écart) : un seul tableau quand toutes les catégories jouent pareil.
   if(divs.length){
     const fm = {}, fmOrder = [];
@@ -19475,7 +19504,7 @@ function trCatsHTML(R, p){
     const mine = mineIds.indexOf(d.id) !== -1, on = !!R.sel[d.id], full = d.count >= d.max, left = Math.max(0, d.max - d.count);
     const pct = d.max ? Math.min(100, Math.round(100 * d.count / d.max)) : 0;
     const meta = [TOURN_GENDER[d.gender] || '', d.level ? 'Niveau ' + d.level : '', d.age || ''].filter(Boolean).join(' · ');
-    const tags = [trNoTimes(p) ? (tournDaysOf(p).length > 1 ? '' : trWhen(p, d)) : tournDaysOf(p).length > 1 && d.period && tournPeriods(p).some(function(x){ return x.key === d.period; }) ? 'Dès ' + trHour(tournPeriodStart(p, d.period)) : trWhen(p, d), TOURN_FMT_SHORT[d.format || 'pools_ko'], tournDivSingles(d) ? 'Simple · un contre un' : d.format === 'rotation' ? 'Inscription individuelle' : 'En équipe de deux'].filter(Boolean);
+    const tags = [d.period && trNoTimes(p, String(d.period).slice(0, 10)) ? (tournDaysOf(p).length > 1 ? '' : trWhen(p, d)) : tournDaysOf(p).length > 1 && d.period && tournPeriods(p).some(function(x){ return x.key === d.period; }) ? 'Dès ' + trHour(tournPeriodStart(p, d.period)) : trWhen(p, d), TOURN_FMT_SHORT[d.format || 'pools_ko'], tournDivSingles(d) ? 'Simple · un contre un' : d.format === 'rotation' ? 'Inscription individuelle' : 'En équipe de deux'].filter(Boolean);
     return hd + `<button type="button" class="tr-cat${on ? ' on' : ''}${full ? ' full' : ''}${mine ? ' mine' : ''}" ${mine ? 'disabled' : ''} aria-pressed="${on}" onclick="trToggle('${d.id}')">
       <span class="tr-ck" aria-hidden="true">${mine || on ? '✓' : ''}</span>
       <span class="tr-cat-b"><b>${escapeHTML(d.name)}</b>${meta ? `<small>${escapeHTML(meta)}</small>` : ''}${d.description ? `<span class="tr-desc">${escapeHTML(d.description)}</span>` : ''}<span class="tr-tags">${tags.map(function(x){ return `<i>${escapeHTML(x)}</i>`; }).join('')}</span></span>
