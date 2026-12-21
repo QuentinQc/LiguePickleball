@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 810">
+<meta name="app-build" content="Version 811">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3847,6 +3847,7 @@ button.ti-tile{font:inherit;color:inherit;text-align:left;cursor:pointer;}
 .tr-cat.mine .tr-ck{background:rgba(207,234,92,.25);border-color:transparent;color:var(--ball);}
 .tr-cat-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;}
 .tr-cat-b b{font-size:16px;line-height:1.2;}
+.tr-cat-b b.tr-cat-n{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;}
 .tr-cat-b small{font-size:12.5px;color:var(--muted);}
 .tr-desc{font-size:13.5px;line-height:1.4;color:var(--text);opacity:.88;white-space:pre-line;margin-top:2px;}
 .rc-desc{display:block;font-size:12.5px;line-height:1.35;color:var(--muted);white-space:pre-line;margin-top:3px;}
@@ -19541,7 +19542,25 @@ function tournRegHTML(){
   return trHeroHTML(p) + trStepperHTML(R) + err + trCatsHTML(R, p);
 }
 // Étape 1 : les catégories, à cocher (plusieurs possibles).
+// Nom de catégorie : un petit bout final (« + », « 3.5 ») ne reste jamais seul sur une ligne,
+// et un nom qui dépasse de peu tient sur une ligne en réduisant légèrement la police.
+function trNameGlue(n){ return String(n || '').replace(/\s+(\S{1,4})$/, '\u00a0$1'); }
+function trFitNames(){
+  const els = document.querySelectorAll('.tr-cat-n');
+  for(let i = 0; i < els.length; i++){
+    const b = els[i]; b.style.fontSize = ''; b.style.whiteSpace = '';
+    const fs = parseFloat(getComputedStyle(b).fontSize) || 16, lh = b.getBoundingClientRect().height;
+    if(lh < fs * 1.9) continue;
+    b.style.whiteSpace = 'nowrap';
+    const w = b.scrollWidth, max = b.parentNode.clientWidth;
+    const k = w > 0 ? max / w : 1;
+    if(k >= 0.8){ b.style.fontSize = Math.floor(fs * Math.min(1, k) * 10) / 10 + 'px'; }
+    else b.style.whiteSpace = '';
+  }
+}
+if(typeof window !== 'undefined') window.addEventListener('resize', function(){ if(TREG && TREG.step === 'cats') trFitNames(); });
 function trCatsHTML(R, p){
+  setTimeout(trFitNames, 0);
   const mines = trMines(p), mineIds = mines.map(function(m){ return m.division_id; });
   let lastHead = null;
   const cards = tournSortDivs(p, p.divisions || []).map(function(d){
@@ -19553,7 +19572,7 @@ function trCatsHTML(R, p){
     const tags = [d.period && trNoTimes(p, String(d.period).slice(0, 10)) ? (tournDaysOf(p).length > 1 ? '' : trWhen(p, d)) : tournDaysOf(p).length > 1 && d.period && tournPeriods(p).some(function(x){ return x.key === d.period; }) ? 'Dès ' + trHour(tournPeriodStart(p, d.period)) : trWhen(p, d), d.format === 'rotation' && !tournDivSingles(d) ? 'Inscription individuelle' : ''].filter(Boolean);
     return hd + `<button type="button" class="tr-cat${on ? ' on' : ''}${full ? ' full' : ''}${mine ? ' mine' : ''}" ${mine ? 'disabled' : ''} aria-pressed="${on}" onclick="trToggle('${d.id}')">
       <span class="tr-ck" aria-hidden="true">${mine || on ? '✓' : ''}</span>
-      <span class="tr-cat-b"><b>${escapeHTML(d.name)}</b>${meta && !d.description ? `<small>${escapeHTML(meta)}</small>` : ''}${d.description && on ? `<span class="tr-desc">${escapeHTML(d.description)}</span>` : ''}${tags.length ? `<span class="tr-tags">${tags.map(function(x){ return `<i>${escapeHTML(x)}</i>`; }).join('')}</span>` : ''}</span>
+      <span class="tr-cat-b"><b class="tr-cat-n">${escapeHTML(trNameGlue(d.name))}</b>${meta && !d.description ? `<small>${escapeHTML(meta)}</small>` : ''}${d.description && on ? `<span class="tr-desc">${escapeHTML(d.description)}</span>` : ''}${tags.length ? `<span class="tr-tags">${tags.map(function(x){ return `<i>${escapeHTML(x)}</i>`; }).join('')}</span>` : ''}</span>
       <span class="tr-cat-r">${mine ? '<em class="ok">Déjà inscrit(e)</em>' : full ? '<em class="w">Complet</em><small>liste d\'attente</small>' : `<em>${left} place${left > 1 ? 's' : ''}</em><small>sur ${d.max}</small>`}<span class="tr-bar"><i style="width:${pct}%"></i></span></span>
     </button>`;
   }).join('');
