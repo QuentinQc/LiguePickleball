@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 814">
+<meta name="app-build" content="Version 815">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3937,7 +3937,14 @@ textarea.rg-in{resize:vertical;line-height:1.45;}
 .tr-flt button em{font-style:normal;font-weight:500;color:var(--muted);margin-left:2px;}
 .tr-flt button.on{background:var(--ball);border-color:var(--ball);color:#10261f;}
 .tr-flt button.on em{color:#3d5a18;}
-.tn-flt{margin:12px 0 0;}
+.tn-flt{max-width:560px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;margin:14px 0 0;padding:4px;border-radius:14px;background:rgba(0,0,0,.25);border:1px solid var(--line-soft);}
+.tn-flt button{border:0;border-radius:10px;padding:7px 4px 6px;background:transparent;color:var(--muted);font:600 13px var(--font-body);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0;}
+.tn-flt button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
+.tn-flt button em{font-style:normal;font-size:11px;font-weight:500;opacity:.75;}
+.tn-flt button:hover{color:var(--text);}
+.tn-flt button.on{background:var(--ball);color:var(--court);}
+.tn-flt button.on em{opacity:.8;}
+.tn-flt + .tn-chips{margin-top:10px;}
 .tn-chips .tn-chip-day,.tn-dvs .tn-chip-day{flex:0 0 100%;grid-column:1 / -1;font:600 12px var(--font-display,inherit);letter-spacing:.06em;text-transform:uppercase;color:var(--ball);margin:6px 2px 0;}
 .tr-times-msg{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px;padding:11px 14px;border-radius:14px;background:rgba(207,234,92,.08);border:1px solid rgba(207,234,92,.25);font-size:13.5px;line-height:1.45;}
 .tr-times-msg svg{width:17px;height:17px;flex:none;margin-top:1px;color:var(--ball);}
@@ -15277,7 +15284,7 @@ function tournOrgFilter(t, divs, keepId){
 function tournOrgTypeBarHTML(t){
   if(!tournOrgBarOn(t)) return '';
   const all = tournDivs(t.id), types = trCatTypes({ divisions: all }), f = VIEW.tfType || 'all';
-  return `<div class="tr-flt tn-flt" role="group" aria-label="Filtrer les catégories">${[{ k: 'all', n: 'Toutes', c: all.length }].concat(types).map(function(x){ return `<button type="button" class="${x.k === f ? 'on' : ''}" aria-pressed="${x.k === f}" onclick="VIEW.tfType='${x.k}';try{localStorage.setItem('dk_tftype','${x.k}')}catch(e){};render()">${escapeHTML(x.n)} <em>${x.c}</em></button>`; }).join('')}</div>`;
+  return `<div class="tn-flt" role="group" aria-label="Filtrer les catégories">${[{ k: 'all', n: 'Toutes', c: all.length }].concat(types).map(function(x){ return `<button type="button" class="${x.k === f ? 'on' : ''}" aria-pressed="${x.k === f}" onclick="VIEW.tfType='${x.k}';try{localStorage.setItem('dk_tftype','${x.k}')}catch(e){};render()"><span>${escapeHTML(x.n)}</span><em>${x.c}</em></button>`; }).join('')}</div>`;
 }
 // Rangée de catégories : le jour en intertitre quand il change (tournoi sur plusieurs jours).
 function tournDayChips(t, divs, fn){
@@ -18663,7 +18670,8 @@ function tournTeamsTableHTML(t){
   const match = function(x){ return !q || dupNorm((x.p1_name || '') + ' ' + (x.p2_name || '') + ' ' + (x.p1_email || '') + ' ' + (x.p2_email || '')).indexOf(q) !== -1; };
   const divName = function(id){ const d = (TDIVS || []).find(function(x){ return x.id === id; }); return d ? d.name : ''; };
   const reg = tournTeams(t.id, cur, 'registered').filter(match).sort(function(a, b){ return ((a.seed || 999) - (b.seed || 999)) || String(a.created_at).localeCompare(String(b.created_at)); });
-  const wait = tournTeams(t.id, cur, 'waitlist').filter(match);
+  const okType = cur ? null : tournOrgFilter(t, tournDivs(t.id)).map(function(d){ return d.id; });
+  const wait = tournTeams(t.id, cur, 'waitlist').filter(match).filter(function(x){ return !okType || okType.indexOf(x.division_id) !== -1; });
   const fdate = function(s){ try{ return new Date(s).toLocaleDateString('fr-CA', { day:'numeric', month:'short' }); }catch(e){ return ''; } };
   const row = function(x, i){
     const amt = tournTeamAmt(t, x), o = tournOtherDivs(x), tar = tournTeamTariffTxt(t, x);
@@ -18686,7 +18694,7 @@ function tournTeamsTableHTML(t){
   let table;
   if(cur){ table = reg.length ? block(null, reg, false) : empty; }
   else {
-    const divs = tournDivs(t.id);
+    const divs = tournOrgFilter(t, tournDivs(t.id));
     const blocks = divs.map(function(d){ const l = reg.filter(function(x){ return x.division_id === d.id; }); return (q && !l.length) ? '' : block(d, l, true); }).join('');
     table = blocks || empty;
   }
