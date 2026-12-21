@@ -23,7 +23,7 @@ function priceTxt(pay) {
 }
 function page(p, o) {
   const id = p.id, divs = (o && o.divisions) || p.divisions || [];
-  const when = [dateFr(p.event_date, true), p.end_date && p.end_date !== p.event_date ? 'au ' + dateFr(p.end_date, true) : '', p.start_time ? 'dès ' + hour(p.start_time) : ''].filter(Boolean).join(' ');
+  const when = [dateFr(p.event_date, true), p.end_date && p.end_date !== p.event_date ? 'au ' + dateFr(p.end_date, true) : '', p.start_time && !(p.settings && p.settings.hide_times) ? 'dès ' + hour(p.start_time) : ''].filter(Boolean).join(' ');
   const where = [p.venue, p.address].filter(Boolean).join(', ');
   const cats = divs.map((d) => d.name).join(', ');
   const open = p.status === 'open' && p.reg_open !== false;
