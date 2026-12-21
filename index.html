@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 813">
+<meta name="app-build" content="Version 814">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3905,6 +3905,7 @@ button.ti-tile{font:inherit;color:inherit;text-align:left;cursor:pointer;}
 .rg-hint{font-size:12px;color:var(--muted);margin:6px 0 0;}
 .rg-in{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid var(--line-soft-strong);background:rgba(0,0,0,.18);padding:10px 12px;font:inherit;font-size:14px;color:var(--text);margin:2px 0 6px;}
 textarea.rg-in{resize:vertical;line-height:1.45;}
+.nl-tourn .nl-tbtn{width:100%;margin-top:8px;white-space:normal;line-height:1.25;}
 .tr-hide{margin:2px 0 14px;padding:12px 14px;border-radius:14px;border:1px solid var(--line-soft);background:rgba(255,255,255,.03);}
 .tr-hide > b{display:block;font-size:14px;}
 .tr-hide > small{display:block;color:var(--muted);font-size:12.5px;line-height:1.4;margin:2px 0 6px;}
@@ -10527,6 +10528,7 @@ function navRestoreOnce(){
   else if(Object.keys(view).length) setTimeout(apply, 0);
 }
 function render(){
+  NOLEAGUE_SCREEN = false;
   if(TV_ID){ renderTV(); return; } // écran téléviseur d'un tournoi : rien d'autre à afficher
   // Les panneaux (ligue, Membres…) sont recréés à chaque rendu : on garde leur position de défilement
   // tant qu'on reste sur le même contenu (même ligue et même onglet).
@@ -11601,6 +11603,7 @@ function loginFormInnerHTML(){
     </div>`;
   if(mode === 'signup'){
     const invite = PENDING_CODE ? `<div class="au-note">Lien d'invitation reconnu. Crée simplement ton compte : <b>tu n'auras aucun code à entrer</b>, tout se fait automatiquement.</div>`
+      : TOURN_LINK ? `<div class="au-note">Crée ton compte, puis tu choisiras ta catégorie. <b>Aucun code à entrer.</b></div>`
       : SIGNUP_ORG_NAME ? `<div class="au-note">Organisation : <b>${escapeHTML(SIGNUP_ORG_NAME)}</b></div>`
       : `<div class="au-note">Après ta connexion, entre le code d'invitation de ta ligue ou cherche une ligue près de chez toi.</div>`;
     return `${hero('Bienvenue', 'Crée ton compte en quelques secondes.')}${seg}${invite}
@@ -11623,7 +11626,7 @@ function loginFormInnerHTML(){
 async function auResendConfirmation(){
   const A = auState(); const email = (A.email||'').trim();
   if(!email){ VIEW.error = { text: "Entre ton courriel d'abord." }; render(); return; }
-  const { error } = await sb.auth.resend({ type:'signup', email, options:{ emailRedirectTo: window.location.origin + window.location.pathname } });
+  const { error } = await sb.auth.resend({ type:'signup', email, options:{ emailRedirectTo: authRedirectURL() } });
   if(error){ VIEW.error = authErrorFR(error); VIEW.loginMode = VIEW.loginMode==='sent-signup' ? 'signin' : VIEW.loginMode; render(); return; }
   VIEW.error = null; VIEW.loginMode = 'sent-signup'; VIEW.info = 'Courriel renvoyé ✓'; render();
 }
@@ -11657,7 +11660,7 @@ async function onSignUp(){
   if(!email){ VIEW.error = { text: 'Entre ton courriel.' }; render(); return; }
   if(password.length < 6){ VIEW.error = { text: 'Le mot de passe doit contenir au moins 6 caractères.' }; render(); return; }
   VIEW.error = null; A.busy = true; render();
-  const { data, error } = await sb.auth.signUp({ email, password, options: { data: { display_name: name, organization_id: SIGNUP_ORG_ID || undefined, pending_code: PENDING_CODE || undefined }, emailRedirectTo: window.location.origin + window.location.pathname + (PENDING_CODE ? '?code=' + encodeURIComponent(PENDING_CODE) : '') } });
+  const { data, error } = await sb.auth.signUp({ email, password, options: { data: { display_name: name, organization_id: SIGNUP_ORG_ID || undefined, pending_code: PENDING_CODE || undefined }, emailRedirectTo: authRedirectURL() } });
   A.busy = false;
   if(error){
     const e = authErrorFR(error);
@@ -12018,6 +12021,24 @@ function checkMyJoinRequest(){
     }
   }, function(){});
 }
+// Lien de confirmation du courriel : garde l'invitation et le tournoi, même si le courriel s'ouvre dans un autre navigateur.
+function authRedirectURL(){
+  const q = [];
+  if(PENDING_CODE) q.push('code=' + encodeURIComponent(PENDING_CODE));
+  if(TOURN_LINK) q.push('t=' + encodeURIComponent(TOURN_LINK));
+  return window.location.origin + window.location.pathname + (q.length ? '?' + q.join('&') : '');
+}
+// Compte sans ligue : les tournois ouverts aux inscriptions passent avant les codes de ligue.
+var NOLEAGUE_SCREEN = false;
+function noLeagueTournsHTML(){
+  NOLEAGUE_SCREEN = true;
+  ensureOpenTourns();
+  const list = (OPEN_TOURNS || []).filter(function(o){ return o.reg_open !== false; });
+  if(!list.length) return '';
+  return `<div class="card nl-tourn"><div class="eyebrow">Tournoi</div><h2 style="margin:4px 0 6px;">Tu viens t'inscrire à un tournoi&nbsp;?</h2>
+    <p class="small" style="margin:0 0 12px;">Aucun code n'est nécessaire. Choisis le tournoi pour continuer ton inscription.</p>
+    ${list.map(function(o){ return `<button type="button" class="btn btn-primary nl-tbtn" onclick="openTournRegister('${o.id}')">${escapeHTML(o.name || 'Tournoi')}</button>`; }).join('')}</div>`;
+}
 function renderPending(){
   if(joinPendingInfo()) checkMyJoinRequest();
   // Rattaché à une organisation par son lien, ou demande envoyée par le lien d'une ligue : en attente de l'organisateur.
@@ -12051,7 +12072,7 @@ function renderPending(){
       <button type="button" class="pend-link" onclick="openInviteCodePrompt()">Ton organisateur t'a envoyé un code personnel ? L'entrer</button>
       <button type="button" class="pend-link" onclick="logout()">Déconnexion</button>
     </div>`
-    : `${pushPromoBannerHTML()}${JOIN_REJECTED ? `<div class="card" style="border-color:rgba(255,159,10,.45);"><h2 style="margin-top:0;">Demande non retenue</h2><p class="small">L'organisateur n'a pas pu accepter ta demande d'adhésion pour le moment (ligue complète, par exemple). Tu peux chercher une autre ligue ci-dessous, ou lui écrire directement.</p></div>` : ''}<div class="card">
+    : `${noLeagueTournsHTML()}${pushPromoBannerHTML()}${JOIN_REJECTED ? `<div class="card" style="border-color:rgba(255,159,10,.45);"><h2 style="margin-top:0;">Demande non retenue</h2><p class="small">L'organisateur n'a pas pu accepter ta demande d'adhésion pour le moment (ligue complète, par exemple). Tu peux chercher une autre ligue ci-dessous, ou lui écrire directement.</p></div>` : ''}<div class="card">
       <h2>Compte créé</h2>
       <p class="small">Ton compte (${escapeHTML(SESSION_USER.email||'')}) n'est pas encore associé à une ligue. Si ton organisateur t'a envoyé un lien ou un code d'invitation, utilise-le. Sinon, cherche une ligue et demande à la rejoindre.</p>
       <button class="btn btn-primary" onclick="openInviteCodePrompt()">J'ai un code d'invitation</button>
@@ -20403,7 +20424,7 @@ function ensureOpenTourns(force){
     OPEN_TOURNS = r && !r.error && Array.isArray(r.data) ? r.data : (OPEN_TOURNS || []);
   }).catch(function(){ OPEN_TOURNS = OPEN_TOURNS || []; }).then(function(){
     OPEN_TOURNS_AT = Date.now(); OPEN_TOURNS_LOADING = false;
-    if(!MODAL && (VIEW.ptab === 'tourn' || VIEW.atab === 'tourn') && !appBusyEditing()) render();
+    if(!MODAL && (VIEW.ptab === 'tourn' || VIEW.atab === 'tourn' || NOLEAGUE_SCREEN) && !appBusyEditing()) render();
   });
 }
 function ttDateTile(date){
