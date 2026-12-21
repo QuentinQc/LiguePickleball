@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 811">
+<meta name="app-build" content="Version 812">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3930,6 +3930,12 @@ textarea.rg-in{resize:vertical;line-height:1.45;}
 .tr-pick-t small{display:block;font-size:11.5px;color:var(--muted);margin-top:1px;}
 .tr-pick{display:flex;align-items:center;gap:11px;margin-bottom:12px;border-radius:14px;padding:10px 12px;background:linear-gradient(135deg,rgba(207,234,92,.13),rgba(207,234,92,.03));border:1px solid rgba(207,234,92,.35);}
 .tr-pick-x{width:30px;height:30px;border-radius:50%;border:0;background:rgba(255,255,255,.08);color:var(--muted);font-size:17px;line-height:1;cursor:pointer;flex:0 0 30px;}
+.tr-flt{display:flex;gap:6px;overflow-x:auto;margin:4px -2px 4px;padding:2px 2px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+.tr-flt::-webkit-scrollbar{display:none;}
+.tr-flt button{flex:0 0 auto;border-radius:999px;padding:7px 13px;font:inherit;font-size:13.5px;font-weight:600;border:1px solid var(--line-soft);background:rgba(255,255,255,.03);color:var(--text);cursor:pointer;}
+.tr-flt button em{font-style:normal;font-weight:500;color:var(--muted);margin-left:2px;}
+.tr-flt button.on{background:var(--ball);border-color:var(--ball);color:#10261f;}
+.tr-flt button.on em{color:#3d5a18;}
 .tr-times-msg{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px;padding:11px 14px;border-radius:14px;background:rgba(207,234,92,.08);border:1px solid rgba(207,234,92,.25);font-size:13.5px;line-height:1.45;}
 .tr-times-msg svg{width:17px;height:17px;flex:none;margin-top:1px;color:var(--ball);}
 .tpi .tr-times-msg{margin:10px 0 0;}
@@ -19559,11 +19565,38 @@ function trFitNames(){
   }
 }
 if(typeof window !== 'undefined') window.addEventListener('resize', function(){ if(TREG && TREG.step === 'cats') trFitNames(); });
+// Filtres par type (Homme, Femme, Mixte, Simple, Ouvert) et tri par niveau dans chaque plage horaire.
+var TR_CAT_TYPES = [['H', 'Homme'], ['F', 'Femme'], ['M', 'Mixte'], ['O', 'Ouvert'], ['S', 'Simple']];
+function trCatType(d){ if(tournDivSingles(d)) return 'S'; return d.gender === 'hommes' ? 'H' : d.gender === 'femmes' ? 'F' : d.gender === 'mixte' ? 'M' : 'O'; }
+function trCatTypes(p){
+  const n = {}; (p.divisions || []).forEach(function(d){ const k = trCatType(d); n[k] = (n[k] || 0) + 1; });
+  return TR_CAT_TYPES.filter(function(x){ return n[x[0]]; }).map(function(x){ return { k: x[0], n: x[1], c: n[x[0]] }; });
+}
+function trLevelRank(d){
+  const t = String(d.level || '') + ' ' + String(d.name || ''), m = t.match(/(\d+(?:[.,]\d+)?)/);
+  let v = m ? parseFloat(m[1].replace(',', '.')) : 50;
+  if(/moins/i.test(t)) v -= 0.5; else if(/et plus|\+/.test(t)) v += 0.01;
+  if(d.age || /\d{2}\s*ans/i.test(String(d.name || ''))) v += 100;
+  return v;
+}
+function trSortForPlayer(p, divs){
+  const order = { H: 0, F: 1, M: 2, O: 3, S: 4 };
+  return (divs || []).slice().sort(function(a, b){
+    const ka = tournDivWhenKey(p, a), kb = tournDivWhenKey(p, b);
+    return (ka < kb ? -1 : ka > kb ? 1 : 0) || (order[trCatType(a)] - order[trCatType(b)]) || (trLevelRank(a) - trLevelRank(b)) || String(a.name).localeCompare(String(b.name));
+  });
+}
+function trCatFilter(k){ const R = TREG; if(!R) return; R.catF = k; try{ localStorage.setItem('dk_trcatf', k); }catch(e){} render(); }
 function trCatsHTML(R, p){
+  if(R.catF == null){ try{ R.catF = localStorage.getItem('dk_trcatf') || 'all'; }catch(e){ R.catF = 'all'; } }
   setTimeout(trFitNames, 0);
   const mines = trMines(p), mineIds = mines.map(function(m){ return m.division_id; });
   let lastHead = null;
-  const cards = tournSortDivs(p, p.divisions || []).map(function(d){
+  const types = trCatTypes(p), showF = types.length > 1 && (p.divisions || []).length >= 8;
+  const flt = showF && R.catF && types.some(function(x){ return x.k === R.catF; }) ? R.catF : 'all';
+  const chips = showF ? `<div class="tr-flt" role="group" aria-label="Filtrer les catégories">${[{ k: 'all', n: 'Toutes', c: (p.divisions || []).length }].concat(types).map(function(x){ return `<button type="button" class="${x.k === flt ? 'on' : ''}" aria-pressed="${x.k === flt}" onclick="trCatFilter('${x.k}')">${escapeHTML(x.n)} <em>${x.c}</em></button>`; }).join('')}</div>` : '';
+  const list = trSortForPlayer(p, p.divisions || []).filter(function(d){ return flt === 'all' || trCatType(d) === flt; });
+  const cards = list.map(function(d){
     const head = (function(x){ return x === 'Heure à choisir' ? 'Horaire à venir' : x; })(tournDayHead(p, d)), hd = head && head !== lastHead ? `<div class="tr-day">${escapeHTML(head)}</div>` : '';
     lastHead = head;
     const mine = mineIds.indexOf(d.id) !== -1, on = !!R.sel[d.id], full = d.count >= d.max, left = Math.max(0, d.max - d.count);
@@ -19584,7 +19617,7 @@ function trCatsHTML(R, p){
   return `<p class="tr-lead">${(p.divisions || []).length > 1 ? 'Choisis une ou plusieurs catégories. Tu pourras avoir un partenaire différent dans chacune.' : 'Voici la catégorie offerte.'}</p>
     ${(p.divisions || []).length > 1 ? trMultiInfoHTML(p) : ''}
     ${trTimesMsgHTML(p)}
-    <div class="tr-cats">${cards || '<p class="small">Aucune catégorie pour l\'instant.</p>'}</div>
+    ${chips}<div class="tr-cats">${cards || '<p class="small">Aucune catégorie pour l\'instant.</p>'}</div>
     ${clash.length ? `<div class="tn-min-info" style="margin-top:10px;">${escapeHTML(clash.join(' et '))} se jouent en même temps : c'est permis, mais tu pourrais attendre entre tes matchs.</div>` : ''}
     ${notes}
     ${trRulesCardHTML(p)}
