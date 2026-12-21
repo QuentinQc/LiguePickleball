@@ -172,7 +172,12 @@ async function runTournament(supabase: any, t: any, scheduled: boolean) {
   }
   // 3. Les appareils ouverts se mettent à jour.
   if (called || prepared || results) {
-    try { await supabase.channel('tournament-' + t.id).send({ type: 'broadcast', event: 'saved', payload: {} }); } catch (e) { console.error('diffusion', e); }
+    try {
+      const ch = supabase.channel('tournament-' + t.id);
+      if (typeof ch.httpSend === 'function') await ch.httpSend('saved', {});
+      else await ch.send({ type: 'broadcast', event: 'saved', payload: {} });
+      supabase.removeChannel(ch);
+    } catch (e) { console.error('diffusion', e); }
   }
   return { id: t.id, called, prepared, results };
 }

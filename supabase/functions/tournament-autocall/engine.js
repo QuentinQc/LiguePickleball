@@ -46,7 +46,8 @@ function tournKoRounds(divId){ return tournMatches(divId, 'ko').reduce(function(
 // Phase d'un match pour l'appel automatique : poules, élimination (croisé, quarts, consolante, classement), demi-finales, finales (or, bronze).
 function tournAutoPhase(m){
   const p = m && m.phase;
-  if(p === 'bronze' || p === 'gf') return 'final';
+  // Match de médaille (dont la 3e place du classement complet) : phase « Finales ».
+  if(p === 'bronze' || p === 'gf' || tournIsMedal(m)) return 'final';
   if(p === 'ko'){ const left = tournKoRounds(m.division_id) - m.round; return left <= 0 ? 'final' : left === 1 ? 'semi' : 'ko'; }
   if(p === 'barrage' || p === 'cons' || p === 'place' || p === 'wb' || p === 'lb') return 'ko';
   return 'pool';
