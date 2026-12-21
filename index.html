@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 802">
+<meta name="app-build" content="Version 803">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3848,6 +3848,8 @@ button.ti-tile{font:inherit;color:inherit;text-align:left;cursor:pointer;}
 .tr-cat-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;}
 .tr-cat-b b{font-size:16px;line-height:1.2;}
 .tr-cat-b small{font-size:12.5px;color:var(--muted);}
+.tr-desc{font-size:13.5px;line-height:1.4;color:var(--text);opacity:.88;white-space:pre-line;margin-top:2px;}
+.rc-desc{display:block;font-size:12.5px;line-height:1.35;color:var(--muted);white-space:pre-line;margin-top:3px;}
 .tr-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;}
 .tr-tags i{font-style:normal;font-size:11.5px;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.06);color:var(--text);}
 .tr-tags i:first-child{background:rgba(207,234,92,.12);color:var(--ball);}
@@ -17909,6 +17911,7 @@ function tournDivPageHTML(t){
         ${tournField('Niveau', `<input id="tdLevel" maxlength="20" value="${escapeHTML(v.level || '')}" placeholder="Tous">`)}
         ${tournField('Âge', `<input id="tdAge" maxlength="20" value="${escapeHTML(v.age || '')}" placeholder="Tous">`)}
       </div>
+      ${tournField('Descriptif', `<textarea id="tdDesc" rows="3" maxlength="300" placeholder="Ex. : Pour joueurs constants au fond et à l'aise au filet. Les deux joueurs doivent avoir 60 ans ou plus.">${escapeHTML(v.description || '')}</textarea>`, 'Facultatif. Affiché sous le nom de la catégorie quand le joueur s\'inscrit.')}
       <div class="tdpg-danger"><button type="button" class="tdpg-del" onclick="tournDivDelete('${d.id}')">Supprimer cette catégorie…</button></div>`),
     sec('when', 'Horaire et terrains', `
       ${tournWhenPickHTML(t, d)}
@@ -18111,6 +18114,7 @@ function openTournDivForm(tid, divId){
         ${tournField('Âge', `<input id="tdAge" maxlength="20" value="${escapeHTML(v.age || '')}" placeholder="Tous" oninput="tournDivAutoName()">`)}
       </div>
       ${tournField('Nom', `<input id="tdName" maxlength="60" value="${escapeHTML(v.name || '')}" placeholder="Mixte 3.5" data-auto="${v.name ? '0' : '1'}" oninput="tournDivNameInput(this)">`, 'Proposé selon tes choix. Tu peux le changer.')}
+      ${tournField('Descriptif', `<textarea id="tdDesc" rows="3" maxlength="300" placeholder="Ex. : Pour joueurs constants au fond et à l'aise au filet. Les deux joueurs doivent avoir 60 ans ou plus.">${escapeHTML(v.description || '')}</textarea>`, 'Facultatif. Affiché sous le nom de la catégorie quand le joueur s\'inscrit.')}
       ${tournWhenPickHTML(t, d)}
       ${tournDivMedalCourtsHTML(t, d)}${tournCourts(t || {}).length ? tournField('Jouer sur', tournMulti('tdCourts', tournCourts(t), (d && Array.isArray(d.courts)) ? d.courts : []), 'Choisis des terrains précis seulement pour réserver cette catégorie à ces terrains : ses matchs n\'iront nulle part ailleurs. Dans « Préparer », tu peux ensuite répartir ces terrains entre les poules.') : ''}
     </div>`;
@@ -18344,6 +18348,7 @@ function tournDivRowFromForm(t){
   { const M = parseInt(tfVal('tdMin'), 10) || 0; row.min_matches = M >= 2 && TOURN_MIN_FMTS.indexOf(fmt) !== -1 ? M : null; }
   row.placement = row.placement && tournBronzeAllowed(row);
   row.bronze_match = tournBronzeAllowed(row) && !row.placement && tfVal('tdBronze') === '1';
+  if(document.getElementById('tdDesc')){ const ds = String(tfVal('tdDesc') || '').trim().slice(0, 300); row.description = ds || null; }
   if(document.getElementById('tdGoldC')){ row.gold_court = tfVal('tdGoldC') || null; row.bronze_court = tfVal('tdBronzeC') || null; }
   if(document.getElementById('tdCourts')){ let cs = []; try{ cs = JSON.parse(tfVal('tdCourts') || '[]'); }catch(e){} row.courts = cs.length ? cs : null; }
   if(document.getElementById('tdPeriod')){ tournWhenUpd(); const pk = tfVal('tdPeriod'), inf = pk ? tournKeyInfo(t, pk) : null; row.period = inf ? pk : null; if(inf) VIEW.tdLastWhen = { day: inf.day, time: inf.start }; }
@@ -19248,7 +19253,7 @@ function trCatsHTML(R, p){
     const tags = [tournDaysOf(p).length > 1 && d.period && tournPeriods(p).some(function(x){ return x.key === d.period; }) ? 'Dès ' + trHour(tournPeriodStart(p, d.period)) : trWhen(p, d), TOURN_FMT_SHORT[d.format || 'pools_ko'], tournDivSingles(d) ? 'Simple · un contre un' : d.format === 'rotation' ? 'Inscription individuelle' : 'En équipe de deux'].filter(Boolean);
     return hd + `<button type="button" class="tr-cat${on ? ' on' : ''}${full ? ' full' : ''}${mine ? ' mine' : ''}" ${mine ? 'disabled' : ''} aria-pressed="${on}" onclick="trToggle('${d.id}')">
       <span class="tr-ck" aria-hidden="true">${mine || on ? '✓' : ''}</span>
-      <span class="tr-cat-b"><b>${escapeHTML(d.name)}</b>${meta ? `<small>${escapeHTML(meta)}</small>` : ''}<span class="tr-tags">${tags.map(function(x){ return `<i>${escapeHTML(x)}</i>`; }).join('')}</span></span>
+      <span class="tr-cat-b"><b>${escapeHTML(d.name)}</b>${meta ? `<small>${escapeHTML(meta)}</small>` : ''}${d.description ? `<span class="tr-desc">${escapeHTML(d.description)}</span>` : ''}<span class="tr-tags">${tags.map(function(x){ return `<i>${escapeHTML(x)}</i>`; }).join('')}</span></span>
       <span class="tr-cat-r">${mine ? '<em class="ok">Déjà inscrit(e)</em>' : full ? '<em class="w">Complet</em><small>liste d\'attente</small>' : `<em>${left} place${left > 1 ? 's' : ''}</em><small>sur ${d.max}</small>`}<span class="tr-bar"><i style="width:${pct}%"></i></span></span>
     </button>`;
   }).join('');
@@ -19704,7 +19709,7 @@ function trMinesHTML(p, mines, inPage){
     const tariff = dual && !m.paid ? (function(){ const myM = iAmP1 ? m.member : m.member2; return `<div class="rc-tariff"><span>Ton tarif <b>${myM === true ? 'Membre' : myM === false ? 'Non-membre' : 'À indiquer'}</b></span>${m.tariff_locked ? '<small class="rc-lock">Fixé par le centre</small>' : `<button type="button" class="rc-mini" onclick="tournChangeTariff('${m.id}','${p.id}')">Changer</button>`}</div>`; })() : '';
     const when = trWhen(p, d);
     return `<section class="tr-mine rc">
-      <header class="rc-h"><div class="rc-h-t"><h4>${escapeHTML(d.name || '')}</h4>${when ? `<span>${escapeHTML(when)}</span>` : ''}</div><span class="rc-badge ${badge.c}">${escapeHTML(badge.t)}</span></header>
+      <header class="rc-h"><div class="rc-h-t"><h4>${escapeHTML(d.name || '')}</h4>${when ? `<span>${escapeHTML(when)}</span>` : ''}${d.description ? `<small class="rc-desc">${escapeHTML(d.description)}</small>` : ''}</div><span class="rc-badge ${badge.c}">${escapeHTML(badge.t)}</span></header>
       ${changedBox}
       ${mateRow}
       ${steps.length < 2 ? '' : '<ol class="rc-steps">' + steps.map(function(x){ return `<li class="${x.k}"><i>${x.k === 'done' ? ICO.check : ''}</i><span>${escapeHTML(x.t)}</span></li>`; }).join('') + '</ol>'}
