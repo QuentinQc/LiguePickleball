@@ -3869,11 +3869,6 @@ button.ti-tile{font:inherit;color:inherit;text-align:left;cursor:pointer;}
 .rg-kv dt{color:var(--muted);}.rg-kv dd{margin:0;}.rg-kv small{display:block;color:var(--muted);font-size:13px;}
 .rg-day{margin:0 0 8px;}.rg-day b{display:inline-block;font-size:12px;font-weight:600;color:#10261f;background:var(--ball);border-radius:99px;padding:2px 10px;margin-bottom:4px;}
 .rg-day p{margin:0;font-size:14px;line-height:1.45;}
-.rg-fm{display:grid;grid-template-columns:1fr auto;border:1px solid var(--line-soft);border-radius:12px;overflow:hidden;font-size:14px;}
-.rg-fm span,.rg-fm b{padding:8px 12px;border-top:1px solid var(--line-soft);}
-.rg-fm span:nth-child(1),.rg-fm b:nth-child(2){border-top:0;}
-.rg-fm b{text-align:right;font-weight:600;}
-.rg-grp{font-size:13px;font-weight:600;color:var(--ball);margin:10px 0 6px;}
 .rg-note{font-size:13px;color:var(--muted);margin:8px 0 0;line-height:1.45;}
 .rg-p{font-size:14px;margin:0;}
 .rg-ul{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;}
@@ -19294,35 +19289,6 @@ function tournRulesOf(src){ const x = src && src.settings && src.settings.rules;
 function tournRulesNeed(src){ const x = tournRulesOf(src); return !!(x && x.require); }
 // Les catégories comptées comme complètes (le règlement ne change pas avec les inscriptions).
 function tournRulesDivs(src){ return tournSortDivs(src, (src.divisions || []).map(function(d){ return Object.assign({}, d, { id: null, max_teams: d.max_teams || d.max }); })); }
-function tournRulesFt(f){ return f.bo === 1 ? '1 manche à ' + f.pts : (f.bo === 3 ? '2 de 3' : '3 de 5') + ' à ' + f.pts; }
-function tournRulesFormula(r){
-  // Rien qui dépend du nombre d'inscrits (nombre ou taille des poules, qualifiés) : ça peut changer.
-  const M = r.min_matches ? ' Au moins ' + r.min_matches + ' matchs garantis.' : '';
-  const bronze = !r.min_matches && tournBronzeAllowed(r) && r.bronze_match ? ', avec match de bronze' : '';
-  let s;
-  if(r.format === 'pools_ko') s = 'Poules, puis tableau à élimination' + bronze;
-  else if(r.format === 'pools_de') s = 'Poules, puis ' + (r.de_mode === 'consolation' ? 'tableau avec consolante' : 'double élimination') + bronze;
-  else if(r.format === 'pools_only') s = 'Poules seulement, sans tableau : le classement de la poule est le résultat final';
-  else if(r.format === 'round_robin') s = 'Tous contre tous' + (r.rr_final === 2 ? ', puis finale entre les 2 premiers' : r.rr_final === 3 ? ', puis finale or (1er contre 2e) et bronze (3e contre 4e)' : r.rr_final === 4 ? ', puis demi-finales et finales' : '');
-  else if(r.format === 'double_elim') s = r.de_mode === 'consolation' ? 'Élimination avec consolante' + bronze : 'Double élimination';
-  else s = 'Partenaires qui changent à chaque ronde, classement individuel';
-  return s + '.' + M;
-}
-// Lignes « phase : format » d'une catégorie, et la règle d'écart.
-function tournRulesRows(r){
-  const rows = [], R = r.rounds, same = function(a, b){ return a.bo === b.bo && a.pts === b.pts; };
-  const pools = ['pools_ko', 'pools_de', 'pools_only', 'round_robin', 'rotation'].indexOf(r.format) !== -1;
-  if(pools) rows.push([r.format === 'round_robin' ? 'Tous contre tous' : r.format === 'rotation' ? 'Rondes' : 'Poules', tournRulesFt({ bo: 1, pts: r.pool_points })]);
-  const ko = r.format === 'pools_ko' || r.format === 'pools_de' || r.format === 'double_elim';
-  if(ko){
-    if(same(R.early, R.semi)) rows.push(['Élimination et demi-finales', tournRulesFt(R.semi)]);
-    else { rows.push(['Élimination', tournRulesFt(R.early)]); rows.push(['Demi-finales', tournRulesFt(R.semi)]); }
-  }
-  if(ko || ((r.format === 'round_robin' || r.format === 'rotation') && r.rr_final)) rows.push(['Finales', tournRulesFt(R.final)]);
-  const used = []; [r.pool_points].concat(ko || r.rr_final ? [R.early.pts, R.semi.pts, R.final.pts] : []).forEach(function(p){ if(used.indexOf(p) === -1) used.push(p); });
-  const note = r.win_by2 ? '2 points d\'écart (maximum ' + used.sort(function(a, b){ return b - a; }).map(function(p){ return tournCap(p, r) + ' pour une manche à ' + p; }).join(', ') + ').' : 'Pas d\'écart de 2 points obligatoire.';
-  return { rows: rows, note: note };
-}
 function tournRulesDate(iso){ const d = new Date(String(iso).slice(0, 10) + 'T12:00:00'); return d.toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' }); }
 function tournRulesHTML(src, cfg0){
   const cfg = cfg0 || tournRulesOf(src) || tournRulesDefault(), it = cfg.items || {};
@@ -19347,22 +19313,6 @@ function tournRulesHTML(src, cfg0){
     if(g && g.key === key) g.names.push(d.name); else groups.push({ key: key, names: [d.name], label: key ? tournPeriodLabel(src, key) : 'Horaire à venir' });
   });
   if(divs.length && (groups.length > 1 || groups[0].key)) sec('Horaire', groups.map(function(g){ return `<div class="rg-day"><b>${escapeHTML(g.label)}</b><p>${g.names.map(escapeHTML).join(' · ')}</p></div>`; }).join(''));
-  // 3. Format des matchs : un seul tableau quand toutes les catégories jouent pareil.
-  if(divs.length){
-    const fm = {}, fmOrder = [], fo = {}, foOrder = [];
-    divs.forEach(function(d){
-      const r = tournDivRules(src, d), x = tournRulesRows(r), k = JSON.stringify(x);
-      if(!fm[k]){ fm[k] = { x: x, names: [] }; fmOrder.push(k); } fm[k].names.push(d.name);
-      const f = tournRulesFormula(r);
-      if(!fo[f]){ fo[f] = []; foOrder.push(f); } fo[f].push(d.name);
-    });
-    const tbl = function(x){ return `<div class="rg-fm">${x.rows.map(function(rw){ return `<span>${rw[0]}</span><b>${rw[1]}</b>`; }).join('')}</div><p class="rg-note">${escapeHTML(x.note)}</p>`; };
-    const fmt = fmOrder.length === 1 ? tbl(fm[fmOrder[0]].x) : fmOrder.map(function(k){ return `<div class="rg-grp">${escapeHTML(fm[k].names.join(' · '))}</div>` + tbl(fm[k].x); }).join('');
-    // Formule la plus répandue en dernier (« Les autres catégories »), les exceptions nommées d'abord.
-    const main = foOrder.slice().sort(function(a, b){ return fo[b].length - fo[a].length; })[0];
-    const form = foOrder.filter(function(f){ return f !== main; }).concat([main]).map(function(f){ return `<li>${foOrder.length > 1 ? `<b>${f === main && fo[f].length > 2 ? 'Les autres catégories' : escapeHTML(fo[f].join(' · '))}</b> : ` : ''}${escapeHTML(f)}</li>`; }).join('');
-    sec('Format des matchs', fmt + `<ul class="rg-ul">${form}</ul>`);
-  }
   // 4. Classement en poule (ordre de départage du tournoi).
   if(divs.some(function(d){ return ['pools_ko', 'pools_de', 'pools_only', 'round_robin', 'rotation'].indexOf(d.format || 'pools_ko') !== -1; })){
     const tb = tournTiebreakOrder({ settings: src.settings || {} });
@@ -19398,7 +19348,7 @@ function tournRulesHTML(src, cfg0){
 // Carte « Règlement du tournoi · Lire » (inscription).
 function trRulesCardHTML(p){
   if(!tournRulesOf(p)) return '';
-  return `<button type="button" class="rg-link" onclick="trRules(true)"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/></svg></span><span class="t"><b>Règlement du tournoi</b><small>Horaire, format, équipement, remboursement</small></span><span class="go">Lire ›</span></button>`;
+  return `<button type="button" class="rg-link" onclick="trRules(true)"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/></svg></span><span class="t"><b>Règlement du tournoi</b><small>Horaire, équipement, remboursement</small></span><span class="go">Lire ›</span></button>`;
 }
 function trRules(on){ const R = TREG; if(!R) return; R.rules = !!on; render(); trTop(); }
 function trRulesOk(v){ const R = TREG; if(!R) return; R.rulesOk = !!v; if(v && R.err === 'Coche « J\'ai lu et j\'accepte le règlement ».') R.err = ''; render(); }
@@ -19414,7 +19364,7 @@ function openTournRulesSheet(tid, keep){
   if(!keep || !TRULES || TRULES.tid !== tid){ const cur = t.settings && t.settings.rules; TRULES = Object.assign(tournRulesDefault(), cur && typeof cur === 'object' ? JSON.parse(JSON.stringify(cur)) : {}, { tid: tid }); if(!TRULES.items) TRULES.items = tournRulesDefault().items; }
   const C = TRULES;
   const sw = function(id, on, title, sub){ return `<div class="rg-row"><span class="t">${title}${sub ? `<small>${sub}</small>` : ''}</span><label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span class="switch-slider"></span></label></div>`; };
-  const auto = [['Informations', 'Dates, lieu, date limite, places'], ['Horaire', 'Catégories par jour et par bloc'], ['Format des matchs', 'Points par phase, écart, matchs garantis'], ['Classement en poule', 'Ordre de départage du tournoi'], ['Inscription et paiement', 'Prix, rabais multi-catégories, taxes']];
+  const auto = [['Informations', 'Dates, lieu, date limite, places'], ['Horaire', 'Catégories par jour et par bloc'], ['Classement en poule', 'Ordre de départage du tournoi'], ['Inscription et paiement', 'Prix, rabais multi-catégories, taxes']];
   const html = `<div class="rg-cfg">
     <div class="rg-card">${sw('rgOn', C.on !== false, 'Afficher le règlement aux joueurs', 'Lien « Règlement du tournoi » à l\'inscription')}${sw('rgReq', !!C.require, 'Exiger l\'acceptation', 'Case obligatoire avant de confirmer l\'inscription')}</div>
     <div class="rg-card"><div class="rg-ct">Écrit automatiquement<em>aucune saisie</em></div>
