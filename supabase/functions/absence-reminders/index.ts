@@ -144,9 +144,13 @@ Deno.serve(async (req) => {
       });
 
       const when = days === 1 ? 'demain' : frDate(target);
-      const time = frTime(data.playTime);
+      // Deux plages horaires en vigueur : l'heure dépend du groupe, connue à la publication.
+      const sl = data.slots;
+      const slLive = !!(sl && sl.active && Array.isArray(sl.times) && sl.times.length === 2 && (!sl.from || target >= sl.from));
+      const time = slLive ? '' : frTime(data.playTime);
+      const slTxt = slLive ? ` (${frTime(sl.times[0])} ou ${frTime(sl.times[1])} selon ton groupe)` : '';
       const title = `Rappel : session ${days === 1 ? 'de demain' : 'du ' + frDate(target)}`;
-      const msg = `${data.leagueName ? data.leagueName + ' · ' : ''}Ta session est ${when}${time ? ' à ' + time : ''}. Tu ne pourras pas être là ? Indique ton absence dans Dinkeo dès maintenant.`;
+      const msg = `${data.leagueName ? data.leagueName + ' · ' : ''}Ta session est ${when}${time ? ' à ' + time : ''}${slTxt}. Tu ne pourras pas être là ? Indique ton absence dans Dinkeo dès maintenant.`;
       const url = '/?go=' + encodeURIComponent('league:' + row.league_id);
 
       if (ids.length) {
