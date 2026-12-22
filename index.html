@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 826">
+<meta name="app-build" content="Version 827">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4040,6 +4040,7 @@ textarea.rg-in{resize:vertical;line-height:1.45;}
 .sp-pl.p1{background:rgba(207,234,92,.15);color:var(--ball);} .sp-pl.p2{background:rgba(233,106,60,.16);color:#F4A07F;}
 .sp-slot .ln{flex:1;height:1px;background:var(--line-soft);}
 .sp-note{font-size:12.5px;color:#F2B544;background:rgba(242,181,68,.08);border:1px solid rgba(242,181,68,.35);border-radius:12px;padding:8px 10px;margin:0 0 8px;}
+.sp-reg{margin-top:-2px;}
 .sp-cap{background:rgba(255,255,255,.04);border:1px solid var(--line-soft);border-radius:14px;padding:12px;margin:2px 0 6px;display:grid;grid-template-columns:auto auto 1fr;gap:6px 18px;align-items:center;}
 .sp-cap.over{border-color:rgba(255,122,107,.5);background:rgba(255,122,107,.06);}
 .sp-cap-n b{display:block;font:600 24px var(--font-display, Oswald);line-height:1;}
@@ -21649,7 +21650,7 @@ function lgSections(){
 const LG_PLUS = [['inscriptions','Inscriptions'],['historique','Historique'],['rapports','Rapports'],['reglages','Réglages']];
 // « Prochaine saison » : ligues compétitives seulement (pas récréatif, pas MLP), pour l'équipe.
 function seasonPrepAllowed(){ return !!DATA && !isRecLeague() && DATA.leagueFormat !== 'mlp' && liveIsStaff(); }
-function lgPlus(){ return seasonPrepAllowed() ? [['saison','Prochaine saison']].concat(LG_PLUS) : LG_PLUS; }
+function lgPlus(){ return seasonPrepAllowed() ? [['saison','Prochaine saison']].concat(LG_PLUS.filter(function(x){ return x[0] !== 'inscriptions'; })) : LG_PLUS; }
 // Toutes les sections à plat (menu de gauche sur ordinateur, où « Plus » n'a pas lieu d'être).
 function lgAllSections(){ return lgSections().filter(function(x){ return x[0] !== 'plus'; }).concat(lgPlus()); }
 function lgTabBodyHTML(cur){
@@ -21663,7 +21664,7 @@ function lgTabBodyHTML(cur){
   if(cur === 'joueurs') return adminPlayersSectionHTML();
   if(cur === 'plus') return lgPlusHubHTML();
   const seg = lgPlusSegHTML(cur);
-  if(cur === 'inscriptions') return seg + regTabHTML();
+  if(cur === 'inscriptions') return seasonPrepAllowed() ? seg + seasonTabHTML() : seg + regTabHTML();
   if(cur === 'saison') return seg + seasonTabHTML();
   if(cur === 'historique') return seg + adminHistoryHTML();
   if(cur === 'rapports') return seg + adminReportsSectionHTML();
@@ -21689,8 +21690,8 @@ function lgPlusHubHTML(){
   const rsub = rc && !rc.closed_at ? (function(){ const st = regStats(rc); return st.inn.length + ' réinscrit' + (st.inn.length > 1 ? 's' : '') + ' · ' + st.out.length + ' départ' + (st.out.length > 1 ? 's' : '') + ' · ' + st.none.length + ' sans réponse'; })() : 'Réinscription des joueurs pour la prochaine saison';
   const sp = seasonPrepAllowed() ? seasonState() : null;
   return `<div class="pf-list">
-    ${sp ? row('saison', 'cal', 'Prochaine saison', sp.on ? sp.doneN + ' étape' + (sp.doneN > 1 ? 's' : '') + ' sur 5 terminée' + (sp.doneN > 1 ? 's' : '') + (sp.start ? ' · reprise le ' + lgShortDate(sp.start) : '') : 'Préparer la saison suivante, étape par étape') : ''}
-    ${row('inscriptions', 'joueurs', 'Inscriptions', rsub)}
+    ${sp ? row('saison', 'cal', 'Prochaine saison', sp.on ? sp.doneN + ' étape' + (sp.doneN > 1 ? 's' : '') + ' sur 5 terminée' + (sp.doneN > 1 ? 's' : '') + (rsub ? ' · ' + rsub : '') : 'Inscriptions et préparation de la saison suivante') : ''}
+    ${sp ? '' : row('inscriptions', 'joueurs', 'Inscriptions', rsub)}
     ${row('historique', 'historique', 'Historique', n ? n + ' ' + (n > 1 ? wN + ' terminées' : w1 + ' terminée') : 'Aucune ' + w1 + ' terminée')}
     ${row('rapports', 'rapports', 'Rapports', rec ? 'Présences et liste des joueurs' : 'Bilan, ' + grpWord(true) + ', liste et rapport de session')}
     ${row('reglages', 'reglages', 'Réglages', 'Format, calendrier, inscriptions et règlement')}
@@ -21742,7 +21743,7 @@ function lgHomeHTML(){
   const season = lgSeasonHTML(open), follow = lgFollowHTML();
   let cols;
   const absT = lgAbsTableHTML(open);
-  const resp = seasonCardHTML() + regCardHTML() + annRespCardHTML();
+  const resp = (seasonPrepAllowed() ? seasonCardHTML() : regCardHTML()) + annRespCardHTML();
   if(tonight) cols = `<div class="lgh-stack">${resp}${tonight}${absT}</div><div class="lgh-stack">${season}${follow}</div>`;
   else cols = `<div class="lgh-stack">${resp}${absT}${season}</div><div class="lgh-stack">${follow}</div>`;
   return hero + `<div class="lgh-wrap${tonight ? '' : ' solo'}">${cols}</div>`;
@@ -21876,7 +21877,7 @@ async function regLoad(){
     }
     REG = { at: Date.now(), org: org, list: cs, ans: ans, multi: multi, loading: false };
     const t = VIEW && lgTabOf(VIEW.tab);
-    if((t === 'accueil' || t === 'inscriptions') && !appBusyEditing()) render();
+    if((t === 'accueil' || t === 'inscriptions' || t === 'saison') && !appBusyEditing()) render();
   }catch(e){ REG.loading = false; REG.at = Date.now(); }
 }
 function regEnsure(){ if(REG.org !== CURRENT_ORGANIZATION_ID || Date.now() - REG.at > 60000) setTimeout(regLoad, 0); }
@@ -21953,9 +21954,10 @@ function regStats(c){
 // Rien n'est visible des joueurs tant que la séance n'est pas publiée (les groupes ne se voient qu'à la publication).
 function seasonState(){
   const cfg = DATA.seasonPrep || {};
-  const out = { on: !!cfg.on, start: cfg.start || '', steps: [], checks: [], doneN: 0 };
   regEnsure();
   const c = regForLeague(CURRENT_LEAGUE_ID);
+  const closed = !!(cfg.closedFor && c && cfg.closedFor === c.id);
+  const out = { on: !!(c && !closed) || !!cfg.on, start: cfg.start || '', steps: [], checks: [], doneN: 0 };
   const st = c ? regStats(c) : null;
   out.c = c; out.st = st;
   // 1. Inscriptions
@@ -21987,7 +21989,7 @@ function seasonState(){
   const links = LEAGUE_PLAYER_LINKS || [];
   const unlinked = DATA.players.filter(function(p){ return active(p) && !links.some(function(l){ return l.player_id === p.id; }); });
   const sl = slotsCfg();
-  const firstSess = (DATA.sessions || []).find(function(x){ return x.status === 'open' && (!out.start || x.date >= out.start); }) || null;
+  const firstSess = out.start ? ((DATA.sessions || []).find(function(x){ return x.status === 'open' && x.date >= out.start; }) || null) : null;
   out.unlinked = unlinked; out.firstSess = firstSess;
   const ck = function(state, t, sub, fn, lbl){ out.checks.push({ s: state, t: t, sub: sub || '', fn: fn || '', lbl: lbl || '' }); };
   ck(out.over ? 'ko' : 'ok', out.over ? out.expected + ' joueurs prévus pour ' + out.places + ' places' : out.expected + ' joueurs prévus pour ' + out.places + ' places', out.over ? 'Ajoute ' + out.needG + ' ' + (out.needG > 1 ? grpWord(true) : grpWord()) + ' ou garde ' + out.over + ' nouveau' + (out.over > 1 ? 'x' : '') + ' comme remplaçant' + (out.over > 1 ? 's' : '') : '', 'seasonGo(3)', 'Ajouter');
@@ -21997,7 +21999,8 @@ function seasonState(){
   if(c && newWait.length) ck('ko', newWait.length + ' nouveau' + (newWait.length > 1 ? 'x' : '') + ' confirmé' + (newWait.length > 1 ? 's' : '') + ' pas encore placé' + (newWait.length > 1 ? 's' : ''), newWait.map(function(x){ return x.name; }).join(', '), "setAdminTab('inscriptions')", 'Placer');
   ck(unlinked.length ? 'wa' : 'ok', unlinked.length ? unlinked.length + ' joueur' + (unlinked.length > 1 ? 's' : '') + ' sans compte relié' : 'Tous les joueurs ont un compte relié', unlinked.length ? "Ils ne recevront pas l'avis de leur " + grpWord() + ' · ' + lghNamesP(unlinked) : '', "setAdminTab('joueurs')", 'Voir');
   if(sl) ck(sl.active ? 'ok' : 'wa', sl.active ? 'Deux plages activées' + (sl.from ? ' dès le ' + lgShortDate(sl.from) : '') : 'Deux plages en brouillon', sl.active ? slotsBothTxt(DATA) : 'Elles seront activées au lancement', 'openSlotsSheet()', 'Régler');
-  ck(firstSess ? 'ok' : 'wa', firstSess ? 'Première séance créée : ' + fdl(firstSess.date) : 'Première séance pas encore créée', firstSess ? '' : 'Elle se crée au calendrier de la ligue', '', '');
+  if(!out.start) ck('ko', 'Date de la première séance à choisir', 'À l\'étape Lancement', 'seasonGo(5)', 'Choisir');
+  else ck(firstSess ? 'ok' : 'wa', firstSess ? 'Première séance créée : ' + fdl(firstSess.date) : 'Première séance pas encore créée', firstSess ? '' : 'Elle se crée au calendrier de la ligue', '', '');
   if(c && st && st.none.length && !c.closed_at) ck('wa', st.none.length + ' sans réponse à l\'inscription', lghNamesP(st.none), "setAdminTab('inscriptions')", 'Relancer');
   const ko = out.checks.filter(function(x){ return x.s === 'ko'; }).length, wa = out.checks.filter(function(x){ return x.s === 'wa'; }).length;
   out.ko = ko; out.wa = wa;
@@ -22024,21 +22027,20 @@ function seasonGo(n){
 }
 function seasonCardHTML(){
   if(!seasonPrepAllowed()) return '';
-  const cfg = DATA.seasonPrep || {};
-  if(!cfg.on) return '';
   const S = seasonState();
-  if(S.launched) return '';
+  if(!S.on || S.launched) return '';
+  const st = S.st, n = st ? st.all.length : 0;
   let nxt = S.steps.indexOf('now'); if(nxt < 0) nxt = S.steps.findIndex(function(x){ return x !== 'done'; });
   return lghCard('Prochaine saison', `<div class="ar-prog"><div class="ar-bar"><i style="width:${Math.round(100 * S.doneN / 5)}%"></i></div><span><b>${S.doneN}</b> / 5 étapes</span></div>
-    <div class="ar-sum">${nxt >= 0 ? 'À faire : <b>' + SEASON_STEPS[nxt] + '</b>' + (nxt === 3 && S.ko ? ' (' + S.ko + ' point' + (S.ko > 1 ? 's' : '') + ' à régler)' : '') : 'Tout est prêt'}${S.start ? ' · reprise le ' + escapeHTML(fdl(S.start)) : ''}</div>`,
+    ${st && n ? `<div class="ar-row"><span class="ar-dot c0"></span><span class="ar-c">Inscriptions : oui</span><b>${st.inn.length}</b></div><div class="ar-row"><span class="ar-dot c1"></span><span class="ar-c">Non</span><b>${st.out.length}</b></div><div class="ar-row ar-none"><span class="ar-dot"></span><span class="ar-c">Sans réponse</span><b>${st.none.length}</b></div>${st.newIn.length ? `<div class="ar-row"><span class="ar-dot c3"></span><span class="ar-c">Nouveaux confirmés</span><b>${st.newIn.length}</b></div>` : ''}` : ''}
+    <div class="ar-sum" style="margin-top:8px">${nxt >= 0 ? 'À faire : <b>' + SEASON_STEPS[nxt] + '</b>' + (nxt === 3 && S.ko ? ' (' + S.ko + ' point' + (S.ko > 1 ? 's' : '') + ' à régler)' : '') : 'Tout est prêt'}${S.start ? ' · reprise le ' + escapeHTML(fdl(S.start)) : ''}</div>`,
     lghMore('Ouvrir', "setAdminTab('saison')"), 'sp-card');
 }
 function seasonTabHTML(){
   if(!seasonPrepAllowed()) return '<div class="lgh-empty"><span>Réservé aux ligues compétitives.</span></div>';
   regEnsure();
   if(!REG.at || REG.org !== CURRENT_ORGANIZATION_ID) return `<div class="lgh-empty"><span>Chargement…</span></div>`;
-  const cfg = DATA.seasonPrep || {};
-  if(!cfg.on){
+  if(false){
     return `<div class="sp-wrap"><section class="lgh-card sp-start">
       <div class="sp-t">Préparer la prochaine saison</div>
       <p class="sp-p">Un parcours en 5 étapes : inscriptions, effectif, ${grpWord(true)} et plages, vérification, lancement. Chaque étape montre ce qui reste à faire.</p>
@@ -22056,15 +22058,16 @@ function seasonTabHTML(){
     ${seasonStepperHTML(S)}`;
   // 1
   h += `<section class="lgh-card sp-c ${S.steps[0]}">${head(1, 'Inscriptions')}`;
-  if(!c) h += `<p class="sp-p">Aucune campagne d'inscription pour cette ligue.</p><div class="sp-btns"><button type="button" class="btn btn-primary" onclick="setAdminTab('inscriptions')">Lancer les inscriptions</button></div>`;
+  if(!c) h += `<p class="sp-p">Commence par les inscriptions : tes joueurs réguliers confirment s'ils reviennent, en un geste.</p>`;
   else {
     const n = st.all.length || 1, a = st.inn.length, o = st.out.length, z = st.none.length;
     h += `<div class="sp-bar"><b style="width:${100 * a / n}%;background:var(--ball)"></b><b style="width:${100 * o / n}%;background:#F4A07F"></b><b style="width:${100 * z / n}%;background:rgba(255,255,255,.14)"></b></div>
       <div class="sp-leg"><span><i style="background:var(--ball)"></i>Oui ${a}</span><span><i style="background:#F4A07F"></i>Non ${o}</span><span><i style="background:rgba(255,255,255,.25)"></i>Sans réponse ${z}</span>${st.newIn.length + st.added.length ? `<span><i style="background:#6FA8FF"></i>Nouveaux ${st.added.length}</span>` : ''}</div>
       <p class="sp-p">${c.closed_at ? 'Campagne fermée.' : (c.deadline ? 'Date limite : ' + escapeHTML(regDay(c.deadline)) + '.' : 'Campagne ouverte.')}</p>
-      <div class="sp-btns"><button type="button" class="btn-ghost" onclick="setAdminTab('inscriptions')">Gérer les inscriptions</button></div>`;
+      <div class="sp-btns"><button type="button" class="btn-ghost" onclick="VIEW.spReg=!VIEW.spReg;render()">${VIEW.spReg ? 'Masquer le détail' : 'Détail, relances et liste d\'attente'} ${VIEW.spReg ? '▴' : '▾'}</button></div>`;
   }
   h += `</section>`;
+  if(!c || VIEW.spReg) h += `<div class="sp-reg">${regTabHTML()}</div>`;
   // 2
   h += `<section class="lgh-card sp-c ${S.steps[1]}">${head(2, 'Effectif')}`;
   if(!c) h += `<p class="sp-p">S'affichera quand les inscriptions seront lancées.</p>`;
@@ -22110,7 +22113,7 @@ function seasonTabHTML(){
       <div class="sp-fld"><small>Séance prête</small><b>${fs ? escapeHTML(fdl(fs.date)) + (fs.published ? ' · publiée' : '') : 'Pas encore créée'}</b></div></div>
     <p class="sp-p" style="margin-bottom:4px">Au lancement :</p>
     <ol class="sp-will">${sl && !sl.active ? '<li>Les deux plages horaires sont activées.</li>' : ''}<li>La première séance est publiée.</li><li>Chaque joueur reçoit son ${grpWord()}${sl ? ' et son heure' : ''}.</li></ol>
-    <div class="sp-btns">${S.launched ? `<span class="sp-tag done">Saison lancée</span><button type="button" class="btn-ghost" onclick="seasonEnd()">Fermer le parcours</button>` : `<button type="button" class="btn btn-primary"${can ? '' : ' disabled'} onclick="seasonLaunch()">Lancer la saison</button>${can ? '' : `<span class="sp-p" style="margin:0;align-self:center">${!fs ? 'Crée d\'abord la première séance.' : 'Disponible quand la vérification est complète.'}</span>`}`}</div>
+    <div class="sp-btns">${S.launched ? `<span class="sp-tag done">Saison lancée</span><button type="button" class="btn-ghost" onclick="seasonEnd()">Fermer le parcours</button>` : `<button type="button" class="btn btn-primary"${can ? '' : ' disabled'} onclick="seasonLaunch()">Lancer la saison</button>${can ? '' : `<span class="sp-p" style="margin:0;align-self:center">${!S.start ? 'Choisis d\'abord la date de la première séance.' : !fs ? 'Crée d\'abord la première séance.' : 'Disponible quand la vérification est complète.'}</span>`}`}</div>
   </section>`;
   return h + `</div>`;
 }
@@ -22123,8 +22126,8 @@ function seasonStart(){
   DATA.seasonPrep = { on: true, start: v || '' };
   saveAndRender();
 }
-function seasonSetStart(v){ DATA.seasonPrep = DATA.seasonPrep || { on: true }; DATA.seasonPrep.start = v || ''; saveAndRender(); }
-function seasonEnd(){ showConfirm('Fermer le parcours « Prochaine saison » ? Tu pourras en recommencer un pour la saison suivante.', function(){ delete DATA.seasonPrep; saveAndRender(); setAdminTab('accueil'); }); }
+function seasonSetStart(v){ DATA.seasonPrep = DATA.seasonPrep || {}; DATA.seasonPrep.start = v || ''; saveAndRender(); }
+function seasonEnd(){ showConfirm('Fermer le parcours « Prochaine saison » ? Il reviendra avec la prochaine campagne d\'inscription.', function(){ const c = regForLeague(CURRENT_LEAGUE_ID); DATA.seasonPrep = { closedFor: c ? c.id : '', start: '' }; saveAndRender(); setAdminTab('accueil'); }); }
 function seasonLaunch(){
   const S = seasonState(), fs = S.firstSess;
   if(!fs || fs.published) return;
@@ -23615,6 +23618,8 @@ async function confirmAddFromOrg(){
 }
 function setPlayersSubTab(t){ VIEW.playersSubTab = t; render(); }
 function setAdminTab(t){
+  // Ligue compétitive : les inscriptions vivent dans l'étape 1 de « Prochaine saison ».
+  if(t === 'inscriptions' && seasonPrepAllowed()){ t = 'saison'; VIEW.spReg = true; setTimeout(function(){ const el = document.getElementById('spStep1'); if(el) el.scrollIntoView({ block: 'start' }); }, 80); }
   if(VIEW.adet && VIEW.tab !== t) lgScrollTop();
   VIEW.tab=t;
   if(t==='joueurs' || t==='saison'){
