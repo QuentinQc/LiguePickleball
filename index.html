@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 825">
+<meta name="app-build" content="Version 826">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4039,6 +4039,15 @@ textarea.rg-in{resize:vertical;line-height:1.45;}
 .sp-pl{font-size:11.5px;font-weight:700;border-radius:999px;padding:3px 10px;white-space:nowrap;}
 .sp-pl.p1{background:rgba(207,234,92,.15);color:var(--ball);} .sp-pl.p2{background:rgba(233,106,60,.16);color:#F4A07F;}
 .sp-slot .ln{flex:1;height:1px;background:var(--line-soft);}
+.sp-note{font-size:12.5px;color:#F2B544;background:rgba(242,181,68,.08);border:1px solid rgba(242,181,68,.35);border-radius:12px;padding:8px 10px;margin:0 0 8px;}
+.sp-cap{background:rgba(255,255,255,.04);border:1px solid var(--line-soft);border-radius:14px;padding:12px;margin:2px 0 6px;display:grid;grid-template-columns:auto auto 1fr;gap:6px 18px;align-items:center;}
+.sp-cap.over{border-color:rgba(255,122,107,.5);background:rgba(255,122,107,.06);}
+.sp-cap-n b{display:block;font:600 24px var(--font-display, Oswald);line-height:1;}
+.sp-cap-n span{font-size:11.5px;color:var(--muted);}
+.sp-cap.over .sp-cap-n:first-child b{color:#FF7A6B;}
+.sp-cap-m{font-size:13px;color:var(--muted);} .sp-cap-m b{color:var(--text);}
+.sp-cap .sp-btns{grid-column:1 / -1;}
+@media (max-width:640px){ .sp-cap{grid-template-columns:1fr 1fr;} .sp-cap-m{grid-column:1 / -1;} }
 .sp-gg{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;}
 .sp-gr{background:rgba(255,255,255,.04);border:1px solid var(--line-soft);border-radius:12px;padding:8px 4px;text-align:center;min-width:0;}
 .sp-gr b{display:block;font:600 16px var(--font-display, Oswald);}
@@ -21968,8 +21977,12 @@ function seasonState(){
   const noGroup = DATA.players.filter(function(p){ return active(p) && (!p.groupId || !groupById(p.groupId)); });
   out.groups = groups; out.noGroup = noGroup; out.gMin = gMin; out.gMax = gMax;
   const badG = groups.filter(function(x){ return x.bad; });
-  let s3 = s2 === 'done' ? ((noGroup.length || badG.length) ? 'now' : 'done') : (s2 === 'now' ? 'todo' : 'todo');
-  if(s2 !== 'done' && !noGroup.length && !badG.length) s3 = 'todo';
+  // Capacité : réguliers qui reviennent + nouveaux confirmés, comparés aux places (groupes × maximum).
+  out.places = groups.length * gMax;
+  out.expected = st ? st.inn.length + st.newIn.length : DATA.players.filter(active).length;
+  out.over = Math.max(0, out.expected - out.places);
+  out.needG = out.over ? Math.ceil(out.over / gMax) : 0;
+  let s3 = s2 === 'done' ? ((noGroup.length || badG.length || out.over) ? 'now' : 'done') : 'todo';
   // 4. Vérification
   const links = LEAGUE_PLAYER_LINKS || [];
   const unlinked = DATA.players.filter(function(p){ return active(p) && !links.some(function(l){ return l.player_id === p.id; }); });
@@ -21977,6 +21990,7 @@ function seasonState(){
   const firstSess = (DATA.sessions || []).find(function(x){ return x.status === 'open' && (!out.start || x.date >= out.start); }) || null;
   out.unlinked = unlinked; out.firstSess = firstSess;
   const ck = function(state, t, sub, fn, lbl){ out.checks.push({ s: state, t: t, sub: sub || '', fn: fn || '', lbl: lbl || '' }); };
+  ck(out.over ? 'ko' : 'ok', out.over ? out.expected + ' joueurs prévus pour ' + out.places + ' places' : out.expected + ' joueurs prévus pour ' + out.places + ' places', out.over ? 'Ajoute ' + out.needG + ' ' + (out.needG > 1 ? grpWord(true) : grpWord()) + ' ou garde ' + out.over + ' nouveau' + (out.over > 1 ? 'x' : '') + ' comme remplaçant' + (out.over > 1 ? 's' : '') : '', 'seasonGo(3)', 'Ajouter');
   ck(noGroup.length ? 'ko' : 'ok', noGroup.length ? noGroup.length + ' joueur' + (noGroup.length > 1 ? 's' : '') + ' sans ' + grpWord() : 'Tous les joueurs ont un ' + grpWord(), noGroup.length ? lghNamesP(noGroup) : '', "setAdminTab('groupes')", 'Placer');
   ck(badG.length ? 'ko' : 'ok', badG.length ? badG.length + ' ' + (badG.length > 1 ? grpWord(true) : grpWord()) + ' hors limites' : 'Tous les ' + grpWord(true) + ' ont entre ' + gMin + ' et ' + gMax + ' joueurs', badG.map(function(x){ return x.g.name + ' (' + x.n + ')'; }).join(', '), "setAdminTab('groupes')", 'Régler');
   if(c) ck(outReg.length ? 'ko' : 'ok', outReg.length ? outReg.length + ' refus encore dans les réguliers' : 'Les refus sont traités', outReg.length ? outReg.map(function(x){ return x.name; }).join(', ') : '', "seasonGo(2)", 'Traiter');
@@ -22067,6 +22081,12 @@ function seasonTabHTML(){
   // 3
   const sl = slotsCfg();
   h += `<section class="lgh-card sp-c ${S.steps[2]}">${head(3, grpWord(true).charAt(0).toUpperCase() + grpWord(true).slice(1) + ' et plages')}`;
+  const lastG = S.groups.length ? S.groups[S.groups.length - 1] : null;
+  const curS = currentOpenSession();
+  if(curS && S.start && curS.date < S.start) h += `<div class="sp-note">La séance du ${escapeHTML(fdl(curS.date))} est encore en cours : termine-la avant de déplacer des joueurs, sinon les changements s'appliquent à cette séance.</div>`;
+  h += `<div class="sp-cap${S.over ? ' over' : ''}"><div class="sp-cap-n"><b>${S.expected}</b><span>joueurs prévus</span></div><div class="sp-cap-n"><b>${S.places}</b><span>places · ${S.groups.length} ${grpWord(true)} de ${S.gMax}</span></div>
+    <div class="sp-cap-m">${S.over ? `<b>${S.over} de trop.</b> Ajoute ${S.needG} ${S.needG > 1 ? grpWord(true) : grpWord()} (${S.needG * S.gMax} places) ou garde ${S.over} nouveau${S.over > 1 ? 'x' : ''} comme remplaçant${S.over > 1 ? 's' : ''}.` : (S.places - S.expected >= S.gMax ? `${S.places - S.expected} places libres : un ${grpWord()} pourrait être retiré.` : 'Le nombre de places convient.')}</div>
+    <div class="sp-btns" style="margin-top:8px"><button type="button" class="btn${S.over ? ' btn-primary' : '-ghost'}" onclick="seasonAddGroup()">+ Ajouter un ${grpWord()}</button>${lastG && !lastG.n ? `<button type="button" class="btn-ghost" onclick="deleteGroup('${lastG.g.id}')">Retirer ${escapeHTML(lastG.g.name)} (vide)</button>` : ''}</div></div>`;
   const gcell = function(x){ return `<div class="sp-gr${x.bad ? ' bad' : ''}"><b>${escapeHTML(x.g.name.replace(/^Groupe\s+/i, ''))}</b><small>${x.n} · ${x.n ? x.avg.toFixed(2).replace('.', ',') : '—'}</small></div>`; };
   if(sl){
     [0, 1].forEach(function(i){
@@ -22093,6 +22113,10 @@ function seasonTabHTML(){
     <div class="sp-btns">${S.launched ? `<span class="sp-tag done">Saison lancée</span><button type="button" class="btn-ghost" onclick="seasonEnd()">Fermer le parcours</button>` : `<button type="button" class="btn btn-primary"${can ? '' : ' disabled'} onclick="seasonLaunch()">Lancer la saison</button>${can ? '' : `<span class="sp-p" style="margin:0;align-self:center">${!fs ? 'Crée d\'abord la première séance.' : 'Disponible quand la vérification est complète.'}</span>`}`}</div>
   </section>`;
   return h + `</div>`;
+}
+function seasonAddGroup(){
+  const n = DATA.groups.length + 1;
+  showConfirm(`Ajouter un ${grpWord()} en bas de l'échelle ? La ligue aura ${n} ${grpWord(true)} (${n * (DATA.groupMaxPlayers || 5)} places). Il reste vide jusqu'à ce que tu y places des joueurs.`, function(){ addGroup(); showToast(grpWord(false, true) + ' ajouté'); }, { okLabel: 'Ajouter' });
 }
 function seasonStart(){
   const el = document.getElementById('spStart'); const v = el ? el.value : '';
