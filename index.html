@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 821">
+<meta name="app-build" content="Version 822">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -21814,10 +21814,26 @@ function regLinkFor(pid){
 function regStats(c){
   const ans = REG.ans[c.id] || {}, per = REG.multi[c.id] || {};
   const out = { inn: [], out: [], none: [], all: [] };
+  // Réponses données depuis la liste d'attente (player_id 'wl:<id>') : une fois la personne placée
+  // comme joueur régulier, sa fiche a un autre identifiant. On retrouve sa réponse par compte, sinon par nom.
+  const wlKeys = Object.keys(ans).filter(function(k){ return k.indexOf(CURRENT_LEAGUE_ID + '|wl:') === 0; });
+  const usedWl = {};
+  const nm = function(x){ return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+  const wlFor = function(p, link){
+    const pn = nm(p.name);
+    let k = null;
+    wlKeys.forEach(function(key){
+      if(k || usedWl[key]) return;
+      const r = ans[key];
+      if((link && r.profile_id && r.profile_id === link.profile_id) || (pn && nm(r.name) === pn)) k = key;
+    });
+    if(k) usedWl[k] = true;
+    return k ? ans[k] : null;
+  };
   (DATA.players || []).forEach(function(p){
     const link = regLinkFor(p.id);
     const g = !isRecLeague() && p.groupId ? groupById(p.groupId) : null;
-    const r = ans[CURRENT_LEAGUE_ID + '|' + p.id] || null;
+    const r = ans[CURRENT_LEAGUE_ID + '|' + p.id] || wlFor(p, link);
     const x = { id: p.id, name: playerName(p.id) || p.name || 'Joueur', group: g ? g.name : '', gid: g ? g.id : '', profile: link ? link.profile_id : null,
       nights: link ? (per[link.profile_id] || []).length : 0, row: r };
     out.all.push(x);
@@ -21825,8 +21841,8 @@ function regStats(c){
   });
   // Ajouts manuels depuis la liste d'attente (player_id 'wl:<id>') : ne touchent pas aux groupes actuels.
   out.added = [];
-  Object.keys(ans).forEach(function(k){
-    if(k.indexOf(CURRENT_LEAGUE_ID + '|wl:') !== 0) return;
+  wlKeys.forEach(function(k){
+    if(usedWl[k]) return; // déjà placé comme joueur régulier : compté avec les joueurs
     const r = ans[k];
     out.added.push({ id: r.player_id, wl: r.player_id.slice(3), name: r.name || 'Joueur', group: '', profile: r.profile_id || null, nights: 0, row: r });
   });
