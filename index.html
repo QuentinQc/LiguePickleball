@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 822">
+<meta name="app-build" content="Version 823">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -8389,7 +8389,10 @@ function playerName(id){
     return s ? s.name : 'Remplaçant';
   }
   const p = DATA.players.find(x=>x.id===id);
-  return p ? p.name : '?';
+  if(p) return p.name;
+  // Ancien joueur régulier devenu remplaçant : ses matchs passés gardent son nom.
+  const fs = (DATA.substitutePool||[]).find(x=>x.formerPlayerId===id);
+  return fs ? fs.name : '?';
 }
 function isGuestId(id){ return typeof id === 'string' && id.startsWith('guest::'); }
 function isSubPoolId(id){ return typeof id === 'string' && id.startsWith('sub::'); }
@@ -24402,6 +24405,7 @@ function convertPlayerToSubstitute(pid){
     const newSub = {
       id: uid('sub'),
       name: p.name,
+      formerPlayerId: p.id,
       rating: typeof p.rating === 'number' ? p.rating : RATING_DEFAULT,
       ratingGames: typeof p.ratingGames === 'number' ? p.ratingGames : 0
     };
@@ -24918,8 +24922,26 @@ async function loadAllProfiles(){
     const oc = await sb.from('org_join_codes').select('*');
     ORG_JOIN_CODES = oc.error ? [] : (oc.data || []);
   }catch(e){ ALL_JOIN_REQUESTS = []; ALL_JOIN_CODES = []; }
+  await loadTournAcctEmails();
   await loadWaitlist();
 }
+// Courriels des personnes inscrites à un tournoi de l'organisation : un compte créé pour un tournoi
+// (sans fiche dans une ligue) n'est pas une demande pour rejoindre l'organisation.
+let TOURN_ACCT_EMAILS = {};
+async function loadTournAcctEmails(){
+  try{
+    if(!CURRENT_ORGANIZATION_ID) return;
+    const t = await sb.from('tournaments').select('id').eq('organization_id', CURRENT_ORGANIZATION_ID);
+    const ids = (t.data || []).map(function(x){ return x.id; });
+    if(!ids.length){ TOURN_ACCT_EMAILS = {}; return; }
+    const r = await sb.from('tournament_teams').select('p1_email,p2_email').in('tournament_id', ids);
+    if(r.error) return;
+    const m = {};
+    (r.data || []).forEach(function(x){ [x.p1_email, x.p2_email].forEach(function(e){ if(e) m[String(e).trim().toLowerCase()] = true; }); });
+    TOURN_ACCT_EMAILS = m;
+  }catch(e){}
+}
+function isTournOnlyAcct(p){ return !!(p && p.email && TOURN_ACCT_EMAILS[String(p.email).trim().toLowerCase()]); }
 async function loadAllProfilePlayers(){
   const { data, error } = await sb.from('profile_players').select('*');
   ALL_PROFILE_PLAYERS = error ? [] : (data || []);
@@ -25660,7 +25682,7 @@ function organizationAccountsHTML(){
   const linkedProfileIds = new Set(orgLinks.map(l=>l.profile_id));
   // Administrateurs et organisateurs sans joueur : ils gèrent sans jouer, ce n'est pas une demande à approuver.
   const unlinkedAll = isOrganizerOnly() ? [] : orgProfiles.filter(p=>!linkedProfileIds.has(p.id));
-  const pending = unlinkedAll.filter(p=>!isStaffRole(p.role));
+  const pending = unlinkedAll.filter(p=>!isStaffRole(p.role) && !isTournOnlyAcct(p));
   const staffOnly = unlinkedAll.filter(p=>isStaffRole(p.role));
   const unlinkedPlayersByLeague = (leagueId)=>{
     const bucket = ORG_ROSTER_BY_LEAGUE[leagueId] || { players: [] };
@@ -29379,7 +29401,7 @@ function isStaffRole(role){ return role === 'admin' || role === 'orga'; }
 function approvalsCountForOrg(orgId){
   const ids = new Set(LEAGUES.filter(l=>l.organization_id===orgId && (!isOrganizerOnly() || ORGANIZER_LEAGUES.indexOf(l.id) !== -1)).map(l=>l.id));
   const linked = new Set(ALL_PROFILE_PLAYERS.filter(pp=>ids.has(pp.league_id)).map(pp=>pp.profile_id));
-  const accts = ALL_PROFILES.filter(p=>p.organization_id===orgId && !linked.has(p.id) && !isStaffRole(p.role)).length;
+  const accts = ALL_PROFILES.filter(p=>p.organization_id===orgId && !linked.has(p.id) && !isStaffRole(p.role) && !isTournOnlyAcct(p)).length;
   const reqs = (ALL_JOIN_REQUESTS||[]).filter(r=>r.status==='pending' && ids.has(r.league_id) && r.kind !== 'interest' && !leagueDelegated(r.league_id)).length;
   return accts + reqs;
 }
