@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 828">
+<meta name="app-build" content="Version 829">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -8165,6 +8165,7 @@ async function switchToOrganization(orgId){
   snapshotCurrentLeagueSummary();
   CURRENT_ORGANIZATION_ID = orgId;
   CURRENT_LEAGUE_ID = null;
+  ADMIN_HOME_PRELOADED = false; ADMIN_ORG_PRELOADED = false; ALL_PROFILES = []; // rôles à relire pour ce club
   await loadLeagues();
   const orgLeagues = myOrgLeagues();
   if(orgLeagues.length === 0){
@@ -12593,7 +12594,7 @@ async function openAdminLeague(leagueId, tab){
   const target = LEAGUES.find(l=>l.id===leagueId);
   if(target && target.organization_id && target.organization_id !== CURRENT_ORGANIZATION_ID){
     CURRENT_ORGANIZATION_ID = target.organization_id; // ligue d'une autre de mes organisations
-    ADMIN_ORG_PRELOADED = false;
+    ADMIN_ORG_PRELOADED = false; ADMIN_HOME_PRELOADED = false; ALL_PROFILES = [];
   }
   if(leagueId !== CURRENT_LEAGUE_ID){ await switchToLeague(leagueId); }
   ADMIN_SUMMARY_AT = 0;
@@ -25196,9 +25197,30 @@ function confirmDeleteOrgMember(idx){
 let ALL_JOIN_REQUESTS = [];   // demandes d'adhésion en attente (codes de ligue)
 let ALL_JOIN_CODES = [];       // codes d'adhésion des ligues de l'organisation
 let ORG_JOIN_CODES = [];       // lien d'invitation de l'organisation (un par organisation)
+// Le rôle « admin » vaut pour un club à la fois : dans la liste des comptes, on affiche le rôle
+// de chacun dans le club ouvert, et non celui qu'il a peut-être ailleurs.
+async function applyOrgAdminRoles(){
+  const org = CURRENT_ORGANIZATION_ID;
+  if(!org) return;
+  const { data, error } = await sb.rpc('org_admin_ids', { p_org: org });
+  if(error || !Array.isArray(data) || org !== CURRENT_ORGANIZATION_ID) return; // base pas encore à jour : rôle du compte
+  ALL_PROFILES.forEach(function(p){ p.role = data.indexOf(p.id) !== -1 ? 'admin' : 'player'; });
+}
+// Nommer ou retirer un admin du club ouvert, sans toucher à ses rôles dans les autres clubs.
+async function setOrgAdmin(profileId, on){
+  const r = await sb.rpc('org_set_admin', { p_org: CURRENT_ORGANIZATION_ID, p_profile: profileId, p_admin: !!on });
+  if(r.error && r.error.code === 'PGRST202') return sb.from('profiles').update({ role: on ? 'admin' : 'player' }).eq('id', profileId); // base pas encore à jour
+  return r;
+}
+function orgAdminCount(){
+  const ids = {};
+  (ALL_PROFILES || []).forEach(function(p){ if(p.role === 'admin') ids[p.id] = 1; });
+  return Object.keys(ids).length;
+}
 async function loadAllProfiles(){
   const { data, error } = await sb.from('profiles').select('*').order('created_at', { ascending:true });
   ALL_PROFILES = error ? [] : (data || []);
+  await applyOrgAdminRoles();
   const { data: links, error: err2 } = await sb.from('profile_players').select('*').eq('league_id', CURRENT_LEAGUE_ID);
   LEAGUE_PLAYER_LINKS = err2 ? [] : (links || []);
   try{
@@ -25608,7 +25630,7 @@ function memberAccountSectionHTML(entry, idx, linkedProfile){
   let h = '<div class="pf-list" style="padding:14px;">';
   if(st.key === 'actif'){
     const isAdmin = linkedProfile && linkedProfile.role === 'admin';
-    const admins = ALL_PROFILES.filter(function(p){ return p.organization_id===CURRENT_ORGANIZATION_ID && p.role==='admin'; }).length;
+    const admins = orgAdminCount();
     const orgzLeagues = linkedProfile ? myOrgLeagues().filter(function(l){ return isOrganizerOf(linkedProfile.id, l.id); }) : [];
     const role = isAdmin ? 'admin' : (orgzLeagues.length ? 'orga' : 'membre');
     h += `<p class="small" style="margin:0 0 10px;">${linkedProfile ? escapeHTML(linkedProfile.email || '') : ''}</p>`;
@@ -26004,7 +26026,7 @@ function organizationAccountsHTML(){
         ? !((bucket.substitutePool||[]).some(s=>s.id===x.link.substitute_id))
         : !((bucket.players||[]).some(p=>p.id===x.link.player_id));
     });
-  const adminCount = orgProfiles.filter(p=>p.role==='admin').length;
+  const adminCount = orgAdminCount();
   const roleButton = (pr)=>{
     const isAdmin = pr.role === 'admin';
     const disable = isAdmin && adminCount<=1;
@@ -26146,7 +26168,7 @@ function organizationAccountsHTML(){
 }
 function setAccountRole(profileId, newRole){
   showConfirm(`Confirmer le changement de rôle vers « ${newRole==='admin'?'Admin':'Joueur'} » ?`, async ()=>{
-    const { error } = await sb.from('profiles').update({ role: newRole }).eq('id', profileId);
+    const { error } = await setOrgAdmin(profileId, newRole === 'admin');
     if(error){ showAlert("Erreur : " + error.message); return; }
     await loadAllProfiles();
     if(CURRENT_PROFILE && CURRENT_PROFILE.id === profileId){
@@ -28413,7 +28435,7 @@ function setMemberRole(idx, profileId, target){
         const r = await sb.from('league_organizers').delete().eq('profile_id', profileId).in('league_id', orgIds); if(r.error) throw r.error;
       }
       if((target === 'admin') !== isAdmin){
-        const r = await sb.from('profiles').update({ role: target === 'admin' ? 'admin' : 'player' }).eq('id', profileId); if(r.error) throw r.error;
+        const r = await setOrgAdmin(profileId, target === 'admin'); if(r.error) throw r.error;
       }
     }catch(e){ showAlert('Erreur : ' + (e && e.message || e)); }
     await Promise.all([loadAllProfiles(), loadOrgOrganizers()]);
@@ -28448,7 +28470,7 @@ function openOrganizerLeaguesPopup(idx, profileId, keepAdmin){
       try{
         if(add.length){ const r = await sb.from('league_organizers').insert(add.map(function(id){ return { league_id: id, profile_id: profileId }; })); if(r.error) throw r.error; }
         if(del.length){ const r = await sb.from('league_organizers').delete().eq('profile_id', profileId).in('league_id', del); if(r.error) throw r.error; }
-        if(isAdmin && !keepAdmin){ const r = await sb.from('profiles').update({ role: 'player' }).eq('id', profileId); if(r.error) throw r.error; }
+        if(isAdmin && !keepAdmin){ const r = await setOrgAdmin(profileId, false); if(r.error) throw r.error; }
       }catch(e){ showAlert('Erreur : ' + (e && e.message || e)); }
       await Promise.all([loadAllProfiles(), loadOrgOrganizers()]);
       LEAGUE_ORGZ = { leagueId:null, ids:null };

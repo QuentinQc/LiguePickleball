@@ -51,8 +51,6 @@ function localHour(): number {
 
 async function orgAdminIds(orgId: string): Promise<string[]> {
   const ids = new Set<string>();
-  const { data: a } = await supabase.from('profiles').select('id').eq('role', 'admin').eq('organization_id', orgId);
-  (a || []).forEach((r: Row) => ids.add(r.id));
   const { data: b } = await supabase.from('organization_admins').select('profile_id').eq('organization_id', orgId);
   (b || []).forEach((r: Row) => ids.add(r.profile_id));
   return [...ids];
