@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 828">
+<meta name="app-build" content="Version 829">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -22006,9 +22006,11 @@ function seasonState(){
   out.ko = ko; out.wa = wa;
   const s4 = (s3 === 'done' && !ko) ? 'done' : (s3 === 'done' ? 'now' : 'todo');
   // 5. Lancement
-  const launched = !!(firstSess && firstSess.published);
+  // Lancée = annoncée aux joueurs (groupes encore cachés) ; la publication de la séance vient ensuite.
+  const published = !!(firstSess && firstSess.published);
+  const launched = published || !!(firstSess && cfg.launched === firstSess.date);
   const s5 = launched ? 'done' : (s4 === 'done' ? 'now' : 'todo');
-  out.launched = launched;
+  out.launched = launched; out.published = published;
   out.steps = [s1, s2, s3, s4, s5];
   out.doneN = out.steps.filter(function(x){ return x === 'done'; }).length;
   return out;
@@ -22112,8 +22114,8 @@ function seasonTabHTML(){
     <div class="sp-launch"><div class="sp-fld"><small>Première séance</small><input type="date" value="${escapeHTML(S.start)}" onchange="seasonSetStart(this.value)"></div>
       <div class="sp-fld"><small>Séance prête</small><b>${fs ? escapeHTML(fdl(fs.date)) + (fs.published ? ' · publiée' : '') : 'Pas encore créée'}</b></div></div>
     <p class="sp-p" style="margin-bottom:4px">Au lancement :</p>
-    <ol class="sp-will">${sl && !sl.active ? '<li>Les deux plages horaires sont activées.</li>' : ''}<li>La première séance est publiée.</li><li>Chaque joueur reçoit son ${grpWord()}${sl ? ' et son heure' : ''}.</li></ol>
-    <div class="sp-btns">${S.launched ? `<span class="sp-tag done">Saison lancée</span><button type="button" class="btn-ghost" onclick="seasonEnd()">Fermer le parcours</button>` : `<button type="button" class="btn btn-primary"${can ? '' : ' disabled'} onclick="seasonLaunch()">Lancer la saison</button>${can ? '' : `<span class="sp-p" style="margin:0;align-self:center">${!S.start ? 'Choisis d\'abord la date de la première séance.' : !fs ? 'Crée d\'abord la première séance.' : 'Disponible quand la vérification est complète.'}</span>`}`}</div>
+    <ol class="sp-will">${sl && !sl.active ? '<li>Les deux plages horaires sont activées.</li>' : ''}<li>Les joueurs sont avisés que la saison commence le ${fs ? escapeHTML(fdl(fs.date)) : '…'}.</li><li>Leur ${grpWord()}${sl ? ' et leur heure restent cachés' : ' reste caché'} jusqu'à ce que tu publies la séance.</li></ol>
+    <div class="sp-btns">${S.published ? `<span class="sp-tag done">Saison lancée · séance publiée</span><button type="button" class="btn-ghost" onclick="seasonEnd()">Fermer le parcours</button>` : S.launched ? `<span class="sp-tag done">Saison lancée</span><button type="button" class="btn btn-primary" onclick="seasonPublishFirst()">Publier la séance</button><span class="sp-p" style="margin:0;align-self:center">Les joueurs verront alors leur ${grpWord()}${sl ? ' et leur heure' : ''}.</span>` : `<button type="button" class="btn btn-primary"${can ? '' : ' disabled'} onclick="seasonLaunch()">Lancer la saison</button>${can ? '' : `<span class="sp-p" style="margin:0;align-self:center">${!S.start ? 'Choisis d\'abord la date de la première séance.' : !fs ? 'Crée d\'abord la première séance.' : 'Disponible quand la vérification est complète.'}</span>`}`}</div>
   </section>`;
   return h + `</div>`;
 }
@@ -22130,18 +22132,27 @@ function seasonSetStart(v){ DATA.seasonPrep = DATA.seasonPrep || {}; DATA.season
 function seasonEnd(){ showConfirm('Fermer le parcours « Prochaine saison » ? Il reviendra avec la prochaine campagne d\'inscription.', function(){ const c = regForLeague(CURRENT_LEAGUE_ID); DATA.seasonPrep = { closedFor: c ? c.id : '', start: '' }; saveAndRender(); setAdminTab('accueil'); }); }
 function seasonLaunch(){
   const S = seasonState(), fs = S.firstSess;
-  if(!fs || fs.published) return;
-  if(currentOpenSession() !== fs){ showAlert('La séance du ' + fdl(fs.date) + " n'est pas la séance en cours. Termine d'abord la séance précédente."); return; }
-  const sl = slotsCfg();
-  const go = function(){ onPublishSession(); };
-  if(sl && !sl.active){
-    showConfirm('Activer les deux plages horaires à partir du ' + fdl(fs.date) + ' ? Ensuite, tu confirmeras la publication de la séance.', function(){
+  if(!fs || fs.published || S.launched) return;
+  const sl = slotsCfg(), label = currentLeagueLabel();
+  const body = label + ' — la nouvelle saison commence le ' + fdl(fs.date) + '. Ton ' + grpWord() + (sl ? ' et ton horaire te seront communiqués' : ' te sera communiqué') + ' prochainement.';
+  showConfirm('Lancer la saison ?' + (sl && !sl.active ? ' Les deux plages horaires seront activées à partir du ' + fdl(fs.date) + '.' : '') + ' Les joueurs recevront : « ' + body + ' » Les ' + grpWord(true) + ' restent cachés jusqu\'à la publication de la séance.', function(){
+    if(sl && !sl.active){
       DATA.slots.active = true;
       if(!DATA.slots.from || DATA.slots.from > fs.date) DATA.slots.from = fs.date;
-      slotsRecomputeCourts(); saveAndRender();
-      setTimeout(go, 250);
-    }, { okLabel: 'Activer' });
-  } else go();
+      slotsRecomputeCourts();
+    }
+    DATA.seasonPrep = DATA.seasonPrep || {}; DATA.seasonPrep.launched = fs.date;
+    saveAndRender();
+    if(!DATA.testMode) invokeSendNotification({ league_id: CURRENT_LEAGUE_ID, audience: 'players', category: 'league_sessions',
+      title: 'La nouvelle saison commence', body: body, url: goUrl('league:' + CURRENT_LEAGUE_ID) });
+    showToast('Saison lancée : les joueurs sont avisés');
+  }, { okLabel: 'Lancer' });
+}
+function seasonPublishFirst(){
+  const fs = seasonState().firstSess;
+  if(!fs || fs.published) return;
+  if(currentOpenSession() !== fs){ showAlert('La séance du ' + fdl(fs.date) + " n'est pas la séance en cours. Termine d'abord la séance précédente."); return; }
+  onPublishSession();
 }
 // ---- Carte de l'Accueil de la ligue ----
 function regCardHTML(){
