@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 833">
+<meta name="app-build" content="Version 834">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -4591,6 +4591,28 @@ button.tph-chip{cursor:pointer;}
 .bk-times button:disabled small{color:var(--muted);}
 .bk-times .on{background:var(--ball);border-color:var(--ball);color:#0C2622;}
 .bk-times .on small{color:#0C2622;}
+.bk-times .full:not(.on){opacity:.6;} .bk-times .full:not(.on) small{color:var(--muted);}
+.hs-q{margin-bottom:8px;}
+/* Cours et jeu libre */
+.card.ac-card{display:flex;flex-direction:column;gap:5px;width:100%;text-align:left;font:inherit;color:var(--text);margin-bottom:10px;border-left:4px solid var(--ball);}
+button.ac-card,.ac-tip{cursor:pointer;}
+.card.ac-card.k-cours{border-left-color:#c39bea;} .card.ac-card.k-libre{border-left-color:#62b6e8;} .ac-card.off{opacity:.6;}
+.ac-card small{color:var(--muted);font-size:13.5px;line-height:1.4;}
+.ac-card small.full{color:#FFB74D;}
+.ac-card .btn{margin:0;padding:10px 6px;font-size:14px;}
+.ac-h,.ac-f{display:flex;justify-content:space-between;gap:10px;align-items:center;}
+.ac-h{align-items:flex-start;font-size:17px;} .ac-h b{overflow-wrap:anywhere;min-width:0;} .ac-h strong{color:var(--ball);white-space:nowrap;font-size:15px;}
+.ac-card .pf-chip,.ac-p .pf-chip{flex:none;white-space:nowrap;}
+.ac-t{margin:0 0 6px;font-size:22px;color:var(--text);}
+.card.ac-tip{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;font:inherit;color:var(--text);padding:12px 14px;margin:0 0 12px;}
+.ac-tip small{color:var(--muted);font-size:13.5px;}
+.ac-pr{display:grid;grid-template-columns:1fr 130px;gap:10px;align-items:center;margin-top:6px;}
+.ac-pr input{margin:0;min-width:0;width:100%;box-sizing:border-box;}
+.ac-m{display:flex;border:1px solid var(--line-soft-strong);border-radius:12px;overflow:hidden;flex:none;}
+.ac-m button{border:0;background:none;color:var(--muted);font:inherit;font-size:13.5px;font-weight:600;padding:10px 11px;min-height:44px;cursor:pointer;}
+.ac-m .present{background:var(--ball);color:#0C2622;} .ac-m .absent{background:#8f2f3f;color:#fff;}
+@media (max-width:460px){.ac-p{flex-wrap:wrap;} .ac-p .t{flex:1 0 100%;} .ac-p .ac-m{margin-right:auto;}}
+@media (min-width:1000px){.ac-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;} .ac-grid .card.ac-card{margin:0;} .ac-grid{margin-bottom:12px;}}
 /* Gestion du centre : clients, forfaits, compte */
 .ct-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px;}
 .ct-kpis div{background:var(--court-elevated-2);border:1px solid var(--line-soft);border-radius:14px;padding:10px 12px;min-width:0;}
@@ -6492,6 +6514,8 @@ function sheetModalHTML(){
   if(MODAL.sheet === 'org-horaire') return scheduleSheetHTML();
   if(MODAL.sheet === 'reserver') return bookingSheetHTML();
   if(MODAL.sheet === 'org-centre') return centerSheetHTML();
+  if(MODAL.sheet === 'org-activites') return orgActivitiesSheetHTML();
+  if(MODAL.sheet === 'activites') return activitiesSheetHTML();
   if(MODAL.sheet === 'org-tournoi') return tournSheetHTML();
   if(MODAL.sheet === 'tplayer') return tournPlayerSheetHTML();
   const k = MODAL.sheet;
@@ -11364,7 +11388,7 @@ let PENDING_GO = null, GO_RUNNING = false;
 function goUrl(go){ return '/?go=' + encodeURIComponent(go); }
 function handleGo(go){ PENDING_GO = go; applyPendingGo(); }
 async function applyPendingGo(){
-  if(!PENDING_GO || GO_RUNNING || !SESSION_USER || SESSION_USER.role === 'pending' || !CURRENT_PROFILE || !DATA) return;
+  if(!PENDING_GO || GO_RUNNING || !SESSION_USER || SESSION_USER.role === 'pending' || !CURRENT_PROFILE || (!DATA && !/^(reserv|activite)/.test(String(PENDING_GO)))) return;
   const go = String(PENDING_GO); PENDING_GO = null; GO_RUNNING = true;
   const parts = go.split(':'), k = parts[0], id = parts[1] || null;
   const asAdmin = SESSION_USER.role === 'admin' && !(ADMIN_VIEWING_AS === 'player' || ADMIN_VIEWING_AS === 'substitute');
@@ -11409,6 +11433,18 @@ async function applyPendingGo(){
       if(tournRole(id)){ await loadTournaments(true); }
       if(tournRole(id) && tournById(id)) openTourn(id, tournRole(id) === 'scorer' ? 'direct' : 'inscrits');
       else { MY_TOURNS_AT = 0; ensureMyTourns(); await tournOpenAsPlayer(id); }
+    } else if(k === 'reservations'){
+      MODAL = null; MODAL_UNDER = null;
+      if(!asAdmin && DATA) VIEW = { ptab:'accueil' };
+      ensureBooking(true); render();
+      setTimeout(function(){ const el = document.querySelector('.bk-home'); if(el) el.scrollIntoView({ block:'start', behavior:'smooth' }); }, 700);
+    } else if(k === 'activites' || k === 'activite'){
+      MODAL = null; MODAL_UNDER = null; openActs();
+      if(id){ await actsLoad(); if(actSess(id)) actOpen(id); }
+    } else if(k === 'reserver' && id){
+      MODAL = null; MODAL_UNDER = null;
+      if(!BOOK_ORGS){ const bo = await hsRpc('booking_orgs'); BOOK_ORGS = bo.ok ? bo.data : []; }
+      openBooking(id, { day: parts[2], start: parseInt(parts[3], 10), dur: parseInt(parts[4], 10) });
     } else if(k === 'accueil'){
       MODAL = null; MODAL_UNDER = null;
       if(asAdmin){ VIEW = { atab:'accueil' }; } else { VIEW = { ptab:'accueil' }; }
@@ -21121,6 +21157,7 @@ function deskSideHTML(){
   h += it(orgSheet === 'rapport', 'Rapport', "dkOrg('rapport')", 0, 'rapports');
   if(!isOrganizerOnly()) h += it(orgSheet === 'centre', 'Clients et forfaits', "dkClose();openCenter()", 0, 'joueurs');
   if(!isOrganizerOnly()) h += it(orgSheet === 'horaire', 'Horaire et réservations', "dkClose();openSchedule()", 0, 'cal');
+  if(!isOrganizerOnly()) h += it(orgSheet === 'activites', 'Cours et jeu libre', "dkClose();openActivities()", 0, 'ball');
   if(!isOrganizerOnly()) h += it(ms && ms.sheet === 'venue', 'Lieu et terrains', "dkClose();openVenueEditor()", 0, 'org');
   if(!isOrganizerOnly()) h += it(orgSheet === 'general', 'Paramètres', "dkOrg('general')", 0, 'reglages');
   h += it(home && VIEW.atab === 'comm', 'Communauté', "dkHome('comm')", 0, 'comm');
@@ -21587,6 +21624,7 @@ function adminOrgsHTML(){
       ${orgActionHTML('rapports','Rapport','Qui joue où',`openOrgSheet('rapport')`)}
       ${isOrganizerOnly() ? '' : orgActionHTML('joueurs','Clients et forfaits','Comptes, prix et personnel',`openCenter()`)}
       ${isOrganizerOnly() ? '' : orgActionHTML('cal','Horaire','Terrains et réservations',`openSchedule()`)}
+      ${isOrganizerOnly() ? '' : orgActionHTML('ball','Cours et jeu libre','Places, passes et présences',`openActivities()`)}
       ${isOrganizerOnly() ? '' : orgActionHTML('org','Lieu et terrains','Terrains et plan du centre',`openVenueEditor()`)}
       ${isOrganizerOnly() ? '' : orgActionHTML('reglages','Paramètres','Nom, lien d\'invitation',`openOrgSheet('general')`)}
     </div>${tournOrgsSectionHTML()}`;
@@ -31562,7 +31600,7 @@ function scheduleSheetHTML(){
           ${HS.data && HS.data.setup ? '<button type="button" class="btn btn-secondary" onclick="openBookingSettings()">Réglages</button>' : ''}
           ${ed && HS.data.courts.length ? '<button type="button" class="btn btn-primary" onclick="hsAdd()">+ Ajouter</button>' : ''}</span></div>
         ${HS.err ? `<div class="tt-empty"><b>Horaire indisponible</b><span>${escapeHTML(HS.err)}</span></div><button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="hsLoad()">Réessayer</button>`
-          : !HS.data ? '<p class="small" style="color:var(--muted);">Chargement…</p>' : `<div class="hs-body${HS.loading ? ' busy' : ''}">${hsGridHTML()}</div>`}
+          : !HS.data ? '<p class="small" style="color:var(--muted);">Chargement…</p>' : `<div class="hs-body${HS.loading ? ' busy' : ''}">${(HS.data.queue || []).length ? `<button type="button" class="btn-ghost hs-q" onclick="hsQueue()">${HS.data.queue.length} en attente d'un terrain ce jour-là</button>` : ''}${hsGridHTML()}</div>`}
       </div>
     </div></div>`;
 }
@@ -31573,16 +31611,27 @@ function hsCell(ev, col){
   hsAdd({ courts: [col.getAttribute('data-c')], start: HS.top + Math.floor(y / HS_PX / 30) * 30 });
 }
 function hsOpen(id){
+  const ss = ((HS.data && HS.data.items) || []).find(function(y){ return y.id === id; }); if(ss && ss.session){ openActivities(HS.org, ss.session); return; }
   const x = ((HS.data && HS.data.items) || []).find(function(y){ return y.id === id; }); if(!x) return;
   const c = HS.data.courts.find(function(y){ return y.id === x.court; });
   const mates = x.batch ? HS.data.items.filter(function(y){ return y.batch === x.batch; }).length : 1;
   showContentModal(x.title || hsKind(x.kind), `<p class="small" style="margin:0 0 14px;line-height:1.55;"><b>${escapeHTML(hsKind(x.kind))}</b> · ${escapeHTML(c ? c.name : 'Terrain')}<br>${escapeHTML(hsDayTxt(x.day))}, ${hsTxt(x.start)} à ${hsTxt(x.end)}</p>
-    ${x.players && x.players.length ? `<div class="pf-list" style="margin-bottom:14px;">${x.players.map(function(p){ return `<div class="pf-row ct-led"><span class="t">${escapeHTML(p.name || '')}<small>${BK_ST[p.status] || ''}</small></span>${p.cents ? `<b>${ctMoney(p.cents)}</b>` : ''}</div>`; }).join('')}</div>` : ''}
+    ${x.players && x.players.length ? `<div class="pf-list" style="margin-bottom:14px;">${x.players.map(function(p){ return `<div class="pf-row ct-led"><span class="t">${escapeHTML(p.name || '')}<small>${p.absent ? 'Absent' : BK_ST[p.status] || ''}</small></span>${p.cents ? `<b>${ctMoney(p.cents)}</b>` : ''}${HS.data.edit && p.member && (p.status === 'owner' || p.status === 'accepted') && x.day + 'T' + hsHM(x.start) <= String(HS.data.now) ? `<button type="button" class="btn-ghost" onclick="hsAbsent('${p.id}',${!p.absent})">${p.absent ? 'Présent' : 'Absent'}</button>` : ''}</div>`; }).join('')}</div>` : ''}
     ${!HS.data.edit ? '' : `${x.member ? `<button type="button" class="btn btn-secondary" style="width:100%;margin-bottom:8px;" onclick="openCenter(HS.org,'personnes','${x.member}')">Ouvrir la fiche et le compte</button>` : ''}
     <button type="button" class="btn btn-secondary" style="width:100%;" onclick="hsCancel('${x.id}',false)">${x.kind === 'reservation' ? 'Annuler la réservation' : 'Retirer de ce terrain'}</button>
     ${x.players && x.players.some(function(p){ return p.cents; }) ? `<button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="hsCancel('${x.id}',false,true)">Annuler et garder le montant à payer</button>` : ''}`}
     ${x.batch && HS.data.edit ? `<button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="hsCancel('${x.id}',true)">Retirer toute la série à partir de ce jour${mates > 1 ? ' (' + mates + ' terrains)' : ''}</button>` : ''}`);
 }
+function hsAbsent(id, on){
+  const fee = HS.data.settings.noshow_cents;
+  showConfirm(on ? 'Noter cette personne absente ?' + (fee ? ' ' + ctMoney(fee) + ' de frais iront à son compte.' : '') : 'Retirer cette absence ?' + (fee ? ' Les frais seront annulés.' : ''), async function(){
+    const r = await hsRpc('booking_absent', { p_player: id, p_absent: on });
+    if(!r.ok){ showAlert(hsErr(r)); return; }
+    if(MODAL && MODAL.sheet !== 'org-horaire') closeModal();
+    showToast(on ? 'Absence notée' : 'Absence retirée'); hsLoad();
+  }, { okLabel: on ? 'Noter absent' : 'Retirer', cancelLabel: 'Fermer', safe: true });
+}
+function hsQueue(){ showContentModal("Liste d'attente", `<div class="pf-list">${HS.data.queue.map(function(q){ return `<div class="pf-row ct-led"><span class="t">${escapeHTML(q.name)}<small>${hsTxt(q.start)} à ${hsTxt(q.end)}</small></span></div>`; }).join('')}</div><p class="small ct-help">Dès qu'un terrain se libère à cette heure, ces personnes sont averties. La première qui réserve l'obtient.</p>`); }
 function hsCancel(id, following, keep){
   const paid = HS.data.items.some(function(x){ return x.id === id && x.players && x.players.some(function(p){ return p.cents; }); });
   showConfirm(keep ? 'Annuler cette réservation et laisser le montant au compte ?' : paid ? 'Annuler cette réservation ? Le montant sera crédité au compte.' : following ? 'Retirer cette activité de tous ses terrains, ce jour-là et les suivants ?' : 'Libérer ce terrain à cette heure ?', async function(){
@@ -31609,6 +31658,7 @@ function hsFormHTML(){
   const from = F.kind === 'ligue' ? leagues.map(function(l){ return [l.id, l.name]; }) : F.kind === 'tournoi' ? tours.map(function(t){ return [t.id, t.name]; }) : [];
   return `<div class="hs-form">
     <div class="orgpick-chips">${HS_KINDS.map(function(k){ return `<button type="button" class="orgpick-chip${F.kind === k[0] ? ' active' : ''}" onclick="hsF('kind','${k[0]}')">${k[1]}</button>`; }).join('')}</div>
+    ${F.kind === 'cours' || F.kind === 'libre' ? `<button type="button" class="card ac-tip" onclick="openActivities(HS.org)"><b>Avec inscriptions ?</b><small>Places, prix, liste d'attente et présences se gèrent dans « Cours et jeu libre ».</small></button>` : ''}
     ${from.length ? `<div class="field"><label for="hsFrom">Remplir à partir de</label><select id="hsFrom" onchange="hsPrefill(this.value)"><option value="">Choisir…</option>${from.map(function(x){ return `<option value="${x[0]}"${F.league === x[0] ? ' selected' : ''}>${escapeHTML(x[1] || '')}</option>`; }).join('')}</select></div>` : ''}
     ${F.kind === 'reservation' ? `<div class="field"><label for="hsMember">Client</label><select id="hsMember" onchange="HSF.member=this.value;hsDraw()"><option value="">Sans fiche</option>${(HS.people || []).map(function(p){ return `<option value="${p.id}"${p.id === F.member ? ' selected' : ''}>${escapeHTML(p.name)}</option>`; }).join('')}</select><small class="small ct-help">${F.member ? 'Le prix selon son forfait est porté à son compte.' : "Sans fiche, aucun montant n'est calculé."}</small></div>` : ''}
     ${F.kind === 'reservation' && F.member ? '' : `<div class="field"><label for="hsTitle">${F.kind === 'reservation' ? 'Nom de la personne' : 'Titre (vu par les joueurs)'}</label><input id="hsTitle" maxlength="80" value="${escapeHTML(F.title)}" placeholder="${escapeHTML(F.kind === 'reservation' ? 'ex : réservation prise au téléphone' : hsKind(F.kind))}" oninput="HSF.title=this.value"></div>`}
@@ -31688,6 +31738,10 @@ function bookingSettingsHTML(){
     <div class="field"><label>Qui peut réserver</label><div class="pf-seg"><button type="button" class="${s.who === 'members' ? 'on' : ''}" onclick="BKS.who='members';hsDraw()">Mes membres</button><button type="button" class="${s.who === 'all' ? 'on' : ''}" onclick="BKS.who='all';hsDraw()">Tous les comptes</button></div></div>
     <div class="field"><label>Durées offertes</label><div class="orgpick-chips">${[30,60,90,120].map(function(d){ return `<button type="button" class="orgpick-chip${s.durations.indexOf(d) !== -1 ? ' active' : ''}" onclick="bkDur(${d})">${hsDurTxt(d)}</button>`; }).join('')}</div></div>
     <div class="hs-3">${num('days_ahead', "Jours à l'avance", 1, 60, 'jours')}${num('max_active', 'Maximum', 1, 20, 'à venir par joueur')}${num('cancel_hours', 'Annulation', 0, 72, 'heures avant')}</div>
+    <label class="hs-ck"><input type="checkbox" ${s.no_gaps ? 'checked' : ''} onchange="BKS.no_gaps=this.checked"><span>Éviter les trous trop courts entre deux parties</span></label>
+    <div class="ct-2"><div class="field"><label for="bk_pk">Maximum en pointe</label><input id="bk_pk" type="number" inputmode="numeric" min="1" max="20" placeholder="aucun" value="${s.max_peak_week || ''}" oninput="BKS.max_peak_week=parseInt(this.value,10)||null"><small class="small ct-help">par joueur et par semaine, parties acceptées comprises</small></div>
+      <div class="field"><label for="bk_ns">Frais d'absence ($)</label><input id="bk_ns" inputmode="decimal" value="${escapeHTML(s.ns === undefined ? ctInput(s.noshow_cents) : s.ns)}" oninput="BKS.ns=this.value"><small class="small ct-help">portés au compte quand tu notes une absence</small></div></div>
+    <label class="hs-ck"><input type="checkbox" ${s.noshow_block ? 'checked' : ''} onchange="BKS.noshow_block=this.checked"><span>Bloquer les réservations tant que ces frais sont impayés</span></label>
     <div class="field"><label>Heures d'ouverture</label>${[1,2,3,4,5,6,0].map(function(d){
       const open = s.close_min[d] > s.open_min[d];
       return `<div class="hs-dow"><label class="hs-ck"><input type="checkbox" ${open ? 'checked' : ''} onchange="bkDow(${d},this.checked)"><span>${ST_DAYS[d]}</span></label>${open ? `<input type="time" step="1800" aria-label="Ouverture ${FR_DAYS[d]}" value="${hsHM(s.open_min[d])}" onchange="BKS.open_min[${d}]=hsMin(this.value)"><input type="time" step="1800" aria-label="Fermeture ${FR_DAYS[d]}" value="${s.close_min[d] >= 1440 ? '00:00' : hsHM(s.close_min[d])}" onchange="BKS.close_min[${d}]=hsMin(this.value)||1440">` : '<span class="small" style="color:var(--muted);">Fermé</span>'}</div>`; }).join('')}</div>
@@ -31698,6 +31752,7 @@ function hsDurTxt(d){ return d < 60 ? d + ' min' : Math.floor(d / 60) + ' h' + (
 function bkDur(d){ const i = BKS.durations.indexOf(d); if(i === -1) BKS.durations.push(d); else BKS.durations.splice(i, 1); hsDraw(); }
 function bkDow(d, on){ BKS.open_min[d] = on ? 480 : 0; BKS.close_min[d] = on ? 1320 : 0; hsDraw(); }
 async function bookingSettingsSave(){
+  if(BKS.ns !== undefined){ const c = ctCents(BKS.ns || '0'); if(c === null){ showAlert("Écris les frais d'absence en chiffres, par exemple 10."); return; } BKS.noshow_cents = c; }
   const r = await hsRpc('booking_settings_save', { p_org: HS.org, p: BKS });
   if(!r.ok){ showAlert(hsErr(r)); return; }
   closeModal(); showToast('Réglages enregistrés'); hsLoad();
@@ -31737,7 +31792,9 @@ async function ctPerson(id){
   const r = await hsRpc('center_person', { p_member: id });
   if(CT !== st || !st.person || st.person.id !== id) return;
   if(!r.ok){ st.person = null; ctPaint(); showAlert(hsErr(r)); return; }
-  st.person = r.data; ctPaint();
+  const ex = st.person.extra; st.person = r.data; st.person.extra = ex; ctPaint();
+  const x = await hsRpc('center_person_extra', { p_member: id });
+  if(CT === st && st.person && st.person.id === id && x.ok){ st.person.extra = x.data; ctPaint(); }
 }
 function ctBack(){ CT.person = null; ctPaint(); }
 function ctTab(t){ CT.tab = t; CT.person = null; ctPaint(); }
@@ -31791,6 +31848,7 @@ function ctPersonHTML(){
       <div class="pc-sec">Forfaits</div>${p.memberships.length ? `<div class="pf-list">${p.memberships.map(function(m){ const on = m === cur, off = m.status !== 'active'; return `<div class="pf-row ct-led"><span class="t">${escapeHTML(m.plan)}<small>${ctDate(m.start)}${m.end ? ' au ' + ctDate(m.end) : ', sans échéance'}</small></span><span class="pf-chip ${on ? 'on' : 'acc'}">${off ? 'Annulé' : on ? 'En vigueur' : next.indexOf(m) !== -1 ? 'À venir' : 'Terminé'}</span>${can.refund && !off && (on || next.indexOf(m) !== -1) ? `<button type="button" class="btn-ghost" onclick="ctEndPlan('${m.id}')">Terminer</button>` : ''}</div>`; }).join('')}</div>` : `<p class="small ct-none">${p.plan ? 'Aucun forfait : le tarif « ' + escapeHTML(p.plan) + ' » s\'applique.' : 'Aucun forfait.'}</p>`}
       ${p.family.length || !p.payer ? `<div class="pc-sec">Famille</div>${p.family.length ? `<div class="pf-list">${p.family.map(function(f){ return `<button type="button" class="pf-row" onclick="ctPerson('${f.id}')"><span class="t">${escapeHTML(f.name)}<small>Payé par ${escapeHTML(p.name)}</small></span><span class="ch">›</span></button>`; }).join('')}</div>` : ''}<button type="button" class="btn-ghost ct-add" onclick="ctEdit(false,'${p.id}')">+ Ajouter un membre de la famille</button>` : ''}
       <div class="pc-sec">Réservations</div>${p.bookings.length ? `<div class="pf-list">${p.bookings.slice(0, 10).map(function(b){ return `<div class="pf-row ct-led"><span class="t">${escapeHTML(hsDayTxt(b.day))}<small>${hsTxt(b.start)} à ${hsTxt(b.end)} · ${escapeHTML(b.label.split(',')[0])}${b.owner ? '' : ' · partenaire'}</small></span>${b.status === 'cancelled' ? '<span class="pf-chip acc">Annulée</span>' : ''}</div>`; }).join('')}</div>` : '<p class="small ct-none">Aucune réservation.</p>'}
+      ${ctExtraHTML()}
       ${p.leagues.length ? `<div class="pc-sec">Ligues</div><div class="hs-chips">${p.leagues.map(function(l){ return `<span class="pf-chip acc">${escapeHTML(l)}</span>`; }).join('')}</div>` : ''}
       ${p.notes ? `<div class="pc-sec">Note interne</div><p class="small ct-none">${escapeHTML(p.notes)}</p>` : ''}
     </div></div>`;
@@ -31933,17 +31991,234 @@ function centerSheetHTML(){
       <div class="sheet-body" data-key="centre${CT.person ? '-' + CT.person.id : ''}">${body}</div>
     </div></div>`;
 }
+// ---- Activités avec inscriptions : cours et jeu libre ----
+const AC_KINDS = [['cours','Cours'],['libre','Jeu libre'],['autre','Autre']], AC_PASS = [['tous','Cours et jeu libre'],['cours','Cours seulement'],['libre','Jeu libre seulement']];
+function acLevel(a, b){ const f = function(n){ return Number(n).toFixed(1).replace('.', ','); }; return a && b ? 'Niveau ' + f(a) + ' à ' + f(b) : a ? 'Niveau ' + f(a) + ' et plus' : b ? "Niveau jusqu'à " + f(b) : ''; }
+// Joueur
+let ACTS = null, ACF = 'tous', ACJ = null; // fil, filtre, inscription ouverte
+async function actsLoad(){ const r = await hsRpc('activity_feed'); if(r.ok) ACTS = r.data; else if(!ACTS) ACTS = { sessions: [], passes: [], types: [], err: hsErr(r) }; actsPaint(); }
+function actsPaint(){ document.querySelectorAll('.bk-home').forEach(function(el){ el.innerHTML = bookingHomeInner(); }); if(MODAL && MODAL.sheet === 'activites') renderSheet(); }
+function openActs(kind){ ACF = kind || 'tous'; setModal({ kind:'content', sheet:'activites' }); render(); actsLoad(); }
+function actSess(id){ return ((ACTS && ACTS.sessions) || []).find(function(x){ return x.id === id; }); }
+function actMine(x){ return x.mine.find(function(m){ return m.me; }); }
+function actPrice(x){ return !x.price ? 'Gratuit' : x.pass ? 'Avec ta passe' : ctMoney(x.price); }
+function actPlaces(x){ const n = x.cap - x.n; return n > 0 ? n + ' place' + (n > 1 ? 's' : '') + ' sur ' + x.cap : 'Complet' + (x.wait ? ' · ' + x.wait + ' en attente' : ''); }
+function actChip(m){ return m.status === 'in' ? '<span class="pf-chip on">Inscrit</span>' : `<span class="pf-chip warn">En attente, ${m.pos}${m.pos > 1 ? 'e' : 'er'}</span>`; }
+function actCardHTML(x){
+  const me = actMine(x), full = x.n >= x.cap;
+  return `<button type="button" class="card ac-card k-${x.kind}" onclick="actOpen('${x.id}')"><span class="ac-h"><b>${escapeHTML(x.title)}</b><strong>${actPrice(x)}</strong></span>
+    <small>${hsTxt(x.start)} à ${hsTxt(x.end)}${x.courts ? ' · ' + escapeHTML(x.courts) : ''}${x.coach ? ' · avec ' + escapeHTML(x.coach) : ''}</small>
+    <span class="ac-f"><small class="${full ? 'full' : ''}">${escapeHTML([actPlaces(x), acLevel(x.lmin, x.lmax)].filter(Boolean).join(' · '))}</small>${me ? actChip(me) : !x.open ? `<span class="pf-chip acc">Ouvre le ${ctDate(x.opens)}</span>` : ''}</span></button>`;
+}
+function activitiesSheetHTML(){
+  const all = (ACTS && ACTS.sessions) || [], l = all.filter(function(x){ return ACF === 'tous' || (ACF === 'mes' ? x.mine.length : x.kind === ACF); }), orgs = new Set(all.map(function(x){ return x.org; }));
+  let day = '', h = '';
+  l.forEach(function(x){ if(x.day !== day){ day = x.day; h += `<div class="bk-part">${escapeHTML(hsDayTxt(day))}</div>`; } h += (orgs.size > 1 ? `<p class="small ct-none">${escapeHTML(x.org_name)}</p>` : '') + actCardHTML(x); });
+  const P = ACTS ? ACTS.passes : [], T = ACTS ? ACTS.types : [];
+  return `<div class="chat-overlay" onclick="if(event.target===this && ovDown(this)) closeModal()"><div class="chat-sheet bk-sheet" role="dialog" aria-label="Cours et jeu libre">
+    <div class="chat-head"><div class="chat-head-txt"><div class="chat-head-title">Cours et jeu libre</div></div><button type="button" class="chat-head-btn" onclick="closeModal()" aria-label="Fermer">✕</button></div>
+    <div class="sheet-body" data-key="activites">${!ACTS ? '<p class="small ct-none">Chargement…</p>' : ACTS.err ? `<div class="tt-empty"><b>Activités indisponibles</b><span>${escapeHTML(ACTS.err)}</span></div>` : `
+      <div class="orgpick-chips">${[['tous','Tout'],['cours','Cours'],['libre','Jeu libre'],['mes','Mes inscriptions']].map(function(f){ return `<button type="button" class="orgpick-chip${ACF === f[0] ? ' active' : ''}" onclick="ACF='${f[0]}';actsPaint()">${f[1]}</button>`; }).join('')}</div>
+      ${P.length || T.length ? `<div class="bk-part">Mes passes</div>${P.map(function(p){ return `<div class="tt-mrow bk-row"><span class="tt-mtx"><b>${escapeHTML(p.name)}</b><small>${escapeHTML(p.who)}${p.ends ? " · jusqu'au " + ctDate(p.ends) : ''}</small></span><span class="pf-chip on">${p.left} sur ${p.total}</span></div>`; }).join('')}${T.length ? '<button type="button" class="btn-ghost" onclick="actPasses()">Voir les passes offertes</button>' : ''}` : ''}
+      ${h || `<div class="tt-empty" style="margin-top:14px;"><b>${ACF === 'mes' ? 'Aucune inscription' : 'Rien à venir'}</b><span>${ACF === 'mes' ? 'Tes cours et tes séances apparaîtront ici.' : "Aucune séance n'est prévue pour le moment."}</span></div>`}`}</div></div></div>`;
+}
+function actPasses(){ showContentModal('Passes offertes', function(){ return `<div class="pf-list">${ACTS.types.map(function(t){ return `<div class="pf-row ct-led"><span class="t">${escapeHTML(t.name)}<small>${t.n} séances · ${(AC_PASS.find(function(k){ return k[0] === t.kind; }) || [])[1]}${t.months ? ' · valide ' + t.months + ' mois' : ''}</small></span><button type="button" class="btn-ghost" onclick="actBuy('${t.id}')">Prendre · ${ctMoney(t.cents)}</button></div>`; }).join('')}</div><p class="small ct-help">Le montant va à ton compte et se paie à l'accueil.</p>`; }); }
+function actBuy(id){ const t = ACTS.types.find(function(x){ return x.id === id; }); showConfirm(`Prendre « ${t.name} » et porter ${ctMoney(t.cents)} à ton compte ?`, async function(){ const r = await hsRpc('pass_give', { p_type: id }); if(!r.ok){ showAlert(hsErr(r)); return; } showToast('Passe ajoutée'); actsLoad(); ensureBooking(true); }, { okLabel:'Prendre la passe', cancelLabel:'Pas maintenant', safe:true }); }
+function actOpen(id){ if(!actSess(id)) return; ACJ = { id: id, member: '', pass: true, busy: false }; showContentModal('Séance', actHTML); }
+function actHTML(){
+  const x = actSess(ACJ.id); if(!x) return '<p class="small ct-none">Cette séance n\'est plus offerte.</p>';
+  const a = MY_ACCTS.find(function(y){ return y.org === x.org; }), fam = (a && a.family) || [], free = x.n < x.cap;
+  const cur = x.mine.find(function(m){ return ACJ.member ? m.member === ACJ.member : m.me; }), r = ACTS.rating, off = r && !ACJ.member && ((x.lmin && r < x.lmin) || (x.lmax && r > x.lmax));
+  return `<h3 class="ac-t">${escapeHTML(x.title)}</h3><p class="ct-none">${escapeHTML(hsDayTxt(x.day))}, ${hsTxt(x.start)} à ${hsTxt(x.end)}<br>${escapeHTML([x.courts, x.coach ? 'avec ' + x.coach : '', x.org_name].filter(Boolean).join(' · '))}</p>
+    ${x.details ? `<p style="white-space:pre-line;line-height:1.5;">${escapeHTML(x.details)}</p>` : ''}
+    <div class="bk-price"><div><span>Places</span><span>${actPlaces(x)}</span></div>${acLevel(x.lmin, x.lmax) ? `<div><span>Niveau conseillé</span><span>${acLevel(x.lmin, x.lmax).replace('Niveau ', '')}</span></div>` : ''}<div><span>Prix</span><span>${ACJ.member ? 'Selon son forfait' : x.price ? ctMoney(x.price) : 'Gratuit'}</span></div></div>
+    ${off ? `<p class="small hs-closed" style="margin-top:10px;">Ta cote de ligue est ${Number(r).toFixed(1).replace('.', ',')}. Cette séance vise un autre niveau.</p>` : ''}
+    ${fam.length ? `<div class="bk-part">Pour qui</div><div class="orgpick-chips"><button type="button" class="orgpick-chip${ACJ.member ? '' : ' active'}" onclick="ACJ.member='';hsDraw()">Moi</button>${fam.map(function(f){ return `<button type="button" class="orgpick-chip${ACJ.member === f.id ? ' active' : ''}" onclick="ACJ.member='${f.id}';hsDraw()">${escapeHTML(f.name)}</button>`; }).join('')}</div>` : ''}
+    ${cur ? `<div class="hs-chips" style="margin:14px 0;">${actChip(cur)}${cur.pass ? '<span class="pf-chip acc">Payé avec une passe</span>' : cur.cents ? `<span class="pf-chip acc">${ctMoney(cur.cents)} au compte</span>` : ''}</div>` : ''}
+    ${(!cur || cur.status === 'wait') && x.pass && !ACJ.member ? `<label class="hs-ck" style="margin-top:14px;"><input type="checkbox" ${ACJ.pass ? 'checked' : ''} onchange="ACJ.pass=this.checked;hsDraw()"><span>Utiliser ma passe</span></label>` : ''}
+    ${!cur || (cur.status === 'wait' && free) ? `<button type="button" class="btn btn-primary" style="width:100%;margin-top:14px;" ${x.open ? '' : 'disabled'} onclick="actJoin()">${!x.open ? 'Les inscriptions ouvrent le ' + ctDate(x.opens) : free ? "S'inscrire" + (x.price && !ACJ.member && !(x.pass && ACJ.pass) ? ' · ' + ctMoney(x.price) : '') : "Me mettre sur la liste d'attente"}</button>` : ''}
+    ${cur ? `<button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="actLeave('${cur.id}')">${cur.status === 'in' ? 'Se retirer' : "Quitter la liste d'attente"}</button>` : ''}
+    <p class="small ct-help" style="margin-top:12px;">${!cur && !free ? "Tu ne paies rien tant que tu n'as pas de place. " : ''}${x.price ? (x.cancel_hours ? `Retrait sans frais jusqu'à ${x.cancel_hours} h avant.` : "Retrait sans frais jusqu'au début.") + " Les montants se paient à l'accueil." : ''}</p>`;
+}
+async function actJoin(){
+  if(ACJ.busy) return; ACJ.busy = true;
+  const r = await hsRpc('session_join', { p_session: ACJ.id, p_member: ACJ.member || null, p_pass: ACJ.pass }); ACJ.busy = false;
+  if(!r.ok) showAlert(hsErr(r)); else { closeModal(); showToast(r.data.status === 'wait' ? "Sur la liste d'attente, position " + r.data.pos : r.data.how === 'pass' ? 'Inscrit avec ta passe' : 'Inscription confirmée'); }
+  actsLoad(); ensureBooking(true);
+}
+function actLeave(id){
+  let x = null, m = null; ACTS.sessions.forEach(function(s){ s.mine.forEach(function(y){ if(y.id === id){ x = s; m = y; } }); }); if(!x) return;
+  const late = m.status === 'in' && x.late && (m.cents || m.pass);
+  showConfirm(m.status === 'wait' ? "Quitter la liste d'attente ?" : late ? `Le délai de ${x.cancel_hours} h est passé : ${m.pass ? 'la séance de ta passe est perdue' : ctMoney(m.cents) + ' restent à payer'}. Te retirer quand même et laisser la place ?` : 'Te retirer de cette séance ?', async function(){
+    const r = await hsRpc('session_leave', { p_person: id, p_keep: !!late });
+    if(!r.ok) showAlert(hsErr(r)); else { if(MODAL && !MODAL.sheet && MODAL.title === 'Séance') closeModal(); showToast(m.status === 'wait' ? 'Tu as quitté la liste' : 'Tu es retiré'); }
+    actsLoad(); ensureBooking(true);
+  }, { okLabel: 'Oui, me retirer', cancelLabel: 'Garder', safe: !late });
+}
+// Centre : séances, activités et passes
+let AC = null, ACE = null; // { org, tab, data, can, plans, courts, sess } et formulaire ouvert
+function acPaint(){ if(MODAL && MODAL.sheet === 'org-activites') renderSheet(); else if(MODAL_UNDER && MODAL_UNDER.sheet === 'org-activites') render(); }
+function openActivities(orgId, sess){
+  const org = orgId || CURRENT_ORGANIZATION_ID; if(!org) return;
+  AC = { org: org, tab: 'seances', data: null, can: {}, plans: [], courts: [], sess: sess ? { id: sess, loading: true } : null, err: '' };
+  MODAL = null; MODAL_UNDER = null; setModal({ kind:'content', sheet:'org-activites' }); render(); acLoad(); if(sess) acSess(sess);
+}
+async function acLoad(){
+  const st = AC, t = fmtDate(new Date());
+  const r = await Promise.all([hsRpc('activity_admin', { p_org: st.org }), hsRpc('center_get', { p_org: st.org }), hsRpc('org_schedule', { p_org: st.org, p_from: t, p_to: t })]);
+  if(AC !== st) return;
+  const bad = r.find(function(x){ return !x.ok; });
+  if(bad) st.err = hsErr(bad); else { st.err = ''; st.data = r[0].data; st.name = r[1].data.name; st.can = Object.assign({}, r[1].data.can, { edit: r[2].data.edit, setup: r[2].data.setup }); st.plans = r[1].data.plans.filter(function(p){ return p.active; }); st.courts = r[2].data.courts; }
+  acPaint();
+}
+async function acSess(id){
+  const st = AC; if(!st.sess || st.sess.id !== id){ st.sess = { id: id, loading: true }; acPaint(); }
+  const r = await hsRpc('session_detail', { p_session: id }); if(AC !== st || !st.sess || st.sess.id !== id) return;
+  if(!r.ok){ st.sess = null; acPaint(); showAlert(hsErr(r)); return; }
+  st.sess = r.data; acPaint();
+}
+async function acSend(fn, args, msg, then){
+  if(ACE && ACE.busy) return; const F = ACE; if(F) F.busy = true;
+  const r = await hsRpc(fn, args); if(F) F.busy = false;
+  if(r.data && r.data.conflicts){ F.conf = r.data.conflicts; hsDraw(); return; }
+  if(!r.ok){ showAlert(hsErr(r)); return; }
+  if(MODAL && MODAL.sheet !== 'org-activites') closeModal();
+  if(msg) showToast(msg); if(AC.sess) acSess(AC.sess.id); acLoad(); if(then) then(r.data);
+}
+function acAct(id){ return AC.data.activities.find(function(a){ return a.id === id; }) || {}; }
+function acRowHTML(s, title){ const a = acAct(s.activity), d = title ? '' : hsDayTxt(s.day) + ', '; return `<button type="button" class="pf-row" onclick="acSess('${s.id}')"><span class="t">${escapeHTML(title ? a.title || '' : d + hsTxt(s.start))}<small>${hsTxt(s.start)} à ${hsTxt(s.end)}${s.courts ? ' · ' + escapeHTML(s.courts) : ''}</small></span>${s.wait ? `<span class="pf-chip warn">${s.wait} en attente</span>` : ''}<span class="pf-chip ${s.n >= a.capacity ? 'on' : 'acc'}">${s.n} / ${a.capacity}</span><span class="ch">›</span></button>`; }
+function acSessionsHTML(){
+  const t = fmtDate(new Date()), up = AC.data.sessions.filter(function(s){ return s.day >= t; }), old = AC.data.sessions.filter(function(s){ return s.day < t; }).reverse();
+  let day = '', h = '', open = false;
+  up.slice(0, 60).forEach(function(s){ if(s.day !== day){ day = s.day; h += (open ? '</div>' : '') + `<div class="bk-part">${escapeHTML(hsDayTxt(day))}</div><div class="pf-list ct-list">`; open = true; } h += acRowHTML(s, true); });
+  if(open) h += '</div>';
+  return (h || `<div class="tt-empty"><b>Aucune séance à venir</b><span>${AC.data.activities.length ? "Ouvre une activité pour planifier ses séances." : "Crée d'abord une activité : un cours ou du jeu libre."}</span></div>${AC.can.setup ? `<button type="button" class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="${AC.data.activities.length ? "AC.tab='activites';acPaint()" : 'acEdit()'}">${AC.data.activities.length ? 'Voir les activités' : 'Créer une activité'}</button>` : ''}`)
+    + (old.length ? `<div class="bk-part">14 derniers jours</div><div class="pf-list ct-list">${old.map(function(s){ return `<button type="button" class="pf-row" onclick="acSess('${s.id}')"><span class="t">${escapeHTML(acAct(s.activity).title || '')}<small>${escapeHTML(hsDayTxt(s.day))}, ${hsTxt(s.start)}</small></span><span class="pf-chip acc">${s.n} / ${acAct(s.activity).capacity}</span><span class="ch">›</span></button>`; }).join('')}</div>` : '');
+}
+function acListHTML(){
+  const t = fmtDate(new Date());
+  return `${AC.data.activities.length ? '' : '<p class="small ct-none">Un cours ou une séance de jeu libre a un nombre de places, un prix et une liste d\'attente. Les joueurs s\'inscrivent dans l\'app.</p>'}<div class="ac-grid">${AC.data.activities.map(function(a){
+    const n = AC.data.sessions.filter(function(s){ return s.activity === a.id && s.day >= t; });
+    return `<div class="card ac-card k-${a.kind}${a.active ? '' : ' off'}"><span class="ac-h"><b>${escapeHTML(a.title)}</b><strong>${a.price_cents ? ctMoney(a.price_cents) : 'Gratuit'}</strong></span>
+      <small>${escapeHTML([a.capacity + ' places', acLevel(a.level_min, a.level_max), a.coach ? 'avec ' + a.coach : ''].filter(Boolean).join(' · '))}</small>
+      <small>${n.length ? n.length + ' séance' + (n.length > 1 ? 's' : '') + ' à venir, prochaine : ' + escapeHTML(hsDayTxt(n[0].day)) : 'Aucune séance prévue'}${a.active ? '' : ' · cachée aux joueurs'}</small>
+      <span class="ct-2" style="margin-top:8px;">${AC.can.edit ? `<button type="button" class="btn btn-secondary" onclick="acPlan('${a.id}')">Ajouter des séances</button>` : ''}${AC.can.setup ? `<button type="button" class="btn btn-secondary" onclick="acEdit('${a.id}')">Modifier</button>` : ''}</span></div>`; }).join('')}</div>
+    ${AC.can.setup ? '<button type="button" class="btn btn-primary" style="width:100%;" onclick="acEdit()">+ Nouvelle activité</button>' : ''}`;
+}
+function acPassesHTML(){
+  return `<p class="small ct-none">Une passe se paie une fois et donne plusieurs séances. Dinkeo l'utilise à l'inscription, et rend la séance si le joueur se retire à temps.</p>
+    ${AC.data.types.length ? `<div class="pf-list">${AC.data.types.map(function(t){ return `<button type="button" class="pf-row" ${AC.can.setup ? `onclick="acPassEdit('${t.id}')"` : 'disabled'}><span class="t">${escapeHTML(t.name)}<small>${t.sessions} séances · ${(AC_PASS.find(function(k){ return k[0] === t.kind; }) || [])[1]}${t.months ? ' · ' + t.months + ' mois' : ''}${t.active ? '' : ' · retirée'}</small></span><b>${ctMoney(t.price_cents)}</b><span class="ch">›</span></button>`; }).join('')}</div>` : ''}
+    ${AC.can.setup ? '<button type="button" class="btn btn-secondary" style="width:100%;margin-top:10px;" onclick="acPassEdit()">+ Nouvelle passe</button>' : ''}`;
+}
+// Séance ouverte : inscrits, présences et liste d'attente
+function acSessHTML(){
+  const s = AC.sess; if(s.loading) return '<p class="small ct-none">Chargement…</p>';
+  const inn = s.people.filter(function(p){ return p.status === 'in'; }), w = s.people.filter(function(p){ return p.status === 'wait'; }), here = inn.filter(function(p){ return p.mark === 'present'; }).length, over = s.day < fmtDate(new Date());
+  return `<button type="button" class="btn-ghost ct-back" onclick="AC.sess=null;acPaint()">‹ Toutes les séances</button>
+    <div class="ct-hero"><div class="ct-hero-t"><h2>${escapeHTML(s.title)}</h2><p class="small">${escapeHTML(hsDayTxt(s.day))}, ${hsTxt(s.start)} à ${hsTxt(s.end)}<br>${escapeHTML([s.courts, s.coach].filter(Boolean).join(' · '))}</p></div><div class="ct-sum"><small>Inscrits</small><b>${inn.length} / ${s.cap}</b></div></div>
+    ${s.status !== 'active' ? '<p class="hs-closed">Cette séance est annulée.</p>' : ''}
+    ${s.edit && s.status === 'active' ? `<div class="ct-acts">${over ? '' : '<button type="button" class="btn btn-primary" onclick="acAddP()">+ Inscrire quelqu\'un</button>'}<button type="button" class="btn btn-secondary" onclick="acCancel(false)">Annuler la séance</button>${s.series > 1 ? `<button type="button" class="btn btn-secondary" onclick="acCancel(true)">Annuler la série (${s.series})</button>` : ''}</div>` : ''}
+    <div class="ct-cols"><div><div class="pc-sec">Présences · ${here} sur ${inn.length}</div>${inn.length ? `<div class="pf-list">${inn.map(function(p){ return `<div class="pf-row ct-led ac-p"><span class="t">${escapeHTML(p.name)}<small>${p.pass ? 'Passe' : p.cents ? ctMoney(p.cents) + ' au compte' : ''}</small></span><span class="ac-m">${[['present','Présent'],['absent','Absent']].map(function(k){ return `<button type="button" class="${p.mark === k[0] ? 'on ' + k[0] : ''}" aria-pressed="${p.mark === k[0]}" onclick="acMark('${p.id}','${k[0]}')">${k[1]}</button>`; }).join('')}</span>${s.edit ? `<button type="button" class="btn-ghost" onclick="acOut('${p.id}')" aria-label="Retirer ${escapeHTML(p.name)}">Retirer</button>` : ''}</div>`; }).join('')}</div>` : '<p class="small ct-none">Personne pour le moment.</p>'}</div>
+    <div>${w.length ? `<div class="pc-sec">Liste d'attente · ${w.length}</div><div class="pf-list">${w.map(function(p, i){ return `<div class="pf-row ct-led"><span class="t">${i + 1}. ${escapeHTML(p.name)}</span>${s.edit ? `<button type="button" class="btn-ghost" onclick="acOut('${p.id}')">Retirer</button>` : ''}</div>`; }).join('')}</div>` : ''}</div></div>`;
+}
+async function acMark(id, k){ const p = AC.sess.people.find(function(x){ return x.id === id; }), old = p.mark; p.mark = old === k ? null : k; acPaint(); const r = await hsRpc('session_mark', { p_person: id, p_mark: p.mark }); if(!r.ok){ p.mark = old; acPaint(); showAlert(hsErr(r)); } }
+function acOut(id){
+  const p = AC.sess.people.find(function(x){ return x.id === id; }); ACE = null;
+  if(p.status === 'wait' || !(p.cents || p.pass)){ showConfirm(`Retirer ${p.name} ?`, function(){ acSend('session_leave', { p_person: id }, 'Personne retirée'); }, { okLabel:'Retirer', safe:true }); return; }
+  showContentModal('Retirer ' + p.name, `<p class="ct-none">Que faire ${p.pass ? 'de la séance de sa passe' : 'des ' + ctMoney(p.cents)} ?</p><button type="button" class="btn btn-primary" style="width:100%;" onclick="acSend('session_leave',{p_person:'${id}',p_keep:false},'Personne retirée')">${p.pass ? 'Rendre la séance' : 'Créditer son compte'}</button><button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="acSend('session_leave',{p_person:'${id}',p_keep:true},'Personne retirée')">${p.pass ? 'Ne pas la rendre' : 'Garder le montant à payer'}</button>`);
+}
+function acCancel(all){ ACE = null; showConfirm(all ? 'Annuler cette séance et toutes les suivantes de la série ? Les personnes inscrites sont averties et créditées.' : 'Annuler cette séance ? Les personnes inscrites sont averties et créditées.', function(){ acSend('session_cancel', { p_session: AC.sess.id, p_following: all }, all ? 'Série annulée' : 'Séance annulée', function(){ AC.sess = null; acPaint(); }); }, { okLabel: all ? 'Annuler la série' : 'Annuler la séance', cancelLabel: 'Garder' }); }
+async function acAddP(){
+  ACE = { member: '', pass: true }; showContentModal('Inscrire quelqu\'un', acAddHTML);
+  if(!AC.people){ const st = AC, r = await hsRpc('center_people_list', { p_org: st.org }); if(AC !== st) return; st.people = r.ok ? r.data.people : []; if(ACE) hsDraw(); }
+}
+function acAddHTML(){
+  const on = AC.sess.people.filter(function(p){ return p.status === 'in'; }).map(function(p){ return p.member; });
+  return `<div class="hs-form"><div class="field"><label for="acWho">Personne</label><select id="acWho" onchange="ACE.member=this.value"><option value="">${AC.people ? 'Choisir…' : 'Chargement…'}</option>${(AC.people || []).filter(function(p){ return on.indexOf(p.id) === -1; }).map(function(p){ return `<option value="${p.id}"${p.id === ACE.member ? ' selected' : ''}>${escapeHTML(p.name)}</option>`; }).join('')}</select></div>
+    ${ac_ck('pass', 'Utiliser sa passe, si elle en a une')}<p class="small ct-help">${on.length >= AC.sess.cap ? "La séance est complète : la personne ira sur la liste d'attente." : 'Le prix selon son forfait est porté à son compte.'}</p>
+    <button type="button" class="btn btn-primary" style="width:100%;" onclick="acAddSave()">Inscrire</button></div>`;
+}
+function acAddSave(){ if(!ACE.member){ showAlert('Choisis une personne.'); return; } acSend('session_join', { p_session: AC.sess.id, p_member: ACE.member, p_pass: ACE.pass }, 'Inscription ajoutée'); }
+// Formulaires
+function acF(k, label, attrs, help){ return `<div class="field"><label for="ac_${k}">${label}</label><input id="ac_${k}" value="${escapeHTML(ACE[k])}" ${attrs || ''} oninput="ACE.${k}=this.value">${help ? `<small class="small ct-help">${help}</small>` : ''}</div>`; }
+function ac_ck(k, label){ return `<label class="hs-ck"><input type="checkbox" ${ACE[k] ? 'checked' : ''} onchange="ACE.${k}=this.checked"><span>${label}</span></label>`; }
+function acChips(k, list){ return `<div class="orgpick-chips">${list.map(function(x){ return `<button type="button" class="orgpick-chip${ACE[k] === x[0] ? ' active' : ''}" onclick="ACE.${k}='${x[0]}';hsDraw()">${x[1]}</button>`; }).join('')}</div>`; }
+function acNum(v, dec){ const s = String(v).trim().replace(',', '.'); return s === '' ? null : (dec ? /^\d(\.\d{1,2})?$/ : /^\d+$/).test(s) ? Number(s) : NaN; }
+function acEdit(id){
+  const a = id ? acAct(id) : { kind:'cours', title:'', details:'', coach:'', capacity:8, price_cents:0, prices:{}, open_members:null, open_all:null, auto_hours:12, cancel_hours:12, active:true }, v = function(x){ return x === null || x === undefined ? '' : String(x).replace('.', ','); };
+  ACE = { id: id || null, kind: a.kind, title: a.title, details: a.details || '', coach: a.coach || '', cap: v(a.capacity), price: ctInput(a.price_cents), lmin: v(a.level_min), lmax: v(a.level_max), om: v(a.open_members), oa: v(a.open_all), auto: v(a.auto_hours), cancel: v(a.cancel_hours), active: a.active, prices: {} };
+  AC.plans.forEach(function(p){ ACE.prices[p.id] = a.prices[p.id] === undefined ? '' : ctInput(a.prices[p.id]); });
+  showContentModal(id ? "Modifier l'activité" : 'Nouvelle activité', acEditHTML);
+}
+function acEditHTML(){
+  return `<div class="hs-form">${acChips('kind', AC_KINDS)}${acF('title', 'Titre', 'maxlength="80" placeholder="ex : Initiation, 4 joueurs par terrain"')}
+    <div class="field"><label for="ac_details">Description</label><textarea id="ac_details" rows="2" maxlength="600" oninput="ACE.details=this.value">${escapeHTML(ACE.details)}</textarea></div>
+    <div class="ct-2">${acF('cap', 'Places', 'inputmode="numeric"')}${acF('coach', 'Instructeur', 'maxlength="80"')}</div>
+    ${acF('price', 'Prix par séance ($)', 'inputmode="decimal"', '0 si c\'est gratuit')}
+    ${AC.plans.length ? `<div class="field"><label>Prix selon le forfait ($)</label>${AC.plans.map(function(p){ return `<div class="ac-pr"><span>${escapeHTML(p.name)}</span><input aria-label="Prix pour ${escapeHTML(p.name)}" inputmode="decimal" placeholder="même prix" value="${escapeHTML(ACE.prices[p.id])}" oninput="ACE.prices['${p.id}']=this.value"></div>`; }).join('')}</div>` : ''}
+    <div class="ct-2">${acF('lmin', 'Niveau minimum', 'inputmode="decimal" placeholder="ex : 3,0"')}${acF('lmax', 'Niveau maximum', 'inputmode="decimal" placeholder="ex : 3,5"')}</div>
+    <div class="bk-part" style="margin:4px 0 0;">Inscriptions</div>
+    <div class="ct-2">${acF('om', 'Avec forfait', 'inputmode="numeric" placeholder="tout de suite"', "Jours avant la séance où l'inscription ouvre")}${acF('oa', 'Pour les autres', 'inputmode="numeric" placeholder="tout de suite"', "Mets moins de jours pour donner la priorité aux membres")}</div>
+    <div class="ct-2">${acF('cancel', 'Retrait sans frais', 'inputmode="numeric"', 'heures avant')}${acF('auto', 'Place donnée au premier en attente', 'inputmode="numeric"', "jusqu'à ce nombre d'heures avant ; ensuite, tous sont avertis")}</div>
+    ${ACE.id ? ac_ck('active', 'Visible pour les joueurs') : ''}
+    <button type="button" class="btn btn-primary" style="width:100%;" onclick="acSave()">${ACE.id ? 'Enregistrer' : 'Créer et planifier'}</button></div>`;
+}
+function acSave(){
+  const F = ACE, n = { capacity: acNum(F.cap), open_members: acNum(F.om), open_all: acNum(F.oa), auto_hours: acNum(F.auto), cancel_hours: acNum(F.cancel), level_min: acNum(F.lmin, 1), level_max: acNum(F.lmax, 1) }, pr = {}; let bad = Object.keys(n).some(function(k){ return n[k] !== null && isNaN(n[k]); });
+  Object.keys(F.prices).forEach(function(k){ if(F.prices[k].trim() !== ''){ const c = ctCents(F.prices[k]); if(c === null) bad = true; else pr[k] = c; } });
+  const c = ctCents(F.price); if(c === null || bad || !n.capacity){ showAlert('Vérifie les chiffres : places, prix, niveaux et délais.'); return; }
+  acSend('activity_save', { p_org: AC.org, p_id: F.id, p: Object.assign(n, { kind: F.kind, title: F.title, details: F.details, coach: F.coach, price_cents: c, prices: pr, active: F.active }) }, 'Activité enregistrée', F.id ? null : async function(d){ const st = AC; await acLoad(); if(AC === st){ st.tab = 'activites'; acPlan(d.id); } });
+}
+function acPlan(id){ const d = hsDay(fmtDate(new Date()), 1); ACE = { act: id, courts: [], day: d, start: 1080, end: 1170, weekly: false, until: '', conf: null }; showContentModal('Ajouter des séances', acPlanHTML); }
+function acPlanHTML(){
+  const F = ACE;
+  if(F.conf) return `<p style="margin:0 0 10px;font-weight:600;">Terrain déjà occupé. Rien n'a été ajouté.</p><div class="pf-list">${F.conf.map(function(x){ return `<div class="pf-row ct-led"><span class="t">${escapeHTML(x.title)}<small>${escapeHTML(hsDayTxt(x.day))} · ${hsTxt(x.start)} à ${hsTxt(x.end)}</small></span></div>`; }).join('')}</div><button type="button" class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="ACE.conf=null;hsDraw()">Changer l'heure ou les terrains</button>`;
+  return `<div class="hs-form"><p class="small ct-none"><b>${escapeHTML(acAct(F.act).title || '')}</b> · les terrains choisis seront réservés à l'horaire.</p>
+    <div class="field"><label>Terrains</label><div class="orgpick-chips">${AC.courts.map(function(c){ return `<button type="button" class="orgpick-chip${F.courts.indexOf(c.id) !== -1 ? ' active' : ''}" data-c="${escapeHTML(c.id)}" onclick="acCourt(this.getAttribute('data-c'))">${escapeHTML(c.name)}</button>`; }).join('')}</div></div>
+    <div class="hs-3"><div class="field"><label for="acDay">Date</label><input id="acDay" type="date" value="${F.day}" onchange="ACE.day=this.value"></div><div class="field"><label for="acS">Début</label><input id="acS" type="time" step="1800" value="${hsHM(F.start)}" onchange="ACE.start=hsMin(this.value)"></div><div class="field"><label for="acE">Fin</label><input id="acE" type="time" step="1800" value="${F.end >= 1440 ? '00:00' : hsHM(F.end)}" onchange="ACE.end=hsMin(this.value)||1440"></div></div>
+    <label class="hs-ck"><input type="checkbox" ${F.weekly ? 'checked' : ''} onchange="ACE.weekly=this.checked;if(!ACE.until)ACE.until=hsDay(ACE.day,49);hsDraw()"><span>Répéter chaque semaine</span></label>
+    ${F.weekly ? `<div class="field"><label for="acU">Jusqu'au</label><input id="acU" type="date" min="${F.day}" value="${F.until}" onchange="ACE.until=this.value"></div>` : ''}
+    <button type="button" class="btn btn-primary" style="width:100%;" onclick="acPlanSave()">Ajouter</button></div>`;
+}
+function acCourt(id){ const i = ACE.courts.indexOf(id); if(i === -1) ACE.courts.push(id); else ACE.courts.splice(i, 1); hsDraw(); }
+function acPlanSave(){
+  const F = ACE, days = []; if(!F.courts.length){ showAlert('Choisis au moins un terrain.'); return; }
+  if(!F.day || F.start === null || F.end <= F.start){ showAlert("L'heure de fin doit suivre l'heure de début."); return; }
+  if(F.weekly && F.until) for(let d = F.day; d <= F.until && days.length < 120; d = hsDay(d, 7)) days.push(d); else days.push(F.day);
+  if(!days.length){ showAlert('Vérifie la date de fin.'); return; }
+  acSend('activity_sessions_add', { p_activity: F.act, p_courts: F.courts, p_days: days, p_start: F.start, p_end: F.end }, days.length > 1 ? days.length + ' séances ajoutées' : 'Séance ajoutée', function(){ AC.tab = 'seances'; acPaint(); });
+}
+function acPassEdit(id){ const t = AC.data.types.find(function(x){ return x.id === id; }) || { name:'', kind:'tous', sessions:8, price_cents:0, months:6, active:true }; ACE = { id: id || null, name: t.name, kind: t.kind, n: String(t.sessions), price: ctInput(t.price_cents), months: t.months ? String(t.months) : '', active: t.active }; showContentModal(id ? 'Modifier la passe' : 'Nouvelle passe', acPassHTML); }
+function acPassHTML(){ return `<div class="hs-form">${acF('name', 'Nom', 'maxlength="60" placeholder="ex : Passe de 8 séances"')}${acChips('kind', AC_PASS)}<div class="hs-3">${acF('n', 'Séances', 'inputmode="numeric"')}${acF('price', 'Prix ($)', 'inputmode="decimal"')}${acF('months', 'Valide (mois)', 'inputmode="numeric"', 'Vide : sans échéance')}</div>${ACE.id ? ac_ck('active', 'Offerte aux joueurs') : ''}<button type="button" class="btn btn-primary" style="width:100%;" onclick="acPassSave()">Enregistrer</button></div>`; }
+function acPassSave(){ const F = ACE, n = acNum(F.n), m = acNum(F.months), c = ctCents(F.price); if(!n || c === null || (m !== null && !m)){ showAlert('Vérifie le nombre de séances, le prix et la durée.'); return; } acSend('pass_type_save', { p_org: AC.org, p_id: F.id, p: { name: F.name, kind: F.kind, sessions: n, price_cents: c, months: m, active: F.active } }, 'Passe enregistrée'); }
+function acTab(t){ AC.tab = t; acPaint(); }
+function orgActivitiesSheetHTML(){
+  if(!AC) return '';
+  const tabs = [['seances','Séances'],['activites','Activités'],['passes','Passes']];
+  return `<div class="chat-overlay dk-page" onclick="if(event.target===this && ovDown(this)) closeModal()"><div class="chat-sheet chat-sheet-lg ct-sheet" role="dialog" aria-label="Activités">
+    <div class="chat-head"><div class="chat-head-txt"><div class="chat-head-title">Cours et jeu libre</div><div class="chat-head-sub">${escapeHTML(AC.name || '')}</div></div><button type="button" class="chat-head-btn" onclick="closeModal()" aria-label="Fermer">✕</button></div>
+    <div class="sheet-body" data-key="act-${AC.sess ? AC.sess.id : AC.tab}">${AC.err ? `<div class="tt-empty"><b>Activités indisponibles</b><span>${escapeHTML(AC.err)}</span></div>` : AC.sess ? acSessHTML() : !AC.data ? '<p class="small ct-none">Chargement…</p>' : `<div class="pf-tabs ct-tabs" role="tablist">${tabs.map(function(t){ return `<button type="button" role="tab" aria-selected="${t[0] === AC.tab}" class="${t[0] === AC.tab ? 'on' : ''}" onclick="acTab('${t[0]}')">${t[1]}</button>`; }).join('')}</div>${AC.tab === 'seances' ? acSessionsHTML() : AC.tab === 'activites' ? acListHTML() : acPassesHTML()}`}</div></div></div>`;
+}
+// Fiche d'un client : passes et activités
+function ctExtraHTML(){
+  const x = CT.person.extra; if(!x) return '';
+  return `${x.absences ? `<p class="small hs-closed" style="margin-top:12px;">${x.absences} absence${x.absences > 1 ? 's' : ''} notée${x.absences > 1 ? 's' : ''}</p>` : ''}
+    ${x.passes.length || x.types.length ? `<div class="pc-sec">Passes</div>${x.passes.length ? `<div class="pf-list">${x.passes.map(function(p){ return `<div class="pf-row ct-led"><span class="t">${escapeHTML(p.name)}<small>${p.ends ? "Jusqu'au " + ctDate(p.ends) : 'Sans échéance'}</small></span><span class="pf-chip ${p.left ? 'on' : 'acc'}">${p.left} sur ${p.total}</span></div>`; }).join('')}</div>` : ''}${x.types.length ? '<button type="button" class="btn-ghost ct-add" onclick="ctPassForm()">+ Donner une passe</button>' : ''}` : ''}
+    ${x.sessions.length ? `<div class="pc-sec">Cours et jeu libre</div><div class="pf-list">${x.sessions.map(function(s){ return `<div class="pf-row ct-led"><span class="t">${escapeHTML(s.title)}<small>${escapeHTML(hsDayTxt(s.day))}, ${hsTxt(s.start)}</small></span>${s.status === 'wait' ? '<span class="pf-chip warn">En attente</span>' : s.mark ? `<span class="pf-chip ${s.mark === 'present' ? 'on' : 'bad'}">${s.mark === 'present' ? 'Présent' : 'Absent'}</span>` : ''}</div>`; }).join('')}</div>` : ''}`;
+}
+function ctPassForm(){ CTF = null; showContentModal('Donner une passe', `<div class="pf-list">${CT.person.extra.types.map(function(t){ return `<button type="button" class="pf-row" onclick="ctSend('pass_give',{p_type:'${t.id}',p_member:CT.person.id},'Passe ajoutée')"><span class="t">${escapeHTML(t.name)}<small>Porté à son compte</small></span><b>${ctMoney(t.cents)}</b></button>`; }).join('')}</div>`); }
 // ---- Joueur : réserver un terrain ----
 const BK_ST = { owner:'A réservé', pending:'Pas encore répondu', accepted:'Accepté', declined:'Refusé', guest:'Invité' };
 let BOOK_ORGS = null, MY_COURTS = [], CENTERS = [], MY_ACCTS = [], BOOK_AT = 0, BOOK_LOADING = false;
 function ensureBooking(force){
   if(BOOK_LOADING || (!force && BOOK_ORGS && Date.now() - BOOK_AT < 60000)) return;
   BOOK_LOADING = true;
-  Promise.all([hsRpc('booking_orgs'), hsRpc('my_court_bookings'), hsRpc('my_centers'), hsRpc('my_center_accounts')]).then(function(r){
+  Promise.all([hsRpc('booking_orgs'), hsRpc('my_court_bookings'), hsRpc('my_centers'), hsRpc('my_center_accounts'), hsRpc('activity_feed')]).then(function(r){
     if(r[0].ok) BOOK_ORGS = r[0].data; else if(!BOOK_ORGS) BOOK_ORGS = [];
     if(r[1].ok) MY_COURTS = r[1].data;
     if(r[2].ok) CENTERS = r[2].data;
     if(r[3].ok) MY_ACCTS = r[3].data;
+    if(r[4].ok) ACTS = r[4].data;
     BOOK_AT = Date.now(); BOOK_LOADING = false;
     document.querySelectorAll('.bk-home').forEach(function(el){ el.innerHTML = bookingHomeInner(); });
   });
@@ -31954,12 +32229,14 @@ function bookingHomeInner(){
   const inv = MY_COURTS.filter(function(b){ return b.invite; }), own = MY_COURTS.filter(function(b){ return !b.invite; });
   const row = function(b, act){ return `<div class="tt-mrow bk-row${b.invite ? ' bk-inv' : ''}">${ttDateTile(b.day)}<span class="tt-mtx"><b>${hsTxt(b.start)} – ${hsTxt(b.end)}</b><small>${escapeHTML([b.court_name, b.org_name, b.invite || !b.mine ? 'avec ' + b.owner : (b.players || []).slice(1).map(function(p){ return p.name + (p.status === 'pending' ? ' (en attente)' : p.status === 'declined' ? ' (refusé)' : ''); }).join(', ')].filter(Boolean).join(' · '))}</small></span>${act}</div>`; };
   const staff = CENTERS.filter(function(c){ return !isStaff() || ADMIN_VIEWING_AS || c.id !== CURRENT_ORGANIZATION_ID; });
-  if(!(BOOK_ORGS || []).length && !MY_COURTS.length && !staff.length && !MY_ACCTS.length) return '';
-  return `${staff.map(function(c){ return `<div class="tm-k" style="margin-top:14px;">Mon travail</div><div class="card"><p style="margin:0 0 10px;"><b>${escapeHTML(c.name)}</b><br><span class="small" style="color:var(--muted);">${ctRole(c.role)}</span></p><div class="ct-2"><button type="button" class="btn btn-secondary" onclick="openSchedule(null,'${c.id}')">Horaire</button>${c.role === 'instructeur' ? '' : `<button type="button" class="btn btn-secondary" onclick="openCenter('${c.id}')">Clients</button>`}</div></div>`; }).join('')}
+  if(!(BOOK_ORGS || []).length && !MY_COURTS.length && !staff.length && !MY_ACCTS.length && !((ACTS && ACTS.sessions) || []).length) return '';
+  const acts = [], all = (ACTS && ACTS.sessions) || []; all.forEach(function(x){ x.mine.forEach(function(m){ acts.push([x, m]); }); });
+  return `${staff.map(function(c){ return `<div class="tm-k" style="margin-top:14px;">Mon travail</div><div class="card"><p style="margin:0 0 10px;"><b>${escapeHTML(c.name)}</b><br><span class="small" style="color:var(--muted);">${ctRole(c.role)}</span></p><div class="ct-2"><button type="button" class="btn btn-secondary" onclick="openSchedule(null,'${c.id}')">Horaire</button><button type="button" class="btn btn-secondary" onclick="openActivities('${c.id}')">Cours et jeu libre</button>${c.role === 'instructeur' ? '' : `<button type="button" class="btn btn-secondary" onclick="openCenter('${c.id}')">Clients</button>`}</div></div>`; }).join('')}
     ${inv.length ? `<div class="tm-k" style="margin-top:14px;">On t'invite à jouer<span>${inv.length}</span></div>${inv.map(function(b){ return row(b, `<button type="button" class="btn-ghost" onclick="bookingAnswer('${b.invite}',true,${b.share || 0})">Accepter${b.share ? ' · ' + ctMoney(b.share) : ''}</button><button type="button" class="btn-ghost" onclick="bookingAnswer('${b.invite}',false)">Refuser</button>`); }).join('')}` : ''}
     ${(BOOK_ORGS || []).length || own.length ? `<div class="tm-k" style="margin-top:14px;">Mes réservations${own.length ? `<span>${own.length}</span>` : ''}</div>` : ''}
-    ${own.map(function(b){ return row(b, b.can_cancel ? `<button type="button" class="btn-ghost" onclick="bookingCancel('${b.id}')">Annuler</button>` : ''); }).join('')}
+    ${own.map(function(b){ return row(b, b.can_cancel ? `<button type="button" class="btn-ghost" onclick="bookingCancel('${b.id}')">Annuler</button>` : b.joined && !b.mine && !b.late ? `<button type="button" class="btn-ghost" onclick="bookingLeave('${b.joined}')">Me retirer</button>` : ''); }).join('')}
     ${(BOOK_ORGS || []).length ? `<button type="button" class="btn ${own.length ? 'btn-secondary' : 'btn-primary'}" style="width:100%;" onclick="openBooking()">Réserver un terrain</button>` : ''}
+    ${all.length ? `<div class="tm-k" style="margin-top:14px;">Cours et jeu libre${acts.length ? `<span>${acts.length}</span>` : ''}</div>${acts.slice(0, 4).map(function(y){ const x = y[0], m = y[1]; return `<button type="button" class="tt-mrow bk-row" style="cursor:pointer;" onclick="actOpen('${x.id}')">${ttDateTile(x.day)}<span class="tt-mtx"><b>${escapeHTML(x.title)}</b><small>${hsTxt(x.start)} – ${hsTxt(x.end)}${m.me ? '' : ' · pour ' + escapeHTML(m.name)}</small></span>${actChip(m)}</button>`; }).join('')}<button type="button" class="btn btn-secondary" style="width:100%;" onclick="openActs()">Voir les cours et le jeu libre</button>` : ''}
     ${MY_ACCTS.map(function(a, i){ return `<button type="button" class="tt-mrow bk-row" style="cursor:pointer;margin-top:10px;" onclick="openMyAccount(${i})"><span class="tt-mtx"><b>${escapeHTML(a.plan || 'Mon compte')}</b><small>${escapeHTML(a.org_name)}${a.ends ? " · jusqu'au " + ctDate(a.ends) : ''}</small></span>${ctBal(a.balance, true)}<span aria-hidden="true">›</span></button>`; }).join('')}`;
 }
 function openMyAccount(i){
@@ -31969,21 +32246,24 @@ function openMyAccount(i){
     ${a.family.length ? `<p class="small ct-none">Tu paies aussi pour ${escapeHTML(a.family.map(function(f){ return f.name; }).join(', '))}.</p>` : ''}${ctLedgerHTML(a.ledger, false)}`);
 }
 async function bookingAnswer(id, yes, share){
-  const go = async function(){ const r = await hsRpc('booking_respond', { p_player: id, p_accept: yes }); if(!r.ok) showAlert(hsErr(r)); else showToast(yes ? 'Tu joues !' : 'Invitation refusée'); ensureBooking(true); };
+  const go = async function(){ const r = await hsRpc('booking_respond', { p_player: id, p_accept: yes }); if(!r.ok) showAlert(hsErr(r)); else showToast(yes ? 'Tu joues !' : 'Réponse envoyée'); ensureBooking(true); };
   if(yes && share) showConfirm('Accepter et porter ' + ctMoney(share) + ' à ton compte ?', go, { okLabel:'Accepter', cancelLabel:'Pas maintenant', safe:true }); else go();
 }
 function bookingCancel(id){
   const b = MY_COURTS.find(function(x){ return x.id === id; }); if(!b) return;
-  showConfirm(`Annuler ta réservation du ${hsDayTxt(b.day)} à ${hsTxt(b.start)} ?`, async function(){
-    const r = await hsRpc('booking_cancel', { p_id: id });
+  showConfirm(b.late ? `Le délai d'annulation est passé${b.share ? ' : le montant reste à payer' : ''}. Annuler quand même pour libérer le terrain ?` : `Annuler ta réservation du ${hsDayTxt(b.day)} à ${hsTxt(b.start)} ?`, async function(){
+    const r = await hsRpc('booking_cancel', { p_id: id, p_keep: !!b.late });
     if(!r.ok) showAlert(hsErr(r)); else showToast('Réservation annulée');
     ensureBooking(true);
   }, { okLabel:'Oui, annuler', cancelLabel:'Garder', safe:true });
 }
+function bookingLeave(id){ showConfirm('Te retirer de cette partie ? Ta part retourne à la personne qui a réservé.', function(){ bookingAnswer(id, false); }, { okLabel:'Me retirer', cancelLabel:'Garder', safe:true }); }
 let BK = null; // { org, day, dur, start, court, data, err, busy }
-function openBooking(orgId){
+function openBooking(orgId, at){
   if(!(BOOK_ORGS || []).length) return;
-  BK = { org: orgId || BOOK_ORGS[0].id, day: fmtDate(new Date()), dur: null, start: null, court: null, data: null, err: '', busy: false, players: [], member: '', q: '', found: null, adding: false, quote: null, qkey: '' };
+  BK = { org: orgId || BOOK_ORGS[0].id, day: fmtDate(new Date()), dur: null, start: null, court: null, data: null, err: '', busy: false, players: [], member: '', q: '', found: null, adding: false, quote: null, qkey: '', last: null, wait: null };
+  if(at && at.day >= BK.day && !isNaN(at.start)){ BK.day = at.day; BK.start = at.start; BK.dur = at.dur || null; }
+  const st = BK; hsRpc('my_last_booking', { p_org: BK.org }).then(function(r){ if(BK === st && r.ok){ st.last = r.data; bkPaint(); } });
   setModal({ kind:'content', sheet:'reserver' }); render(); bkLoad();
 }
 async function bkLoad(){
@@ -32032,16 +32312,40 @@ function bkPriceHTML(){
   return `<div class="bk-price">${q.lines.map(function(l){ return `<div><span>${escapeHTML(l.name)} <small>${escapeHTML(l.plan || '')}</small></span><span>${l.cents ? ctMoney(l.cents) : 'Gratuit'}</span></div>`; }).join('')}<div><span>Total${q.peak ? ' <small>heure de pointe</small>' : ''}</span><span>${ctMoney(q.total)}</span></div></div>
     ${q.total ? `<p class="small ct-help">Le total va à ton compte et se paie à l'accueil.${BK.players.some(function(p){ return p.id; }) ? ' La part de chaque partenaire passe à son compte quand il accepte.' : ''}</p>` : ''}`;
 }
-function bkSet(k, v){ BK[k] = v; if(k === 'org'){ BK.data = null; BK.start = BK.court = null; BK.players = []; BK.member = ''; BK.adding = false; bkPaint(); bkLoad(); return; } if(k === 'start') BK.court = null; bkFix(); bkPaint(); }
+function bkSet(k, v){ BK[k] = v; if(k === 'org'){ BK.data = null; BK.start = BK.court = null; BK.players = []; BK.member = ''; BK.adding = false; bkPaint(); bkLoad(); return; } if(k === 'start'){ BK.court = null; BK.wait = null; } if(k === 'day' || k === 'dur') BK.wait = null; if(k === 'wait') BK.start = BK.court = null; bkFix(); bkPaint(); }
+// Même jour de la semaine, même heure, mêmes partenaires que la dernière réservation.
+function bkLast(){
+  const l = BK.last, t = fmtDate(new Date()); let d = hsDay(t, (l.dow - hsDow(t) + 7) % 7); BK.day = d; BK.dur = l.dur; BK.member = '';
+  if(!bkTimes().some(function(x){ return x.m === l.start; }) && d === t) BK.day = d = hsDay(d, 7);
+  if(d > hsDay(t, bkRule('days_ahead'))){ BK.day = t; bkPaint(); showAlert("Cette journée n'est pas encore ouverte aux réservations."); return; }
+  const x = bkTimes().find(function(y){ return y.m === l.start; }); BK.start = BK.court = BK.wait = null; BK.players = l.players.map(function(p){ return { id: p.id, name: p.name }; });
+  if(x && x.n){ BK.start = l.start; bkFix(); } else if(x && x.full) BK.wait = l.start; else showToast('Cette heure n\'est pas offerte ce jour-là');
+  bkPaint();
+}
+function bkWaiting(m){ return (BK.data.waits || []).some(function(w){ return w.day === BK.day && w.start === m && w.end === m + BK.dur; }); }
+async function bkWaitSet(on){
+  const st = BK, m = st.wait, r = await hsRpc('court_wait', { p_org: st.org, p_day: st.day, p_start: m, p_end: m + st.dur, p_on: on });
+  if(!r.ok) showAlert(hsErr(r)); else showToast(on ? 'Tu seras averti si un terrain se libère' : "Tu n'attends plus cette heure"); if(BK === st) bkLoad();
+}
 function bkDay(d){ bkSet('day', d); }
+// Terrain où cette heure laisserait un trou plus court que la plus petite durée offerte (même règle que la base).
+function bkGap(c, start){
+  const s = BK.data.settings; if(!s.no_gaps) return false;
+  const d = Math.min.apply(null, s.durations), dow = hsDow(BK.day), end = start + BK.dur, now = String(BK.data.now); let a = s.open_min[dow], b = s.close_min[dow];
+  if(now.slice(0, 10) === BK.day) a = Math.max(a, Math.min(start, Math.ceil(hsMin(now.slice(11)) / 30) * 30));
+  BK.data.items.forEach(function(x){ if(x.day !== BK.day || x.court !== c.id) return; if(x.end <= start) a = Math.max(a, x.end); if(x.start >= end) b = Math.min(b, x.start); });
+  if((start === a || end === b) && b - a - BK.dur < d) return false;
+  return (start - a > 0 && start - a < d) || (b - end > 0 && b - end < d);
+}
+function bkFree(start){ return bkOpen(start).filter(function(c){ return !bkGap(c, start); }); }
 // Terrains libres à une heure donnée.
-function bkFree(start){
+function bkOpen(start){
   const end = start + BK.dur;
   return BK.data.courts.filter(function(c){ return !BK.data.items.some(function(x){ return x.day === BK.day && x.court === c.id && x.start < end && x.end > start; }); });
 }
 function bkTimes(){
   const s = BK.data.settings, dow = hsDow(BK.day), now = String(BK.data.now), out = [];
-  for(let m = Math.ceil(s.open_min[dow] / 30) * 30; m + BK.dur <= s.close_min[dow]; m += 30) if(BK.day + 'T' + hsHM(m) > now) out.push({ m: m, n: bkFree(m).length });
+  for(let m = Math.ceil(s.open_min[dow] / 30) * 30; m + BK.dur <= s.close_min[dow]; m += 30) if(BK.day + 'T' + hsHM(m) > now) { const n = bkFree(m).length, full = !bkOpen(m).length; if(n || full) out.push({ m: m, n: n, full: full }); }
   return out;
 }
 // Garde un choix encore possible ; sinon l'heure et le terrain sont à refaire.
@@ -32057,14 +32361,16 @@ function bookingSheetHTML(){
   else if(!BK.data) body = '<p class="small" style="color:var(--muted);">Chargement…</p>';
   else {
     const s = BK.data.settings, times = bkTimes(), free = BK.start === null ? [] : bkFree(BK.start);
-    const part = function(title, a, b){ const l = times.filter(function(t){ return t.m >= a && t.m < b; }); return l.length ? `<div class="bk-part">${title}</div><div class="bk-times">${l.map(function(t){ return `<button type="button" class="${t.m === BK.start ? 'on' : ''}" ${t.n ? '' : 'disabled'} onclick="bkSet('start',${t.m})"><b>${hsTxt(t.m)}</b><small>${t.n ? t.n + ' libre' + (t.n > 1 ? 's' : '') : 'Complet'}</small></button>`; }).join('')}</div>` : ''; };
+    const part = function(title, a, b){ const l = times.filter(function(t){ return t.m >= a && t.m < b; }); return l.length ? `<div class="bk-part">${title}</div><div class="bk-times">${l.map(function(t){ return `<button type="button" class="${t.m === BK.start || t.m === BK.wait ? 'on' : ''}${t.n ? '' : ' full'}" onclick="bkSet('${t.n ? 'start' : 'wait'}',${t.m})"><b>${hsTxt(t.m)}</b><small>${t.n ? t.n + ' libre' + (t.n > 1 ? 's' : '') : bkWaiting(t.m) ? 'En attente' : 'Complet'}</small></button>`; }).join('')}</div>` : ''; };
     body = `${BOOK_ORGS.length > 1 ? `<div class="orgpick-chips" style="margin-bottom:12px;">${BOOK_ORGS.map(function(o){ return `<button type="button" class="orgpick-chip${o.id === BK.org ? ' active' : ''}" onclick="bkSet('org','${o.id}')">${escapeHTML(o.name)}</button>`; }).join('')}</div>` : ''}
+      ${BK.last && BK.start === null && BK.wait === null ? `<button type="button" class="card ac-tip" onclick="bkLast()"><b>Comme la dernière fois</b><small>${escapeHTML([ST_DAYS[BK.last.dow] + ', ' + hsTxt(BK.last.start), hsDurTxt(BK.last.dur), BK.last.players.length ? 'avec ' + BK.last.players.map(function(p){ return p.name; }).join(', ') : ''].filter(Boolean).join(' · '))}</small></button>` : ''}
       <div class="bk-scroll">${hsStripHTML(fmtDate(new Date()), bkRule('days_ahead') + 1, BK.day, 'bkDay')}</div>
       ${s.durations.length > 1 ? `<div class="pf-seg" style="grid-template-columns:repeat(${s.durations.length},minmax(0,1fr));margin:12px 0 0;">${s.durations.map(function(d){ return `<button type="button" class="${d === BK.dur ? 'on' : ''}" onclick="bkSet('dur',${d})">${hsDurTxt(d)}</button>`; }).join('')}</div>` : ''}
       ${times.length ? part('Matin', 0, 720) + part('Après-midi', 720, 1020) + part('Soir', 1020, 1440) : '<div class="tt-empty" style="margin-top:14px;"><b>Aucune plage ce jour-là</b><span>Le centre est fermé ou la journée est terminée. Choisis une autre date.</span></div>'}
       ${free.length ? `<div class="bk-part">Terrain</div><div class="orgpick-chips">${free.map(function(c){ return `<button type="button" class="orgpick-chip${c.id === BK.court ? ' active' : ''}" data-c="${escapeHTML(c.id)}" onclick="bkSet('court',this.getAttribute('data-c'))">${escapeHTML(c.name)}</button>`; }).join('')}</div>${bkPeopleHTML()}${bkPriceHTML()}` : ''}
-      <p class="small" style="color:var(--muted);margin:16px 2px 0;">Maximum ${bkRule('max_active')} réservation${bkRule('max_active') > 1 ? 's' : ''} à venir. ${s.cancel_hours ? `Annulation possible jusqu'à ${s.cancel_hours} h avant.` : "Annulation possible jusqu'au début."}</p>`;
-    foot = `<div class="an-foot"><div class="an-to"><small>${escapeHTML(hsDayTxt(BK.day))}</small><b>${BK.start === null ? 'Choisis une heure' : hsTxt(BK.start) + ' – ' + hsTxt(BK.start + BK.dur)}</b></div><button type="button" class="btn btn-primary an-send" onclick="bkConfirm()"${BK.start === null || BK.busy || !BK.quote || BK.quote.refused || BK.quote.error ? ' disabled' : ''}>Réserver${BK.quote && BK.quote.total ? ' · ' + ctMoney(BK.quote.total) : ''}</button></div>`;
+      ${BK.wait !== null ? `<div class="card" style="margin:14px 0 0;"><b>${hsTxt(BK.wait)} est complet</b><p class="small ct-none" style="margin:4px 0 0;">${bkWaiting(BK.wait) ? 'Tu es en attente. ' : ''}Si un terrain se libère, toutes les personnes en attente sont averties dans l'app. La première qui réserve l'obtient.</p></div>` : ''}
+      <p class="small" style="color:var(--muted);margin:16px 2px 0;">Maximum ${bkRule('max_active')} réservation${bkRule('max_active') > 1 ? 's' : ''} à venir, parties acceptées comprises. ${s.cancel_hours ? `Annulation sans frais jusqu'à ${s.cancel_hours} h avant.` : "Annulation sans frais jusqu'au début."}</p>`;
+    foot = BK.wait !== null ? `<div class="an-foot"><div class="an-to"><small>${escapeHTML(hsDayTxt(BK.day))}</small><b>${hsTxt(BK.wait)} – ${hsTxt(BK.wait + BK.dur)}</b></div><button type="button" class="btn btn-primary an-send" onclick="bkWaitSet(${!bkWaiting(BK.wait)})">${bkWaiting(BK.wait) ? "Ne plus attendre" : "M'avertir"}</button></div>` : `<div class="an-foot"><div class="an-to"><small>${escapeHTML(hsDayTxt(BK.day))}</small><b>${BK.start === null ? 'Choisis une heure' : hsTxt(BK.start) + ' – ' + hsTxt(BK.start + BK.dur)}</b></div><button type="button" class="btn btn-primary an-send" onclick="bkConfirm()"${BK.start === null || BK.busy || !BK.quote || BK.quote.refused || BK.quote.error ? ' disabled' : ''}>Réserver${BK.quote && BK.quote.total ? ' · ' + ctMoney(BK.quote.total) : ''}</button></div>`;
   }
   const org = (BOOK_ORGS || []).find(function(o){ return o.id === BK.org; });
   return `<div class="chat-overlay" onclick="if(event.target===this && ovDown(this)) closeModal()">
