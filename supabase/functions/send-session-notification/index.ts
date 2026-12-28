@@ -363,8 +363,6 @@ async function tournamentNotify(supabase: any, uid: string, teamId: string, kind
   if (!t) return json({ error: 'Tournoi introuvable' }, 404);
   const { data: d } = await supabase.from('tournament_divisions').select('name').eq('id', tt.division_id).maybeSingle();
   const admins = new Set<string>();
-  const { data: a1 } = await supabase.from('profiles').select('id').eq('role', 'admin').eq('organization_id', t.organization_id);
-  (a1 || []).forEach((r: { id: string }) => admins.add(r.id));
   const { data: a2 } = await supabase.from('organization_admins').select('profile_id').eq('organization_id', t.organization_id);
   (a2 || []).forEach((r: { profile_id: string }) => admins.add(r.profile_id));
   const { data: a3 } = await supabase.from('tournament_organizers').select('profile_id').eq('tournament_id', t.id);
@@ -442,8 +440,6 @@ async function tournamentCallNotify(supabase: any, uid: string, matchId: string,
   const { data: t } = await supabase.from('tournaments').select('id, name, organization_id').eq('id', m.tournament_id).maybeSingle();
   if (!t) return json({ error: 'Tournoi introuvable' }, 404);
   const admins = new Set<string>();
-  const { data: a1 } = await supabase.from('profiles').select('id').eq('role', 'admin').eq('organization_id', t.organization_id);
-  (a1 || []).forEach((r: { id: string }) => admins.add(r.id));
   const { data: a2 } = await supabase.from('organization_admins').select('profile_id').eq('organization_id', t.organization_id);
   (a2 || []).forEach((r: { profile_id: string }) => admins.add(r.profile_id));
   const { data: a3 } = await supabase.from('tournament_organizers').select('profile_id').eq('tournament_id', t.id);
@@ -575,8 +571,7 @@ Deno.serve(async (req) => {
     if (audience === 'admins') {
       if (!league_id && !organization_id) return json({ error: 'league_id ou organization_id requis pour audience=admins' }, 400);
       if (profile.role === 'admin') {
-        authorized = profile.organization_id === orgId;
-        if (!authorized && orgId) {
+        if (orgId) {
           const { data: adminLink } = await supabase
             .from('organization_admins').select('organization_id')
             .eq('profile_id', userData.user.id).eq('organization_id', orgId)
@@ -616,8 +611,7 @@ Deno.serve(async (req) => {
       authorized = true;
     } else {
       if (profile.role !== 'admin') return json({ error: 'Non autorisé' }, 403);
-      authorized = profile.organization_id === orgId;
-      if (!authorized && orgId) {
+      if (orgId) {
         const { data: adminLink } = await supabase
           .from('organization_admins').select('organization_id')
           .eq('profile_id', userData.user.id).eq('organization_id', orgId)
@@ -644,13 +638,9 @@ Deno.serve(async (req) => {
           (los || []).forEach((r: { profile_id: string }) => ids.add(r.profile_id));
         }
         if (!ids.size) {
-          const { data: primaryAdmins, error: paError } = await supabase
-            .from('profiles').select('id').eq('role', 'admin').eq('organization_id', orgId);
-          if (paError) throw paError;
           const { data: secondaryLinks, error: saError } = await supabase
             .from('organization_admins').select('profile_id').eq('organization_id', orgId);
           if (saError) throw saError;
-          (primaryAdmins || []).forEach((a: { id: string }) => ids.add(a.id));
           (secondaryLinks || []).forEach((a: { profile_id: string }) => ids.add(a.profile_id));
         }
         targetProfileIds = [...ids];
