@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 834">
+<meta name="app-build" content="Version 835">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -2828,8 +2828,10 @@ body.desk .lg-ov .lg-sheet .sd-dock{top:58px;padding:10px 12px;}
   body.modern-nav .bottom-nav.acc .dk span{font-size:10px;}
   body.modern-nav .bottom-nav.acc .dk svg{width:20px;height:20px;}
   body.modern-nav .bottom-nav-spacer{height:66px;}
-  body:not(.desk) .chat-overlay.lg-ov{padding:0;}
+  body:not(.desk) .chat-overlay.lg-ov{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left);}
   body:not(.desk) .lg-ov > .chat-sheet{height:100%;max-height:none;border-radius:0;border-top:0;border-bottom:0;}
+  body:not(.desk) .lg-sheet .chat-head{padding-top:calc(8px + env(safe-area-inset-top));}
+  body.modern-nav .topbar.shell-top{right:calc(var(--tb-x) + env(safe-area-inset-right));}
   body:not(.desk) .lg-nav button{flex-direction:column;gap:2px;font-size:11px;padding:4px 2px;}
   body:not(.desk) .lg-nav svg{width:18px;height:18px;}
   .fp-wrap{min-height:calc(100vh - 150px);}
@@ -2837,6 +2839,12 @@ body.desk .lg-ov .lg-sheet .sd-dock{top:58px;padding:10px 12px;}
   .fp-big b{font-size:72px;}
 }
 @media (max-height:620px) and (max-width:480px) and (pointer:coarse){ body.modern-nav .bottom-nav{left:10px;right:10px;} }
+/* App installée sur l'écran d'accueil : la page passe sous l'heure et les icônes du système.
+   On garde la marge du haut et la fenêtre de ligue démarre sous ces icônes. */
+@media (max-height:620px) and (pointer:coarse) and (display-mode:standalone){
+  body.modern-nav{--tb-gap:max(10px, env(safe-area-inset-top), 34px);}
+  body:not(.desk) .lg-sheet .chat-head{padding-top:calc(8px + max(env(safe-area-inset-top), 34px));}
+}
 
 body.desk .sd-cols{grid-template-columns:1fr 1fr;}
 body.desk .sd-col .sd-list,body.desk .sd-abs-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px;max-height:112px;overflow-y:auto;align-content:start;}
@@ -32207,7 +32215,9 @@ let FOLD_LAST = null, FOLD_ME = null;
     if(!/[?&]taille\b/.test(location.search)) return;
     const box = document.createElement('div');
     box.style.cssText = 'position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 6px);z-index:99999;background:#CFEA5C;color:#0C2622;font:700 14px Inter,sans-serif;padding:10px 12px;border-radius:14px;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.4);pointer-events:none;';
-    const upd = function(){ const vv = window.visualViewport; box.textContent = 'Largeur ' + window.innerWidth + ' · Hauteur ' + window.innerHeight + ' · Échelle ' + (window.devicePixelRatio || 1) + (vv ? ' · Visible ' + Math.round(vv.width) + '×' + Math.round(vv.height) : '') + ' · ' + (window.matchMedia('(orientation:portrait)').matches ? 'portrait' : 'paysage'); };
+    const pr = document.createElement('div'); pr.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);';
+    const ins = function(){ if(!pr.parentNode) document.body.appendChild(pr); const c = getComputedStyle(pr); return ' · Marges H' + parseInt(c.paddingTop) + ' D' + parseInt(c.paddingRight) + ' B' + parseInt(c.paddingBottom) + ' G' + parseInt(c.paddingLeft) + (window.matchMedia('(display-mode: standalone)').matches ? ' · app installée' : ' · Safari'); };
+    const upd = function(){ const vv = window.visualViewport; box.textContent = 'Largeur ' + window.innerWidth + ' · Hauteur ' + window.innerHeight + ' · Échelle ' + (window.devicePixelRatio || 1) + (vv ? ' · Visible ' + Math.round(vv.width) + '×' + Math.round(vv.height) : '') + ' · ' + (window.matchMedia('(orientation:portrait)').matches ? 'portrait' : 'paysage') + ins(); };
     const add = function(){ document.body.appendChild(box); upd(); };
     if(document.body) add(); else document.addEventListener('DOMContentLoaded', add);
     window.addEventListener('resize', upd); if(window.visualViewport) window.visualViewport.addEventListener('resize', upd);
