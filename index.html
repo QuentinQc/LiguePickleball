@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 841">
+<meta name="app-build" content="Version 842">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -32286,7 +32286,25 @@ function screenInfoHTML(){
     window.addEventListener('resize', upd); if(window.visualViewport) window.visualViewport.addEventListener('resize', upd);
   }catch(e){}
 })();
-window.addEventListener('resize', function(){ const f = isFoldNarrow(), d = isDuoOpen(); if(((FOLD_LAST !== null && f !== FOLD_LAST) || (DUO_LAST !== null && d !== DUO_LAST)) && typeof render === 'function' && !(MODAL && MODAL.fpad)) render(); FOLD_LAST = f; DUO_LAST = d; });
+// Pliable qu'on ouvre ou qu'on referme : iOS envoie plusieurs « resize » pendant l'animation, avec des tailles intermédiaires.
+// On attend que l'écran soit stable avant de comparer, puis on revérifie un peu plus tard ; on redessine seulement si la disposition change.
+let LAYOUT_T1 = null, LAYOUT_T2 = null;
+function layoutCheck(){
+  const f = isFoldNarrow(), d = isDuoOpen();
+  if(((FOLD_LAST !== null && f !== FOLD_LAST) || (DUO_LAST !== null && d !== DUO_LAST)) && typeof render === 'function' && !(MODAL && MODAL.fpad)){
+    const sb = document.getElementById('lgSheetBody'), top = sb ? sb.scrollTop : 0;
+    FOLD_LAST = f; DUO_LAST = d; render();
+    if(top){ const nb = document.getElementById('lgSheetBody'); if(nb) nb.scrollTop = top; }
+    return;
+  }
+  FOLD_LAST = f; DUO_LAST = d;
+}
+function layoutSoon(){ clearTimeout(LAYOUT_T1); clearTimeout(LAYOUT_T2); LAYOUT_T1 = setTimeout(layoutCheck, 220); LAYOUT_T2 = setTimeout(layoutCheck, 900); }
+window.addEventListener('resize', layoutSoon);
+window.addEventListener('orientationchange', layoutSoon);
+try{ if(window.visualViewport) window.visualViewport.addEventListener('resize', layoutSoon); }catch(e){}
+try{ [window.matchMedia(DUO_MQ), window.matchMedia('(max-width:380px), (max-width:480px) and (max-height:620px)')].forEach(function(mq){ if(mq.addEventListener) mq.addEventListener('change', layoutSoon); else if(mq.addListener) mq.addListener(layoutSoon); }); }catch(e){}
+setTimeout(function(){ FOLD_LAST = isFoldNarrow(); DUO_LAST = isDuoOpen(); }, 0);
 function foldToggleFull(on){ VIEW.foldFull = !!on; render(); }
 function foldTonightHTML(me, open, g){
   const dm = displayMatches(open, g.id), ms = dm.matches;
