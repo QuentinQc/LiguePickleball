@@ -27,8 +27,21 @@ function tournMP(m){
   teams.forEach(function(id){ tournPersonKeys(id).forEach(function(k){ if(out.indexOf(k) === -1) out.push(k); }); });
   return out;
 }
+// Tournoi sur plusieurs jours : seulement les catégories du jour (heure du Québec), plus celles d'un jour passé non terminées.
+function tournLiveDays(t){
+  const seen = {}, out = [];
+  tournDivs(t.id).forEach(function(d){ const k = d.period ? String(d.period).slice(0, 10) : ''; if(/^\d{4}-\d{2}-\d{2}$/.test(k) && !seen[k]){ seen[k] = 1; out.push(k); } });
+  return out.sort();
+}
+function tournLocalToday(){ return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+function tournToday(t){ const days = tournLiveDays(t), td = tournLocalToday(); return days.length > 1 && days.indexOf(td) !== -1 ? td : null; }
+function tournDivToday(t, d){
+  const td = tournToday(t); if(!td || !d || !d.period) return true;
+  const k = String(d.period).slice(0, 10);
+  return k === td || (k < td && (d.stage || '') !== 'done');
+}
 function tournLiveMatches(t){
-  const live = {}; tournDivs(t.id).forEach(function(d){ if((d.stage || 'setup') !== 'setup') live[d.id] = 1; });
+  const live = {}; tournDivs(t.id).forEach(function(d){ if((d.stage || 'setup') !== 'setup' && tournDivToday(t, d)) live[d.id] = 1; });
   return (TMATCHES || []).filter(function(m){ return m.tournament_id === t.id && live[m.division_id] && m.team_a && m.team_b; });
 }
 function tournTeamState(t){

@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 854">
+<meta name="app-build" content="Version 855">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3349,6 +3349,13 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-span{grid-column:1/-1;}
 @media (max-width:640px){ .tn-seg-3{grid-template-columns:1fr !important;} }
 
+.tn-days{display:flex;gap:6px;margin:0 0 10px;overflow-x:auto;scrollbar-width:none;}
+.tn-days::-webkit-scrollbar{display:none;}
+.tn-days button{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;font:600 13px/1 Inter,sans-serif;color:var(--muted);background:rgba(255,255,255,.04);border:1px solid var(--line-soft);border-radius:999px;padding:8px 14px;cursor:pointer;}
+.tn-days button.on{background:var(--ball);border-color:var(--ball);color:var(--court);}
+.tn-days button i{width:6px;height:6px;border-radius:50%;background:var(--ball);}
+.tn-days button.on i{background:var(--court);}
+.tn-days-note{font-size:12.5px;color:var(--muted);margin:-2px 2px 10px;}
 .tn-dvs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:14px;}
 .tn-dv{background:rgba(255,255,255,.04);border:1px solid var(--line-soft-strong);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px;min-width:0;}
 .tn-dv-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
@@ -15298,8 +15305,40 @@ function tournMatchMinutes(t, m){
   if(m.phase !== 'pool') return tournFmtMinutes(t, tournRoundFmt(m));
   return tournLiveMinutes(t, pts);
 }
+// ---- Tournoi sur plusieurs jours : « En direct » ne prend que la journée en cours. ----
+// Jours tirés des horaires des catégories (clé « AAAA-MM-JJ|HHMM »). Un seul jour : aucun filtre.
+function tournLiveDays(t){
+  const seen = {}, out = [];
+  tournDivs(t.id).forEach(function(d){ const k = d.period ? String(d.period).slice(0, 10) : ''; if(/^\d{4}-\d{2}-\d{2}$/.test(k) && !seen[k]){ seen[k] = 1; out.push(k); } });
+  return out.sort();
+}
+function tournLocalToday(){ const n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); }
+// Journée en cours du tournoi, ou null (un seul jour, ou on n'est pas pendant le tournoi : mode test, préparation).
+function tournToday(t){ const days = tournLiveDays(t), td = tournLocalToday(); return days.length > 1 && days.indexOf(td) !== -1 ? td : null; }
+// Catégorie active aujourd'hui : celles du jour, plus celles d'un jour passé qui ne sont pas terminées. Jamais celles des jours suivants.
+function tournDivToday(t, d){
+  const td = tournToday(t); if(!td || !d || !d.period) return true;
+  const k = String(d.period).slice(0, 10);
+  return k === td || (k < td && (d.stage || '') !== 'done');
+}
+// Journée affichée dans la bande des catégories (onglets) : choix de l'organisateur, sinon aujourd'hui, sinon la première journée pas terminée.
+function tournViewDay(t){
+  const days = tournLiveDays(t); if(days.length < 2) return null;
+  const v = VIEW.tlDay && VIEW.tlDay[t.id]; if(v && days.indexOf(v) !== -1) return v;
+  const td = tournToday(t); if(td) return td;
+  const open = days.filter(function(k){ return tournDivs(t.id).some(function(d){ return d.period && String(d.period).slice(0, 10) === k && (d.stage || '') !== 'done'; }); });
+  return open[0] || days[0];
+}
+function tournSetViewDay(tid, day){ VIEW.tlDay = VIEW.tlDay || {}; VIEW.tlDay[tid] = day; render(); }
+function tournDayTabsHTML(t){
+  const days = tournLiveDays(t); if(days.length < 2) return '';
+  const cur = tournViewDay(t), td = tournToday(t);
+  return `<div class="tn-days" role="tablist">${days.map(function(k){
+    return `<button type="button" role="tab" class="${k === cur ? 'on' : ''}" onclick="tournSetViewDay('${t.id}','${k}')">${escapeHTML(tournDayName(k, true))}${k === td ? '<i aria-label="aujourd\'hui"></i>' : ''}</button>`;
+  }).join('')}</div>`;
+}
 function tournLiveMatches(t){
-  const live = {}; tournDivs(t.id).forEach(function(d){ if((d.stage || 'setup') !== 'setup') live[d.id] = 1; });
+  const live = {}; tournDivs(t.id).forEach(function(d){ if((d.stage || 'setup') !== 'setup' && tournDivToday(t, d)) live[d.id] = 1; });
   return (TMATCHES || []).filter(function(m){ return m.tournament_id === t.id && live[m.division_id] && m.team_a && m.team_b; });
 }
 function tournTeamById(id){ return (TTEAMS || []).find(function(x){ return x.id === id; }) || null; }
@@ -15803,8 +15842,10 @@ function tournCatAllTileHTML(t, on, onclick){
 }
 function tournDayChips(t, divs, fn){ return divs.map(fn); }
 function tournDivStripHTML(t, compact){
-  const divs = tournOrgFilter(t, tournDivs(t.id)); if(!tournDivs(t.id).length) return '';
-  return `${tournOrgTypeBarHTML(t)}<div class="tn-dvs${compact ? ' tn-dvs-c' : ''}">${tournDayChips(t, divs, function(d){
+  const vd = tournViewDay(t), td = tournToday(t);
+  const divs = tournOrgFilter(t, tournDivs(t.id)).filter(function(d){ return !vd || !d.period || (vd === td ? tournDivToday(t, d) : String(d.period).slice(0, 10) === vd); }); if(!tournDivs(t.id).length) return '';
+  const later = vd && td && vd > td ? `<div class="tn-days-note">Préparation de ${escapeHTML(tournDayName(vd))} : ces catégories entreront sur les terrains ce jour-là.</div>` : '';
+  return `${tournDayTabsHTML(t)}${later}${tournOrgTypeBarHTML(t)}<div class="tn-dvs${compact ? ' tn-dvs-c' : ''}">${tournDayChips(t, divs, function(d){
     const p = tournDivProgress(t, d);
     return `<section class="tn-dv st-${p.step}">
       <div class="tn-dv-h"><b>${escapeHTML(d.name)}</b><span class="tn-dv-l">${escapeHTML(p.label)}</span></div>
@@ -15830,7 +15871,7 @@ function tnToolHTML(ico, label, sub, onclick, cls){
 }
 // ---- Lancer une catégorie : avant, rien n'est appelé automatiquement (l'appel manuel reste possible). ----
 function tournToLaunch(t){
-  return tournDivs(t.id).filter(function(d){ return (d.stage || 'setup') !== 'setup' && tournMatches(d.id).length && !tournLaunched(d.id); });
+  return tournDivs(t.id).filter(function(d){ return (d.stage || 'setup') !== 'setup' && tournMatches(d.id).length && !tournLaunched(d.id) && tournDivToday(t, d); });
 }
 function tournLaunchBarHTML(t){
   const role = tournRole(t.id), ds = role === 'organizer' || role === 'admin' ? tournToLaunch(t) : [];
@@ -16268,7 +16309,8 @@ function tournForfeit(id){
 }
 // Équipes qui jouent : inscrites dans une catégorie dont les poules ou le tableau sont créés.
 function tournPlayingTeams(tid){
-  const on = {}; tournDivs(tid).forEach(function(d){ if((d.stage || 'setup') !== 'setup') on[d.id] = 1; });
+  const tt = tournById(tid);
+  const on = {}; tournDivs(tid).forEach(function(d){ if((d.stage || 'setup') !== 'setup' && (!tt || tournDivToday(tt, d))) on[d.id] = 1; });
   return (TTEAMS || []).filter(function(x){ return x.tournament_id === tid && x.status === 'registered' && on[x.division_id]; });
 }
 // Présences du matin.
