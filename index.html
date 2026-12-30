@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 856">
+<meta name="app-build" content="Version 857">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3904,6 +3904,7 @@ button.ti-tile{font:inherit;color:inherit;text-align:left;cursor:pointer;}
 .tt-past > summary::-webkit-details-marker{display:none;}
 .tt-past-chev{margin-left:auto;font-style:normal;font-size:18px;color:var(--muted);transition:transform .2s;}
 .tt-past[open] .tt-past-chev{transform:rotate(90deg);}
+.tpe-gone{font-size:12.5px;line-height:1.4;color:var(--ball);background:rgba(207,234,92,.08);border:1px solid rgba(207,234,92,.25);border-radius:12px;padding:8px 10px;margin:0 0 8px;}
 .tcfg-tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:6px;}
 .tcfg-tile{display:flex;align-items:flex-start;gap:12px;text-align:left;font:inherit;color:var(--text);background:rgba(255,255,255,.035);border:1px solid var(--line-soft-strong);border-radius:16px;padding:14px;cursor:pointer;min-width:0;transition:border-color .15s, background .15s;}
 .tcfg-tile:hover{border-color:rgba(207,234,92,.5);}
@@ -19562,13 +19563,40 @@ function tpeListHTML(){
   if(!TPE) return '';
   const cands = tpeCands(tfVal('tpeN'), tfVal('tpeE'), TPE.pid);
   const opt = function(val, title, sub){ return `<label class="tpe-opt${TPE.pid === val ? ' on' : ''}"><input type="radio" name="tpeP" value="${val}" ${TPE.pid === val ? 'checked' : ''} onchange="tpePick(this.value)"><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span></label>`; };
-  return opt('', 'Aucun compte', 'Le joueur ne verra pas le tournoi dans son app')
+  const gone = TPE.gone && TPE.pid !== TPE.op ? `<p class="tpe-gone">Nouveau joueur : le compte de ${escapeHTML(TPE.on || 'l\'ancien joueur')} n'est plus lié à cette équipe.${TPE.auto && TPE.pid ? ' Compte du nouveau joueur trouvé et choisi.' : ' Choisis le compte du nouveau joueur ci-dessous.'}</p>` : '';
+  return gone + opt('', 'Aucun compte', 'Le joueur ne verra pas le tournoi dans son app')
     + cands.map(function(p){ return opt(p.id, escapeHTML(p.display_name || '?'), escapeHTML(p.email || '') + (p.id === TPE.pid ? ' · lié maintenant' : '')); }).join('')
     + (cands.length ? '' : '<p class="small" style="color:var(--muted);margin:6px 0 0;">Aucun compte trouvé avec ce nom. Essaie le nom de famille seulement, ou entre le courriel de son compte.</p>');
 }
 function tpeRefresh(){ const el = document.getElementById('tpeList'); if(el) el.innerHTML = tpeListHTML(); }
+// Nom changé = autre joueur : on retire le compte et le courriel de l'ancien joueur, et on lie tout seul le compte
+// du nouveau s'il n'y en a qu'un qui porte exactement ce nom. Revenir à l'ancien nom remet l'ancien compte.
+// Même joueur si le nom ne change que d'une ou deux lettres (faute corrigée, accent ajouté).
+function tpeClose(a, b){
+  a = tpeNorm(a); b = tpeNorm(b); if(a === b) return true;
+  if(Math.abs(a.length - b.length) > 2) return false;
+  let prev = []; for(let j = 0; j <= b.length; j++) prev[j] = j;
+  for(let i = 1; i <= a.length; i++){ const cur = [i]; for(let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return prev[b.length] <= 2;
+}
+function tpeName(){
+  if(!TPE) return;
+  const n = tfVal('tpeN'), em = document.getElementById('tpeE'), oe = String(TPE.oe || '').toLowerCase();
+  if(!TPE.picked){
+    if(TPE.op && tpeClose(n, TPE.on)){
+      if(TPE.auto && em) em.value = '';
+      TPE.pid = TPE.op; TPE.gone = false; TPE.auto = false; if(em && !em.value) em.value = TPE.oe;
+    } else {
+      if(TPE.op && !TPE.gone){ TPE.gone = true; if(em && em.value.toLowerCase() === oe) em.value = ''; }
+      const exact = tpeNorm(n).length > 3 ? (ALL_PROFILES || []).filter(function(p){ return tpeNorm(p.display_name) === tpeNorm(n) && p.id !== TPE.op; }) : [];
+      if(exact.length === 1){ TPE.pid = exact[0].id; TPE.auto = true; if(em) em.value = exact[0].email || ''; }
+      else { if(TPE.auto && em) em.value = ''; TPE.pid = ''; TPE.auto = false; }
+    }
+  }
+  tpeRefresh();
+}
 function tpePick(v){
-  if(!TPE) return; TPE.pid = v || '';
+  if(!TPE) return; TPE.pid = v || ''; TPE.picked = true; TPE.auto = false;
   const p = v ? (ALL_PROFILES || []).find(function(x){ return x.id === v; }) : null;
   const e = document.getElementById('tpeE'); if(p && p.email && e) e.value = p.email;
   tpeRefresh();
@@ -19577,9 +19605,9 @@ async function openTournPlayerEdit(id, k){
   const x = (TTEAMS || []).find(function(y){ return y.id === id; }); if(!x) return;
   if(!(ALL_PROFILES || []).length && typeof loadAllProfiles === 'function'){ try{ await loadAllProfiles(); }catch(e){} }
   const n = k === 2 ? x.p2_name : x.p1_name, e = k === 2 ? x.p2_email : x.p1_email, pid = (k === 2 ? x.p2_profile : x.p1_profile) || '';
-  TPE = { id: id, k: k, pid: pid };
+  TPE = { id: id, k: k, pid: pid, on: n || '', oe: e || '', op: pid, picked: false };
   const html = `<div class="tn-form">
-    ${tournField('Nom du joueur', `<input id="tpeN" maxlength="60" value="${escapeHTML(n || '')}" oninput="tpeRefresh()">`)}
+    ${tournField('Nom du joueur', `<input id="tpeN" maxlength="60" value="${escapeHTML(n || '')}" oninput="tpeName()">`)}
     ${tournField('Courriel', `<input id="tpeE" type="email" maxlength="120" value="${escapeHTML(e || '')}" placeholder="Facultatif" oninput="tpeRefresh()">`, 'Sert aux avis et aux reçus.')}
     <div class="tn-k" style="margin:4px 0 6px;">Compte Dinkeo</div>
     <div id="tpeList" class="tpe-list">${''}</div>
