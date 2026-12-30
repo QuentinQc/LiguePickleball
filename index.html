@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 853">
+<meta name="app-build" content="Version 854">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3889,6 +3889,10 @@ button.ti-tile{font:inherit;color:inherit;text-align:left;cursor:pointer;}
 .rc-go{width:100%;margin:0 0 8px;}
 .tn-mm-l .tn-badge, .tn-mm-l > span:first-child{align-self:flex-start;}
 .tn-sc-me{color:var(--ball);font-weight:700;font-size:12px;}
+.tt-past > summary{list-style:none;cursor:pointer;display:flex;align-items:center;}
+.tt-past > summary::-webkit-details-marker{display:none;}
+.tt-past-chev{margin-left:auto;font-style:normal;font-size:18px;color:var(--muted);transition:transform .2s;}
+.tt-past[open] .tt-past-chev{transform:rotate(90deg);}
 .tcfg-tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:6px;}
 .tcfg-tile{display:flex;align-items:flex-start;gap:12px;text-align:left;font:inherit;color:var(--text);background:rgba(255,255,255,.035);border:1px solid var(--line-soft-strong);border-radius:16px;padding:14px;cursor:pointer;min-width:0;transition:border-color .15s, background .15s;}
 .tcfg-tile:hover{border-color:rgba(207,234,92,.5);}
@@ -20958,10 +20962,15 @@ function tournTabHTML(){
     ensureTournaments();
     const st = { draft: ['Brouillon', ''], open: ['Inscriptions ouvertes', 'ok'], closed: ['Inscriptions fermées', ''], done: ['Terminé', ''] };
     const list = (TOURNS || []).filter(function(t){ return tournRole(t.id); }).slice().sort(function(a, b){ return String(a.event_date || '9').localeCompare(String(b.event_date || '9')); });
-    if(list.length) manage = `<section class="tm-wrap"><div class="tm-k">À gérer<span>${list.length}</span></div><div class="tt-mg">${list.map(function(t){
+    const row = function(t){
       const n = (TTEAMS || []).filter(function(x){ return x.tournament_id === t.id && x.status === 'registered'; }).length, s0 = st[t.status] || ['', ''];
       return `<button type="button" class="tt-mrow" onclick="openTourn('${t.id}')">${ttDateTile(t.event_date)}<span class="tt-mtx"><b>${escapeHTML(t.name || 'Tournoi')}</b><small>${s0[0] ? `<span class="tt-st ${s0[1]}">${s0[0]}</span>` : ''}${n ? n + ' équipe' + (n > 1 ? 's' : '') + ' inscrite' + (n > 1 ? 's' : '') : ''}</small></span><span class="tt-go" aria-hidden="true">›</span></button>`;
-    }).join('')}</div></section>`;
+    };
+    // Les tournois terminés quittent « À gérer » : rangés dans « Terminés », fermé par défaut, du plus récent au plus ancien.
+    const cur = list.filter(function(t){ return t.status !== 'done'; });
+    const past = list.filter(function(t){ return t.status === 'done'; }).sort(function(a, b){ return String(b.event_date || '').localeCompare(String(a.event_date || '')); });
+    if(cur.length) manage = `<section class="tm-wrap"><div class="tm-k">À gérer<span>${cur.length}</span></div><div class="tt-mg">${cur.map(row).join('')}</div></section>`;
+    if(past.length) manage += `<details class="tm-wrap tt-past"${VIEW.ttPastOpen ? ' open' : ''} ontoggle="VIEW.ttPastOpen = this.open"><summary class="tm-k">Terminés<span>${past.length}</span><i class="tt-past-chev" aria-hidden="true">›</i></summary><div class="tt-mg">${past.map(row).join('')}</div></details>`;
   }
   // Ouverts aux inscriptions.
   let open;
