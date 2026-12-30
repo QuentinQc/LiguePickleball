@@ -197,6 +197,47 @@ Deno.serve(async (req) => {
     });
   }
 
+  // Tournois où ce compte est inscrit : un événement par journée où il joue, à l'heure de sa première catégorie de la journée.
+  {
+    const { data: me } = await supabase.from('profiles').select('email').eq('id', profileId).maybeSingle();
+    const mail = me && me.email ? String(me.email).toLowerCase() : '';
+    let q = supabase.from('tournament_teams').select('tournament_id, division_id, status, p1_profile, p2_profile, p1_email, p2_email, p1_name, p2_name').eq('status', 'registered').or('is_test.is.null,is_test.eq.false');
+    q = mail ? q.or(`p1_profile.eq.${profileId},p2_profile.eq.${profileId},p1_email.ilike."${mail}",p2_email.ilike."${mail}"`) : q.or(`p1_profile.eq.${profileId},p2_profile.eq.${profileId}`);
+    const { data: myTeams } = await q;
+    const tIds = [...new Set((myTeams || []).map((x: Row) => x.tournament_id))];
+    if (tIds.length) {
+      const [{ data: ts }, { data: ds }] = await Promise.all([
+        supabase.from('tournaments').select('id, name, event_date, end_date, start_time, end_time, venue, address, status').in('id', tIds).in('status', ['open', 'closed']),
+        supabase.from('tournament_divisions').select('id, name, period').in('tournament_id', tIds),
+      ]);
+      (ts || []).forEach((t: Row) => {
+        if (!t.event_date || (t.end_date || t.event_date) < today) return;
+        const loc = [t.venue, t.address].filter(Boolean).join(', ') || undefined;
+        // Journée -> catégories (nom, heure, partenaire).
+        const byDay: Record<string, { start: string | null; cats: string[] }> = {};
+        (myTeams || []).filter((x: Row) => x.tournament_id === t.id).forEach((x: Row) => {
+          const d = (ds || []).find((y: Row) => y.id === x.division_id) || {} as Row;
+          const per = String(d.period || ''), day = /^\d{4}-\d{2}-\d{2}/.test(per) ? per.slice(0, 10) : t.event_date;
+          const hm4 = (per.split('|')[1] || ''), start = /^\d{4}$/.test(hm4) ? hm4.slice(0, 2) + ':' + hm4.slice(2) : (t.start_time ? hm(t.start_time) : null);
+          const mineP1 = x.p1_profile === profileId || (mail && String(x.p1_email || '').toLowerCase() === mail);
+          const mate = mineP1 ? x.p2_name : x.p1_name;
+          const g = byDay[day] = byDay[day] || { start: null, cats: [] };
+          if (start && (!g.start || start < g.start)) g.start = start;
+          g.cats.push((d.name || 'Catégorie') + (mate ? ' avec ' + mate : '') + (start ? ' (' + frH(start) + ')' : ''));
+        });
+        Object.keys(byDay).forEach((day) => {
+          if (day < today) return;
+          const g = byDay[day], title = t.name || 'Tournoi', desc = g.cats.join('\n');
+          if (g.start) {
+            const endT = t.end_time ? hm(t.end_time) : null;
+            const dur = endT && mins(endT) > mins(g.start) + 60 ? mins(endT) - mins(g.start) : 300;
+            timed(`tourn-${t.id}-${day}`, day, g.start, dur, title, desc, loc);
+          } else allDay(`tourn-${t.id}-${day}`, day, title, desc, loc);
+        });
+      });
+    }
+  }
+
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dinkeo//Calendrier//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     'X-WR-CALNAME:Dinkeo', `X-WR-TIMEZONE:${TZ}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H', ...VTIMEZONE, ...ev, 'END:VCALENDAR'];
   return new Response(lines.map(fold).join('\r\n') + '\r\n', {
