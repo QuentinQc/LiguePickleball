@@ -102,11 +102,9 @@ Deno.serve(async (req) => {
   // Joueur(s) de ce compte dans chaque ligue : sert à donner l'heure de sa plage.
   const myPlayers: Record<string, string[]> = {};
   (links || []).forEach((r: Row) => { if (r.player_id) (myPlayers[r.league_id] = myPlayers[r.league_id] || []).push(r.player_id); });
-  const isAdmin = profile.role === 'admin' || (adminOrgs || []).length > 0;
-  if (isAdmin && orgIds.size) {
-    const { data: ls } = await supabase.from('leagues').select('id').in('organization_id', [...orgIds]);
-    (ls || []).forEach((r: Row) => leagueIds.add(r.id));
-  }
+  // Organisateur : seulement les ligues dont il est organisateur (Réglages › Organisateurs), pas toutes celles de l'organisation.
+  const { data: orgz } = await supabase.from('league_organizers').select('league_id').eq('profile_id', profileId);
+  (orgz || []).forEach((r: Row) => leagueIds.add(r.league_id));
   const ids = [...leagueIds];
   const { data: leagues } = ids.length ? await supabase.from('leagues').select('id, name, organization_id, schedule_label').in('id', ids) : { data: [] };
   (leagues || []).forEach((l: Row) => orgIds.add(l.organization_id));
