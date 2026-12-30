@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 857">
+<meta name="app-build" content="Version 858">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -19426,6 +19426,7 @@ async function tournMoveDo(id, toDiv, register, fromPanel){
   }
   if(!x.is_test) tournNotify(id, promote ? 'promoted' : 'moved');
   await loadTournaments(true);
+  const crm = await tournCreditRebalance(x.tournament_id, tournKeysOf([id])); if(crm) setTimeout(function(){ showToast(crm); }, 2600);
   if(!(MODAL && MODAL.kind === 'alert')){ tournBackToSheet(); if(fromPanel) openTournTeam(id); else render(); }
   showToast((promote ? 'Inscrite en ' : 'Déplacée en ') + to.name + keptTxt);
 }
@@ -19526,9 +19527,11 @@ function tournTeamWithdraw(id){
   const inPairs = (TMATCHES || []).some(function(m){ return (m.status === 'pending' || m.status === 'playing') && [m.team_a, m.team_b].some(function(pid){ const pr = pid ? tournTeamById(pid) : null; return pr && Array.isArray(pr.members) && pr.members.indexOf(id) !== -1; }); });
   if(inPairs) warn += '\n\nCe joueur a encore des matchs avec des partenaires : déclare forfait dans chacun d\'eux.';
   showConfirm('Retirer ' + tournTeamFull(x.id) + ' du tournoi ?' + warn, async function(){
+    const keys0 = tournKeysOf([id]);
     const r = await sb.from('tournament_teams').update({ status:'withdrawn' }).eq('id', id);
     if(r && r.error){ showAlert('Impossible : ' + r.error.message); return; }
     x.status = 'withdrawn';
+    const cr = await tournCreditRebalance(x.tournament_id, keys0); if(cr) setTimeout(function(){ showToast(cr); }, 2600);
     let bad = 0;
     for(let i = 0; i < left.length; i++){
       const m = left[i], pts = tournScorePts(m), aLoses = m.team_a === id, w = aLoses ? m.team_b : m.team_a;
@@ -19616,6 +19619,40 @@ async function openTournPlayerEdit(id, k){
   setModal({ kind:'content', title: 'Modifier le joueur ' + k, htmlContent: html });
   render(); tpeRefresh();
 }
+// Rabais multi-catégories : quand le rang d'un joueur change (remplacement, échange, retrait, changement de catégorie),
+// le rabais passe d'une inscription à l'autre. Le montant payé en trop sur l'une couvre le solde de l'autre,
+// entre les inscriptions de ce même joueur. Aucun paiement Stripe n'est touché : seuls les montants notés changent.
+function tournKeysOf(ids){ const k = {}; (ids || []).forEach(function(id){ tournPersonKeys(id).forEach(function(x){ k[x] = 1; }); }); return k; }
+async function tournCreditRebalance(tid, keys){
+  const t = tournById(tid), pay0 = t ? tournPay(t) : null; if(!pay0 || !pay0.amount || !pay0.multi) return '';
+  if(!Object.keys(keys || {}).length) return '';
+  const info = (TTEAMS || []).filter(function(x){ return x.tournament_id === tid && x.status === 'registered' && tournPersonKeys(x.id).some(function(k){ return keys[k]; }); }).map(function(x){
+    const full = trDue(pay0, trSoloOf(x), x.member, x.member2, tournTeamRanks(x));
+    return { x: x, full: full, over: trOver(full, x), owed: trOwed(full, x) };
+  });
+  const moves = [];
+  info.forEach(function(src){ info.forEach(function(dst){
+    if(src === dst || src.over < 0.005 || dst.owed < 0.005) return;
+    const a = Math.round(Math.min(src.over, dst.owed) * 100) / 100;
+    src.over -= a; dst.owed -= a; moves.push({ src: src, dst: dst, a: a });
+  }); });
+  if(!moves.length) return '';
+  const done = [];
+  for(let i = 0; i < moves.length; i++){
+    const m = moves[i], sx = m.src.x, dx = m.dst.x;
+    const sc = Math.round(((sx.paid_cents || 0) / 100 - m.a) * 100), dc = Math.round(((dx.paid_cents || 0) / 100 + m.a) * 100);
+    const r1 = await sb.from('tournament_teams').update({ paid_cents: sc }).eq('id', sx.id);
+    if(r1 && r1.error) continue;
+    const dp = { paid_cents: dc };
+    if(!dx.paid && dc / 100 >= m.dst.full - 0.004){ dp.paid = true; dp.paid_at = new Date().toISOString(); dp.paid_by = 'Crédit d\'une autre inscription'; }
+    const r2 = await sb.from('tournament_teams').update(dp).eq('id', dx.id);
+    if(r2 && r2.error){ await sb.from('tournament_teams').update({ paid_cents: sx.paid_cents || null }).eq('id', sx.id); continue; }
+    sx.paid_cents = sc; Object.assign(dx, dp);
+    const dn = function(x){ const d = (TDIVS || []).find(function(y){ return y.id === x.division_id; }); return d ? d.name : 'une autre catégorie'; };
+    done.push(tournMoney(m.a) + ' de ' + dn(sx) + ' vers ' + dn(dx));
+  }
+  return done.length ? 'Crédit transféré : ' + done.join(', ') : '';
+}
 async function tournPlayerEditSave(){
   const T = TPE; if(!T) return;
   const x = (TTEAMS || []).find(function(y){ return y.id === T.id; }); if(!x) return;
@@ -19627,13 +19664,15 @@ async function tournPlayerEditSave(){
   if(!pid && e){ const p = (ALL_PROFILES || []).find(function(y){ return String(y.email || '').toLowerCase() === e; }); if(p) pid = p.id; }
   const other = T.k === 2 ? x.p1_profile : x.p2_profile;
   if(pid && other && pid === other){ showToast('Ce compte est déjà celui de l\'autre joueur de l\'équipe', true); return; }
+  const keys0 = tournKeysOf([T.id]);
   const pre = T.k === 2 ? 'p2_' : 'p1_', patch = {};
   patch[pre + 'name'] = n; patch[pre + 'email'] = e; patch[pre + 'profile'] = pid;
   const r = await sb.from('tournament_teams').update(patch).eq('id', T.id);
   if(r && r.error){ showAlert('Modification impossible : ' + r.error.message); return; }
   Object.keys(patch).forEach(function(key){ x[key] = patch[key]; });
+  const cr = await tournCreditRebalance(x.tournament_id, Object.assign(keys0, tournKeysOf([T.id])));
   TPE = null; tournLiveNotify(); tournBackToSheet(); openTournTeam(T.id);
-  showToast(pid ? 'Joueur modifié · compte Dinkeo lié' : 'Joueur modifié');
+  showToast((pid ? 'Joueur modifié · compte Dinkeo lié' : 'Joueur modifié') + (cr ? ' · ' + cr : ''));
 }
 // ---- Organisateur : échanger un joueur avec un joueur d'une autre équipe ----
 // Le nom, le courriel, le compte Dinkeo, le statut de membre et le numéro de membre suivent chaque joueur.
@@ -19751,6 +19790,7 @@ async function tournSwapSave(bid, kb){
       if(aft > paid + 0.004){ z[1].paid = false; z[1].paid_at = null; z[1].paid_by = null; }
     }
   });
+  const keys0 = tournKeysOf([a.id, b.id]);
   const undo = {}; Object.keys(pa).forEach(function(key){ undo[key] = a[key] === undefined ? null : a[key]; });
   const r1 = await sb.from('tournament_teams').update(pa).eq('id', a.id);
   if(r1 && r1.error){ showAlert('Échange impossible : ' + r1.error.message); return; }
@@ -19760,8 +19800,9 @@ async function tournSwapSave(bid, kb){
     showAlert('Échange impossible : ' + r2.error.message + '\n\nRien n\'a été changé.'); return;
   }
   Object.assign(a, pa); Object.assign(b, pb);
+  const cr = await tournCreditRebalance(a.tournament_id, Object.assign(keys0, tournKeysOf([a.id, b.id])));
   TSW = null; tournLiveNotify(); tournBackToSheet(); openTournTeam(a.id);
-  showToast((vb.name || '?') + ' et ' + (va.name || '?') + ' échangés');
+  showToast((vb.name || '?') + ' et ' + (va.name || '?') + ' échangés' + (cr ? ' · ' + cr : ''));
 }
 function openTournTeamForm(tid){
   const divs = tournDivs(tid);
