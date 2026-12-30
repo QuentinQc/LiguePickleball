@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 858">
+<meta name="app-build" content="Version 859">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -11749,10 +11749,24 @@ function calItemsFor(){
   });
   (PARTNER_POSTS||[]).forEach(p=>{ if(p.play_date && p.status!=='closed') add(p.play_date,{t:'partner', p}); });
   (SOCIAL_EVENTS||[]).forEach(e=>add(e.event_date,{t:'event', e}));
+  // Tournois où je suis inscrit : un point par journée où je joue (journée de la catégorie, sinon début du tournoi).
+  if(typeof ensureMyTourns === 'function') ensureMyTourns();
+  const tg = {};
+  (MY_TOURNS||[]).forEach(function(x){
+    if(x.status !== 'registered' || !x.event_date) return;
+    const per = String(x.period || ''), d = /^\d{4}-\d{2}-\d{2}/.test(per) ? per.slice(0,10) : x.event_date;
+    const h4 = per.split('|')[1] || '', hm = /^\d{4}$/.test(h4) ? h4.slice(0,2) + ':' + h4.slice(2) : (x.start_time ? String(x.start_time).slice(0,5) : '');
+    const k = x.tournament_id + '|' + d;
+    const g = tg[k] = tg[k] || { t:'tourn', d:d, tid:x.tournament_id, name:x.tournament, venue:x.venue, start:'', cats:[] };
+    if(hm && (!g.start || hm < g.start)) g.start = hm;
+    const mate = x.i_am_p1 ? x.p2_name : x.p1_name;
+    g.cats.push((x.division || 'Catégorie') + (mate ? ' avec ' + mate : ''));
+  });
+  Object.keys(tg).forEach(function(k){ add(tg[k].d, tg[k]); });
   return map;
 }
 const CAL_PALETTE = ['#4C8DF6','#34B36B','#9B6BF2','#E5535D','#D4A017','#C45FB8','#7A8CA5'];
-const CAL_C_PARTNER = '#F2994A', CAL_C_EVENT = '#3FB5A6';
+const CAL_C_PARTNER = '#F2994A', CAL_C_EVENT = '#3FB5A6', CAL_C_TOURN = '#CFEA5C';
 function calLeagueColor(id){
   let idx = (LEAGUES||[]).findIndex(x=>x.id===id);
   if(idx<0) idx = 0;
@@ -11770,6 +11784,7 @@ function calendarSheetHTML(){
   const dotOf = i=>{
     if(i.t==='partner') return `<i style="background:${CAL_C_PARTNER}"></i>`;
     if(i.t==='event') return `<i style="background:${CAL_C_EVENT}"></i>`;
+    if(i.t==='tourn') return `<i style="background:${CAL_C_TOURN}"></i>`;
     if(i.t==='blocked') return '';
     const c = calLeagueColor(i.lgId);
     return `<i style="background:${c}"></i>`;
@@ -11790,6 +11805,7 @@ function calendarSheetHTML(){
     if(i.t==='session') return row(c,pbIcon(),escapeHTML(i.lg||'Ligue'),`Session${i.status==='closed'?' · terminée':''}${leagueTimeRangeLabel(i.L, CAL_SEL)?' ·'+leagueTimeRangeLabel(i.L, CAL_SEL):''}`);
     if(i.t==='planned') return row(c,pbIcon(),escapeHTML(i.lg||'Ligue'),`Session${leagueTimeRangeLabel(i.L, CAL_SEL)?' ·'+leagueTimeRangeLabel(i.L, CAL_SEL):''}`);
     if(i.t==='blocked') return row(c,'',escapeHTML(i.lg||'Ligue'),'Pas de session');
+    if(i.t==='tourn') return row(CAL_C_TOURN,'',escapeHTML(i.name||'Tournoi'),escapeHTML([i.start ? fmtHM(i.start) : '', i.cats.join(' · ')].filter(Boolean).join(' · ')),`if(MODAL) closeModal();tournOpenAsPlayer('${i.tid}', true)`);
     if(i.t==='partner') return row(CAL_C_PARTNER,'',`${escapeHTML(i.p.author_name||'Joueur')} cherche un partenaire`,escapeHTML(((i.p.play_time?''+fmtHM(i.p.play_time)+' · ':'')+(i.p.message||'')).slice(0,90)),`openPartnerPostDetail('${i.p.id}')`);
     return row(CAL_C_EVENT,'',escapeHTML(i.e.title||'Événement'),escapeHTML([i.e.event_time,i.e.location].filter(Boolean).join(' · ')),`openEventDetail('${i.e.id}')`);
   }).join('');
@@ -11802,6 +11818,7 @@ function calendarSheetHTML(){
     list = '<p class="small" style="color:var(--muted);text-align:center;margin:6px 0 0;">Touche un jour pour voir le détail.</p>';
   }
   const legend = calLeaguesList().map(L=>`<span><i style="background:${calLeagueColor(L.id)}"></i>${escapeHTML(L.name)}</span>`).join('')
+    + (Object.keys(items).some(function(k){ return items[k].some(function(i){ return i.t==='tourn'; }); }) ? `<span><i style="background:${CAL_C_TOURN}"></i>Tournoi</span>` : '')
     + `<span><i style="background:${CAL_C_PARTNER}"></i>Partenaire</span><span><i style="background:${CAL_C_EVENT}"></i>Événement</span>`;
   return `<div class="card cal-card">
     <div class="cal-nav">
