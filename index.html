@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 855">
+<meta name="app-build" content="Version 856">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -3356,6 +3356,10 @@ body.tv-mode .shell-top, body.tv-mode .bnav, body.tv-mode .install-banner{displa
 .tn-days button i{width:6px;height:6px;border-radius:50%;background:var(--ball);}
 .tn-days button.on i{background:var(--court);}
 .tn-days-note{font-size:12.5px;color:var(--muted);margin:-2px 2px 10px;}
+.tn-dvs-h{grid-column:1/-1;display:flex;align-items:baseline;gap:8px;margin:6px 2px -2px;}
+.tn-dvs-h:first-child{margin-top:0;}
+.tn-dvs-h b{font:600 13px/1.2 Oswald,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--text);}
+.tn-dvs-h span{font-size:12px;color:var(--muted);}
 .tn-dvs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:14px;}
 .tn-dv{background:rgba(255,255,255,.04);border:1px solid var(--line-soft-strong);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px;min-width:0;}
 .tn-dv-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
@@ -15841,11 +15845,30 @@ function tournCatAllTileHTML(t, on, onclick){
   return `<button type="button" class="tn-cat tn-cat-all${on ? ' on' : ''}" onclick="${onclick}" aria-pressed="${!!on}"><span class="k">${x && tournOrgBarOn(t) ? escapeHTML(x[1]) : 'Vue'}</span><span class="v">Tout</span><span class="f">${n} équipe${n > 1 ? 's' : ''}</span></button>`;
 }
 function tournDayChips(t, divs, fn){ return divs.map(fn); }
+// Bande des catégories : un intertitre par heure de départ (« 8 h », « 13 h ») quand la journée en a plusieurs.
+// Une catégorie d'un jour précédent pas terminée passe en tête, sous « Suite de vendredi ».
+function tournHmLabel(hhmm){ const h = parseInt(hhmm.slice(0, 2), 10), m = hhmm.slice(2, 4); return isNaN(h) ? '' : h + ' h' + (m && m !== '00' ? ' ' + m : ''); }
+function tournDivGroups(t, divs, fn){
+  const vd = tournViewDay(t);
+  const keyOf = function(d){
+    const p = d.period ? String(d.period) : '', day = p.slice(0, 10), hm = (p.split('|')[1] || '');
+    if(vd && day && day < vd) return { k: '0|' + day, label: 'Suite de ' + tournDayName(day).split(' ')[0].toLowerCase() };
+    if(/^\d{4}$/.test(hm)) return { k: '1|' + hm, label: tournHmLabel(hm) };
+    return { k: '2|', label: 'Sans heure' };
+  };
+  const groups = {}, order = [];
+  divs.forEach(function(d){ const g = keyOf(d); if(!groups[g.k]){ groups[g.k] = { label: g.label, list: [] }; order.push(g.k); } groups[g.k].list.push(d); });
+  order.sort();
+  if(order.length < 2) return divs.map(fn);
+  const out = [];
+  order.forEach(function(k){ const g = groups[k]; out.push(`<div class="tn-dvs-h"><b>${escapeHTML(g.label)}</b><span>${g.list.length} catégorie${g.list.length > 1 ? 's' : ''}</span></div>`); g.list.forEach(function(d){ out.push(fn(d)); }); });
+  return out;
+}
 function tournDivStripHTML(t, compact){
   const vd = tournViewDay(t), td = tournToday(t);
   const divs = tournOrgFilter(t, tournDivs(t.id)).filter(function(d){ return !vd || !d.period || (vd === td ? tournDivToday(t, d) : String(d.period).slice(0, 10) === vd); }); if(!tournDivs(t.id).length) return '';
   const later = vd && td && vd > td ? `<div class="tn-days-note">Préparation de ${escapeHTML(tournDayName(vd))} : ces catégories entreront sur les terrains ce jour-là.</div>` : '';
-  return `${tournDayTabsHTML(t)}${later}${tournOrgTypeBarHTML(t)}<div class="tn-dvs${compact ? ' tn-dvs-c' : ''}">${tournDayChips(t, divs, function(d){
+  return `${tournDayTabsHTML(t)}${later}${tournOrgTypeBarHTML(t)}<div class="tn-dvs${compact ? ' tn-dvs-c' : ''}">${tournDivGroups(t, divs, function(d){
     const p = tournDivProgress(t, d);
     return `<section class="tn-dv st-${p.step}">
       <div class="tn-dv-h"><b>${escapeHTML(d.name)}</b><span class="tn-dv-l">${escapeHTML(p.label)}</span></div>
