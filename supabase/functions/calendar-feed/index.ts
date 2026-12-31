@@ -201,9 +201,10 @@ Deno.serve(async (req) => {
   {
     const { data: me } = await supabase.from('profiles').select('email').eq('id', profileId).maybeSingle();
     const mail = me && me.email ? String(me.email).toLowerCase() : '';
-    let q = supabase.from('tournament_teams').select('tournament_id, division_id, status, p1_profile, p2_profile, p1_email, p2_email, p1_name, p2_name').eq('status', 'registered').or('is_test.is.null,is_test.eq.false');
+    let q = supabase.from('tournament_teams').select('tournament_id, division_id, status, p1_profile, p2_profile, p1_email, p2_email, p1_name, p2_name, is_test').eq('status', 'registered');
     q = mail ? q.or(`p1_profile.eq.${profileId},p2_profile.eq.${profileId},p1_email.ilike."${mail}",p2_email.ilike."${mail}"`) : q.or(`p1_profile.eq.${profileId},p2_profile.eq.${profileId}`);
-    const { data: myTeams } = await q;
+    const { data: allTeams } = await q;
+    const myTeams = (allTeams || []).filter((x: Row) => !x.is_test);
     const tIds = [...new Set((myTeams || []).map((x: Row) => x.tournament_id))];
     if (tIds.length) {
       const [{ data: ts }, { data: ds }] = await Promise.all([
