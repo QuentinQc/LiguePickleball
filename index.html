@@ -10,7 +10,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="app-build" content="Version 859">
+<meta name="app-build" content="Version 860">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -9031,10 +9031,34 @@ function matchesOutOfSync(session, gid){
   return want.some(function(m, i){ return sig(m) !== sig(gd.matches[i]); });
 }
 // Côté organisateur : remet les matchs de chaque groupe en accord avec sa composition, avant chaque enregistrement.
+// Session déjà lancée, puis groupe ajouté (« Ajouter un groupe », préparation de la prochaine session) : le nouveau
+// groupe entre dans la session (ses joueurs ont leurs matchs) et reçoit un terrain. Un remplaçant devenu joueur
+// régulier n'est plus compté comme « disponible ». Renvoie true si la session a changé.
+function ensureOpenSessionGroups(){
+  const open = currentOpenSession();
+  if(!open || open.status !== 'open' || !Array.isArray(open.groupsData) || DATA.leagueFormat === 'social' || DATA.leagueFormat === 'mlp') return false;
+  let changed = false;
+  (DATA.groups || []).forEach(function(g){
+    if(!open.groupsData.some(function(x){ return x.groupId === g.id; })){ open.groupsData.push({ groupId: g.id, matches: [] }); changed = true; }
+  });
+  if(courtsEnabled() && open.courts){
+    const miss = (DATA.groups || []).filter(function(g){ return !open.courts[g.id]; });
+    if(miss.length){
+      const shift = typeof open.courtShift === 'number' ? open.courtShift : 0, fresh = courtAssignment(shift, open.date);
+      if(!open.published) open.courts = fresh; else miss.forEach(function(g){ if(fresh[g.id]) open.courts[g.id] = fresh[g.id]; });
+      changed = true;
+    }
+  }
+  if(Array.isArray(open.availableSubs)){
+    const keep = open.availableSubs.filter(function(id){ return (DATA.substitutePool || []).some(function(sp){ return sp.id === id; }); });
+    if(keep.length !== open.availableSubs.length){ open.availableSubs = keep; changed = true; }
+  }
+  return changed;
+}
 function syncAllGroupMatches(){
   const open = currentOpenSession();
   if(!open || open.status !== 'open' || DATA.leagueFormat === 'social' || DATA.leagueFormat === 'mlp') return false;
-  let changed = false;
+  let changed = ensureOpenSessionGroups();
   (open.groupsData||[]).forEach(function(gd){ if(matchesOutOfSync(open, gd.groupId)){ regenerateGroupMatches(open, gd.groupId); changed = true; } });
   return changed;
 }
@@ -27190,6 +27214,7 @@ function subDragEnd(e){
 function addGroup(){
   const maxOrder = Math.max(0, ...DATA.groups.map(g=>g.order));
   DATA.groups.push({ id: uid('g'), name: groupNameFor(maxOrder+1, DATA.groups), order: maxOrder+1 });
+  ensureOpenSessionGroups();
   saveAndRender();
 }
 function openGroupMenu(gid){
